@@ -1,0 +1,192 @@
+import './no-auto-gc.ts';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { run } from '../src/main.ts';
+import { briefHash, splitMilestone, type MilestoneRecord } from '../src/milestone.ts';
+import { loadState, saveState } from '../src/state.ts';
+import type { LinearIssue } from '../src/types.ts';
+import { Refusal } from '../src/util.ts';
+import { fakeGh } from './handsoff-helpers.ts';
+import { pd } from './plandir.ts';
+
+const EPIC_TEXT = '## Goal\nPeople can pay.\n## In scope\n- a card form\n## Out of scope\n- refunds, because that is M2\n## Done when\n- a test card pays';
+const LEAF_TEXT = '## What\nOne behaviour.\n## Done when\n- it is seen to work';
+const spec = ['cairn-spec'];
+const DOC = {
+  team: 'SAV',
+  project: 'Shop',
+  milestone: 'M1 Payments',
+  issues: [
+    { key: 'SAV-100', title: 'Checkout', milestone: 'M1 Payments', labels: spec, description: EPIC_TEXT, blockedBy: [] as string[] },
+    { key: 'SAV-101', title: 'Card form', parent: 'SAV-100', labels: spec, description: LEAF_TEXT, blockedBy: [] as string[] },
+    { key: 'SAV-102', title: 'Pay button', parent: 'SAV-100', labels: spec, description: LEAF_TEXT, blockedBy: ['SAV-101'] },
+    { key: 'SAV-110', title: 'Receipts', milestone: 'M1 Payments', labels: spec, description: EPIC_TEXT, blockedBy: [] as string[] },
+    { key: 'SAV-111', title: 'Email receipt', parent: 'SAV-110', labels: spec, description: LEAF_TEXT, blockedBy: ['SAV-102'] },
+    { key: 'SAV-120', title: 'Pick a provider', milestone: 'M1 Payments', labels: ['Decision'], stateType: 'completed', blockedBy: [] as string[] },
+  ],
+};
+
+// ---------- The split ----------
+
+const issue = (key: string, extra: Partial<LinearIssue> = {}): LinearIssue => ({ key, title: key, blockedBy: [], labels: spec, ...extra });
+const texts = (xs: LinearIssue[]) => new Map(xs.map((i) => [i.key, xs.some((x) => x.parent === i.key) ? EPIC_TEXT : LEAF_TEXT]));
+
+test('milestone split: one plan per epic, ordered by what waits on what', () => {
+  const xs = [issue('SAV-10', { blockedBy: ['SAV-20'] }), issue('SAV-11', { parent: 'SAV-10' }), issue('SAV-20'), issue('SAV-21', { parent: 'SAV-20' }), issue('SAV-30', { blockedBy: ['OTH-1'] })];
+  const { plans, problems } = splitMilestone(xs, [issue('OTH-1', { stateType: 'started' })], texts(xs));
+  assert.deepEqual(problems, []);
+  assert.deepEqual(plans.map((p) => [p.slug, p.epic, p.issues, p.after, p.waitsOn]), [
+    ['sav-20-sav-20', 'SAV-20', ['SAV-20', 'SAV-21'], [], []],
+    ['sav-10-sav-10', 'SAV-10', ['SAV-10', 'SAV-11'], ['sav-20-sav-20'], []],
+    ['sav-30-sav-30', undefined, ['SAV-30'], [], ['OTH-1']],
+  ]);
+});
+
+test('milestone split: unspecced tickets and epics that wait on each other stop the run', () => {
+  const bare = [issue('SAV-10'), issue('SAV-11', { parent: 'SAV-10', labels: [] })];
+  assert.match(splitMilestone(bare, [], texts(bare)).problems.join(' '), /SAV-11 has no "cairn-spec" label/);
+  const cross = [issue('SAV-10'), issue('SAV-11', { parent: 'SAV-10', blockedBy: ['SAV-21'] }), issue('SAV-20'), issue('SAV-21', { parent: 'SAV-20' }), issue('SAV-22', { parent: 'SAV-20', blockedBy: ['SAV-11'] })];
+  assert.match(splitMilestone(cross, [], texts(cross)).problems.join(' '), /wait on each other's parts.*SAV-10, SAV-20/);
+  // A finished epic is no plan; a Decision issue is left out with the reason.
+  const done = [issue('SAV-10'), issue('SAV-11', { parent: 'SAV-10', stateType: 'completed' }), issue('SAV-40', { labels: ['Decision'] })];
+  const r = splitMilestone([...done, issue('SAV-50')], [], texts([...done, issue('SAV-50')]));
+  assert.deepEqual([r.plans.map((p) => p.slug), r.out], [['sav-50-sav-50'], [{ key: 'SAV-40', reason: 'needs a person, not a build' }]]);
+});
+
+// ---------- A run in a repo ----------
+
+let repo: string;
+let origin: string;
+let gh: ReturnType<typeof fakeGh>;
+const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+const g = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
+const ok = (cwd: string, ...argv: string[]) => run(argv, cwd);
+const refused = (cwd: string, pattern: RegExp, ...argv: string[]) => assert.throws(() => run(argv, cwd), (e: unknown) => e instanceof Refusal && pattern.test(e.message));
+function byUser(cwd: string, ...argv: string[]) {
+  const secret = randomBytes(16).toString('hex');
+  mkdirSync(join(repo, '.git/cairn'), { recursive: true });
+  writeFileSync(join(repo, '.git/cairn', `approver-${createHash('sha256').update(secret).digest('hex')}`), '1', { mode: 0o600 });
+  process.env.CAIRN_APPROVER = secret;
+  try {
+    return run(argv, cwd);
+  } finally {
+    delete process.env.CAIRN_APPROVER;
+  }
+}
+const record = (): MilestoneRecord => JSON.parse(readFileSync(join(repo, '.git/cairn/milestones/m1-payments.json'), 'utf8'));
+/** Put a started plan where its own session would leave it: at ship with its pull request open. */
+function atShip(wt: string, slug: string, draft: boolean): void {
+  const s = loadState(pd(wt, slug));
+  s.stage = 'ship';
+  s.pullRequest = { url: `https://example.test/pull/${slug}`, draft, ...(draft ? { notDone: 1 } : {}), at: new Date().toISOString(), head: 'abc' };
+  saveState(pd(wt, slug), s);
+  g(wt, 'add', '-A');
+  g(wt, 'commit', '-q', '-m', 'ship');
+}
+
+before(() => {
+  for (const [k, v] of Object.entries({ GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' })) process.env[k] = v;
+  repo = realpathSync(mkdtempSync(join(tmpdir(), 'cairn-milestone-')));
+  origin = realpathSync(mkdtempSync(join(tmpdir(), 'cairn-milestone-origin-')));
+  g(origin, 'init', '-q', '--bare', '-b', 'main');
+  g(repo, 'init', '-q', '-b', 'main');
+  mkdirSync(join(repo, '.cairn'), { recursive: true });
+  writeFileSync(join(repo, 'README.md'), 'hi\n');
+  writeFileSync(join(repo, '.cairn/config.json'), JSON.stringify({ test: 'true', maxParallel: 3, linear: { team: 'SAV' } }));
+  g(repo, 'add', '-A');
+  g(repo, 'commit', '-q', '-m', 'init');
+  g(repo, 'remote', 'add', 'origin', origin);
+  g(repo, 'push', '-q', '-u', 'origin', 'main');
+  gh = fakeGh();
+});
+after(() => {
+  gh.restore();
+  rmSync(repo, { recursive: true, force: true });
+  rmSync(origin, { recursive: true, force: true });
+});
+
+test('milestone new: writes the brief from specced tickets and approves nothing', () => {
+  refused(repo, /no milestone run has been set up/, 'milestone', 'status');
+  assert.throws(() => run(['milestone', 'new'], repo, JSON.stringify(DOC)), (e: unknown) => e instanceof Refusal && /asked how much rigor/.test(e.message));
+  const loose = { ...DOC, issues: DOC.issues.map((i) => (i.key === 'SAV-111' ? { ...i, labels: [] } : i)) };
+  assert.throws(() => run(['milestone', 'new', '--level', 'mvp', '--no-proofs'], repo, JSON.stringify(loose)), (e: unknown) => e instanceof Refusal && /not ready for a run: SAV-111 has no "cairn-spec" label/.test(e.message));
+  const r = run(['milestone', 'new', '--level', 'mvp', '--no-proofs'], repo, JSON.stringify(DOC));
+  assert.match(r.message, /^M1 Payments: brief, not approved yet\.$/m);
+  assert.match(r.message, /^In: 3 tickets in 2 plans\. Out: SAV-120 \(already done in Linear\)\.$/m);
+  assert.match(r.message, /^1\. SAV-100 Checkout \(2 tickets\): can start first$/m);
+  assert.match(r.message, /^   - SAV-102 One behaviour\. Check: it is seen to work$/m, 'the brief lists every requirement it approves');
+  assert.match(r.message, /^2\. SAV-110 Receipts \(1 ticket\): starts after sav-100-checkout$/m);
+  assert.match(r.message, /^At best 2 of 2 plans go one after another/m);
+  assert.equal(record().approval, undefined);
+  assert.equal(g(repo, 'branch', '--list', 'milestone/*'), '', 'no branch before the approval');
+});
+
+test('milestone approve: only with proof from the user; start is refused until then', () => {
+  refused(repo, /brief is not approved yet/, 'milestone', 'start', 'sav-100-checkout');
+  refused(repo, /no proof that one did/, 'milestone', 'approve');
+  const r = byUser(repo, 'milestone', 'approve');
+  assert.match(r.message, /Brief approved\. milestone\/m1-payments starts from main\. These plans can start now: sav-100-checkout/);
+  assert.equal(record().approval!.hash, briefHash(record()));
+  assert.notEqual(g(repo, 'branch', '--list', 'milestone/m1-payments'), '');
+  // A record changed after the approval is no longer approved.
+  const file = join(repo, '.git/cairn/milestones/m1-payments.json');
+  const kept = readFileSync(file, 'utf8');
+  writeFileSync(file, JSON.stringify({ ...record(), level: 'polished' }));
+  refused(repo, /brief changed after it was approved/, 'milestone', 'start', 'sav-100-checkout');
+  writeFileSync(file, kept);
+});
+
+let first: string;
+test('milestone start: the plan begins from the milestone branch with its PRD built and approved by the brief', () => {
+  refused(repo, /starts after sav-100-checkout, which has not landed/, 'milestone', 'start', 'sav-110-receipts');
+  refused(repo, /"nope" is not a plan of the M1 Payments run/, 'milestone', 'start', 'nope');
+  const r = ok(repo, 'milestone', 'start', 'sav-100-checkout');
+  first = (r.data as { worktree: string }).worktree;
+  assert.match(r.message, /Its PRD is built from 2 tickets and approved by the M1 Payments brief/);
+  const s = loadState(pd(first, 'sav-100-checkout'));
+  assert.deepEqual([s.stage, s.base, s.milestone, s.level, s.approvals.prd?.via, s.approvals.prd?.milestone], ['prd', 'milestone/m1-payments', 'm1-payments', 'mvp', 'brief', 'm1-payments']);
+  const prd = readFileSync(join(pd(first, 'sav-100-checkout'), 'prd.md'), 'utf8');
+  assert.match(prd, /\*\*FR-01\*\* One behaviour\. Check: it is seen to work\. \[SAV-101\]/);
+  assert.match(prd, /\[SAV-102\]/);
+  assert.equal(existsSync(join(pd(first, 'sav-100-checkout'), 'issues', 'SAV-101.md')), true);
+  assert.equal(g(first, 'status', '--porcelain'), '', 'everything the start wrote is committed');
+  ok(first, 'advance');
+  assert.equal(loadState(pd(first, 'sav-100-checkout')).stage, 'plan');
+  refused(repo, /already exists/, 'milestone', 'start', 'sav-100-checkout');
+});
+
+test('milestone land: a draft stays out, a ready plan lands, and the next plan can start', () => {
+  refused(repo, /has no pull request yet/, 'milestone', 'land', 'sav-100-checkout');
+  atShip(first, 'sav-100-checkout', true);
+  refused(repo, /is not done: its pull request is a draft/, 'milestone', 'land', 'sav-100-checkout');
+  assert.match(ok(repo, 'milestone', 'status').message, /Now: held: its pull request is a draft/);
+  refused(repo, /no plan has landed/, 'milestone', 'pr');
+  atShip(first, 'sav-100-checkout', false);
+  const r = ok(repo, 'milestone', 'land', 'sav-100-checkout');
+  assert.match(r.message, /Landed sav-100-checkout on milestone\/m1-payments\. These plans can start now: sav-110-receipts\./);
+  assert.match(readFileSync(gh.log, 'utf8'), /pr merge feature\/sav-100-checkout --merge/);
+  assert.match(ok(repo, 'milestone', 'land', 'sav-100-checkout').message, /already landed/);
+
+  const second = (ok(repo, 'milestone', 'start', 'sav-110-receipts').data as { worktree: string }).worktree;
+  const s = loadState(pd(second, 'sav-110-receipts'));
+  assert.equal(s.approvals.prd?.via, 'brief');
+  // SAV-102 is open in Linear but built: the plan that built it has landed.
+  assert.match(readFileSync(join(pd(second, 'sav-110-receipts'), 'prd.md'), 'utf8'), /## Outside blockers\n- SAV-102: go ahead, because plan sav-100-checkout built it/);
+});
+
+test('milestone pr: a draft while a plan has not landed, listing what did', () => {
+  const r = ok(repo, 'milestone', 'pr');
+  const d = r.data as { draft: boolean; title: string; body: string };
+  assert.match(r.message, /opened as a draft \(1 plan not landed\): https:\/\/example\.test\/pull\/7/);
+  assert.deepEqual([d.draft, d.title], [true, 'M1 Payments (1 of 2 plans)']);
+  assert.match(d.body, /### Landed\n- sav-100-checkout: https:\/\/example\.test\/pull\/sav-100-checkout/);
+  assert.match(d.body, /### Not landed\n- sav-110-receipts: prd/);
+  assert.match(d.body, /^Closes SAV-101$/m);
+  assert.doesNotMatch(d.body, /Closes SAV-111/);
+  assert.match(readFileSync(gh.log, 'utf8'), /pr create --base main --head milestone\/m1-payments .*--draft/);
+});

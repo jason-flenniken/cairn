@@ -139,6 +139,7 @@ When you're unsure what to do, run **`/cairn:next`**. It does the one correct ne
 | `/cairn:new <issues>` | Starts a plan from Linear issues: `SAV-100` (an epic), `SAV-101,SAV-102`, a Linear issue URL, `milestone:"…"` or `project:"…"` (`--from-linear` in front still works). See [Linear](#linear). |
 | `/cairn:spec [<issues> or <file>]` | Turns a product brainstorm (this conversation, pasted text or a file) into cairn-ready Linear epics and sub-issues, or makes existing tickets cairn-ready. See [Specced tickets](#specced-tickets). |
 | `/cairn:board <project or KEY>` | Shows how a Linear project is moving across plans: done, in a plan, ready, blocked. |
+| `/cairn:milestone "<milestone>"` | Builds a whole Linear milestone as one run: one brief to approve, a plan per epic landing on a milestone branch, one pull request at the end. |
 | `/cairn:system [full]` | Writes or refreshes `docs/cairn/SYSTEM.md`, a high-level overview of the whole system by capability. See [Project memory](#project-memory). |
 | `/cairn:suggestions` | Lists recommended follow-ups from every plan. Turn one into a fix, add it to the current plan, or dismiss it. |
 | `/cairn:direction` | An on-demand on-track check: compares the code to the PRD and reports green, yellow, or red per requirement. |
@@ -545,6 +546,19 @@ When the product thinking is already done (in a long brainstorm, in Claude or in
 Both modes also check how much of the tree can be built at once. Tickets that wait on each other in a long chain are built one after another, however many builders are free, so before you approve the tree cairn measures its longest chain (`cairn linear shape`) and proposes what shortens it: a link on an epic moved to the sub-issues that need it, a link nothing depends on dropped, or a small first ticket that settles shared types or a schema so the rest can start together. The tree shows the chain before and after. `cairn linear shape --project "<name>" --milestone "<name>"` prints the same measure for tickets already in Linear, from the board's last read.
 
 `/cairn:new SAV-22` on a specced epic asks once: build from the tickets, or run the full discover. Building from them records the epic's decisions, asks only about blockers outside the plan and a subset, and writes the PRD from the tickets with no model (`cairn linear prd`). The PRD checker and your approval still run, and everything from the plan on is the same. Tickets without the label, or with a section missing, get the usual discover, and so does any plan not started from Linear.
+
+### A whole milestone at once
+
+`/cairn:milestone "<milestone>"` (run on main) builds every epic of a specced milestone as one run, with one approval and one merge from you.
+
+1. **The brief.** cairn reads the milestone, makes one plan per epic, and orders the plans by what waits on what. It prints a brief: the plans in order and, under each, every requirement it will build. You approve it once, in your own terminal (`cairn milestone approve <slug> --human`). That creates the branch `milestone/<slug>`.
+2. **The plans.** `cairn milestone start <plan>` starts a plan from the milestone branch. Its PRD is built from its tickets by the CLI and is approved by your approval of the brief, so the plan runs hands-off from its first minute. Each plan runs in a session of its own and opens its pull request into the milestone branch.
+3. **Landing.** `cairn milestone land <plan>` merges the milestone branch into the plan, runs the tests on the result, and merges the plan's pull request. Plans that waited on it can then start. A plan whose pull request is a draft (something is not done) stays out; plans that do not depend on it carry on.
+4. **The sign-off.** `cairn milestone pr` opens one pull request from the milestone branch to main, a draft while any plan has not landed, listing what landed and what did not. Merging it is the sign-off for the milestone.
+
+The run needs every ticket specced (`/cairn:spec milestone:"<name>"`), and refuses with the list when one is not. The brief covers the plans, their order, and every ticket's text as read that day: `cairn milestone new` again writes a new brief, which needs approving again. The record lives under `.git/cairn/milestones/`, where only the CLI writes.
+
+In this version you start each plan's session yourself, and the brief is approved in a terminal, not in the pane.
 
 ## Configuration
 

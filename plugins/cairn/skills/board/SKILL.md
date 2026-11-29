@@ -32,6 +32,7 @@ allowed-tools:
   - "Bash(cairn level:*)"
   - "Bash(cairn test:*)"
   - "Bash(cairn linear:*)"
+  - "Bash(cairn milestone:*)"
   - "Bash(cairn system:*)"
 ---
 

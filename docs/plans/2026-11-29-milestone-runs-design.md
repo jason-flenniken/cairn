@@ -117,3 +117,15 @@ Closing the milestone session stops the launching, not the plans already running
 - Tests for `approve prd --brief`: accepted in the plain case; refused for a plan not in the brief, an unapproved or edited brief, an edited `prd.md`, a changed ticket text, and an extra ticket.
 - A lifecycle test: two plans, the second after the first, land in order into the milestone branch in a throwaway repo; a held plan leaves the milestone pull request a draft.
 - A live run on a small real milestone before 0.29.0 is called done.
+
+## As built in 0.28.0
+
+Where the build differs from the design above:
+
+- **One command starts a plan.** There is no `cairn approve prd --brief`: the mod denies the model any `cairn … approve`, and a separate render-then-approve pair left a window to edit `prd.md` between the two. `cairn milestone start <plan>` does everything in one process: the plan's worktree, its issues and texts from the record, the PRD, and the approval (`via: "brief"`).
+- **The record holds the ticket texts.** A plan's PRD is built from the texts the brief was approved with, not from a second read of Linear, so there is nothing to compare hashes against. A ticket edited after the approval reaches the run only through a new brief.
+- **The brief lists every requirement.** Nobody reads a plan's PRD before it is approved, so the brief prints each ticket's requirement line, the same text the PRD will carry.
+- **An open issue outside any epic is a plan of its own.** Grouping loose tickets into one plan could make two plans wait on each other.
+- **The brief is approved in a terminal.** The pane and the approval menu learn about milestones with the runner.
+- **Tickets move to Done when their plan lands.** A plan queues its Done statuses when its pull request merges, and here that merge is into the milestone branch. Whether they should wait for the merge to main is open.
+- **No milestone-level proofs yet.** Each plan's proofs run in the plan, and each landing runs the tests on the plan merged with everything before it.

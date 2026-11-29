@@ -59,7 +59,7 @@ const NO_CONFIG = (where: string) =>
   new Refusal(`Linear is not set up for this repo: ${where} has no "linear" block`, [`add "linear": { "team": "<team key, e.g. SAV>" } to ${where}, then retry`]);
 
 /** The input JSON: --file, or what main() read from stdin. */
-function inputText(ctx: Ctx, opts: Opts): string {
+export function inputText(ctx: Ctx, opts: Opts): string {
   if (typeof opts.file === 'string') {
     const t = readText(join(ctx.cwd, opts.file)) ?? readText(opts.file);
     if (t === undefined) throw new CliError(`cannot read --file ${opts.file}`);
