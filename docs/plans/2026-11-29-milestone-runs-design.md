@@ -129,3 +129,32 @@ Where the build differs from the design above:
 - **The brief is approved in a terminal.** The pane and the approval menu learn about milestones with the runner.
 - **Tickets move to Done when their plan lands.** A plan queues its Done statuses when its pull request merges, and here that merge is into the milestone branch. Whether they should wait for the merge to main is open.
 - **No milestone-level proofs yet.** Each plan's proofs run in the plan, and each landing runs the tests on the plan merged with everything before it.
+
+## First live run (2026-11-29)
+
+A scratch milestone in the "cairn live check" Linear project: two epics, the second waiting on a sub-issue of the first, three tickets, MVP level, no proofs, in a throwaway private repo. Both plans were built in background sessions (`claude -p "/cairn:resume <plan>" --permission-mode auto --max-budget-usd 15`, this branch's plugin loaded with `--plugin-dir`).
+
+| | Plan 1 | Plan 2 |
+|---|---|---|
+| Time | about 5.5 min | about 5 min |
+| Cost | $5.16 | $4.94 |
+| Permission prompts refused | none | none |
+| Ended | pull request ready | pull request ready, plan closed |
+
+The user's touches: one approval of the brief, one merge of the milestone pull request. Plan 2 started with plan 1's code in its worktree, and its PRD recorded the go-ahead for the blocker plan 1 had built.
+
+Found and fixed:
+- Landing merged right after pushing the merge check's commit, before GitHub had worked out whether the pull request could merge, and was refused as "not mergeable". Landing now waits for that answer and pins the merge to the commit it checked.
+- Reading a real milestone first (Savvyling M2) showed the split made a second plan for an epic already being built, stopped the run for unspecced follow-up tickets, and failed an epic whose sub-issues were all done. All three are left out or skipped now.
+- The landing message repeated the merge check's hint to merge by hand; the brief's last line was wrong for a single chain.
+
+Found and not fixed:
+- A session told to stop once its pull request opens never writes its record or closes. The session must run until `cairn next` has nothing more for it. The procedure says so; the runner's prompt must too.
+- Tickets were Done in Linear when their plan landed, before the milestone merged to main.
+- On a machine where another tool writes untracked files into a new worktree, the first task merge is refused over them.
+
+## Next: the runner (0.29.0)
+
+1. The brief is approved in the pane and the approval menu, as a PRD is. The terminal stays as the fallback. (Asked for by the user after approving the scratch brief in a terminal.)
+2. `cairn milestone next`, and the `/cairn:milestone` loop that starts each plan's background session and lands it when the session exits.
+3. The pane shows the run: landed, running, queued, held.

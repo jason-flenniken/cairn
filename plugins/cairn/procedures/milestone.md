@@ -30,14 +30,14 @@ Pipe the JSON to `cairn milestone new --level <level> --proofs` (or `--no-proofs
 
 When it refuses because tickets are not specced, or wait on each other in a loop, or two epics wait on each other's parts: tell the user which tickets, say `/cairn:spec milestone:"<name>"` fixes them, and stop.
 
-Show the user the brief exactly as printed: it lists every plan and every requirement the run will build, and it is the only thing they approve. Then give them the command the output names, to run in their own terminal: `cairn milestone approve <slug> --human`. You cannot run it for them. End the turn.
+Show the user the brief exactly as printed: it lists every plan and every requirement the run will build, what is left out and why, and it is the only thing they approve. A plan the brief shows as waiting on open work outside the run cannot start until that work is done: say so. Then give them the command the output names, to run in their own terminal: `cairn milestone approve <slug> --human`. You cannot run it for them. End the turn.
 
 **Done when:** `cairn milestone status` says the brief is approved.
 
 ## 5. Start, land, repeat
 `cairn milestone status` shows where each plan stands. Then:
 
-- **Start** each plan that can start, at most 2 running at once: `cairn milestone start <plan>`. It makes the plan's worktree from the milestone branch, builds its PRD from the tickets and approves it by the brief. Tell the user the worktree it prints: the plan runs in a session of its own there (`/cairn:resume <plan>`), hands-off, until it opens its pull request into the milestone branch. This session never builds a plan itself.
+- **Start** each plan that can start, at most 2 running at once: `cairn milestone start <plan>`. It makes the plan's worktree from the milestone branch, builds its PRD from the tickets and approves it by the brief. Tell the user the worktree it prints: the plan runs in a session of its own there (`/cairn:resume <plan>`), hands-off, until its pull request into the milestone branch is open and `cairn next` has nothing more for it, so the plan writes its record and closes. When the user asks you to run it for them, start that session in the background from the plan's worktree: `claude -p "/cairn:resume <plan>" --permission-mode auto --max-budget-usd 15`, never with `--bare` (it skips cairn's guards). This session never builds a plan itself.
 - **Land** each plan whose pull request is open and ready: `cairn milestone land <plan>`. It merges the milestone branch into the plan, runs the tests on the result, and merges the pull request. Then start the plans its output says can start now.
 - **Hold** a plan whose landing is refused because its pull request is a draft. Say what is not done, in the pull request's own words. Plans that do not start after it carry on; plans that do wait for it.
 

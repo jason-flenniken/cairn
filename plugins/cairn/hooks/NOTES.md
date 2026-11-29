@@ -170,6 +170,8 @@ In a throwaway git repo, `claude -p --plugin-dir plugins/cairn --permission-mode
 
 The same guard regex now also covers `docs/cairn/plans`, verified by `guards.test.ts`, not by a live run.
 
+Re-checked 2026-11-29 on Claude Code 2.1.332, headless, with `--allowedTools "Bash,Write"` and no bypass: the model's `cli/bin/cairn approve prd` and a Write to `docs/cairn/plans/x/state.json` were both denied, and a plain `echo` ran. Two whole plans then ran headless under `--permission-mode auto` (the milestone live run) with the guards in place. `--bare` skips plugin hooks, so a session started with it has no guards: nothing cairn starts may pass it.
+
 The heartbeat file held the current epoch ms.
 
 ## Stop hook
