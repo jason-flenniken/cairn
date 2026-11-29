@@ -158,3 +158,13 @@ Found and not fixed:
 1. The brief is approved in the pane and the approval menu, as a PRD is. The terminal stays as the fallback. (Asked for by the user after approving the scratch brief in a terminal.)
 2. `cairn milestone next`, and the `/cairn:milestone` loop that starts each plan's background session and lands it when the session exits.
 3. The pane shows the run: landed, running, queued, held.
+
+## As built in 0.29.0: the runner
+
+- **The brief is approved in the approval menu.** A question tagged `[cairn:approve milestone <slug>]` goes through the mod's one approval path: the same checks as a PRD answer, a fresh one-time secret, then `cairn milestone approve <slug>` where the session is. The terminal command stays as the fallback.
+- **`cairn milestone next`** says what to land, what to start (capped by `milestone.maxPlans`), what is building, held or waiting, and whether the run is done. It carries the command that runs a plan unattended, with the cap from `milestone.budgetUsd`.
+- **`cairn milestone hold`** records a plan the run stopped moving: a session that ended twice with no pull request.
+- **Landing queues Done in Linear** for a closed plan's tickets (the user's choice: Done when the tests pass and the pull request merges into the milestone branch). The milestone session sends them.
+- **`procedures/milestone.md` is the loop**: land, start, run each plan's session in the background, end the turn, and carry on when a session exits. It keeps one line per plan.
+
+Not built: the pane showing a run and its brief, and milestone-level proofs. Not yet run live: the loop as a whole (its steps each ran by hand in the first live run).

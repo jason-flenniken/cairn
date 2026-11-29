@@ -42,6 +42,8 @@ export interface MilestoneRecord {
   approval?: { at: string; source: 'mod' | 'terminal'; hash: string };
   landed: { slug: string; at: string; sha: string; url?: string }[];
   pullRequest?: { url: string; draft: boolean; at: string };
+  /** Plans the run stopped trying to move, each with why: a session that ended without a pull request, twice. Not part of what the approval covers. */
+  held?: { slug: string; why: string; at: string }[];
 }
 
 /** What the user's approval of the brief covers. */

@@ -11,14 +11,15 @@ import { loadState } from '../state.ts';
 import { isLevel, LEVELS, type Level, type LinearIssue } from '../types.ts';
 import { CliError, now, pluginRoot, readText, Refusal, SLUG, writeText } from '../util.ts';
 import { mutate, planCtx, type Opts, type Result } from '../shared.ts';
-import { cmdLinear, inputText } from './linear.ts';
+import { cmdLinear, inputText, queueDone } from './linear.ts';
 import { cmdMergeCheck } from './merge.ts';
 import { cmdDecide, cmdNew } from './plans.ts';
 import { approvePrdByBrief, cmdAdvance } from './stages.ts';
 import { listPlans } from './status.ts';
 
 const USAGE = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished (--proofs | --no-proofs) [--slug <slug>]
-  | status [<slug>] [--json] | approve [<slug>] [--human] | start <plan> [--run <slug>] | land <plan> [--run <slug>] | pr [<slug>]`;
+  | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | land <plan> [--run <slug>]
+  | hold <plan> --why "…" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
 
 const dirOf = (ctx: Ctx) => join(commonDir(ctx.top), 'cairn', 'milestones');
 const fileOf = (ctx: Ctx, slug: string) => join(dirOf(ctx), `${slug}.json`);
@@ -69,6 +70,8 @@ function stageOf(ctx: Ctx, r: MilestoneRecord): (slug: string) => string | undef
   }
   return (slug) => {
     if (r.landed.some((l) => l.slug === slug)) return `landed on ${r.branch}`;
+    const stuck = r.held?.find((h) => h.slug === slug);
+    if (stuck) return `held: ${stuck.why}`;
     const s = rows.find((x) => x.state.slug === slug)?.state;
     if (!s) return undefined;
     if (s.pullRequest) return s.pullRequest.draft ? `held: its pull request is a draft with ${s.pullRequest.notDone ?? 'something'} not done (${s.pullRequest.url})` : `ready to land (${s.pullRequest.url})`;
@@ -88,6 +91,10 @@ export function cmdMilestone(ctx: Ctx, sub: string | undefined, arg: string | un
     }
     case 'approve':
       return approve(ctx, arg, opts, io);
+    case 'next':
+      return next(ctx, arg);
+    case 'hold':
+      return hold(ctx, arg, run, opts);
     case 'start':
       return start(ctx, arg, run);
     case 'land':
@@ -261,15 +268,90 @@ function land(ctx: Ctx, arg: string | undefined, run: string | undefined): Resul
   gitTry(['fetch', '-q', 'origin', `${r.branch}:${r.branch}`], ctx.mainRoot);
   const sha = gitTry(['rev-parse', `refs/heads/${r.branch}`], ctx.mainRoot);
   r.landed.push({ slug: plan.slug, at: now(), sha: sha.ok ? sha.out : '', url: s.pullRequest.url });
+  r.held = (r.held ?? []).filter((h) => h.slug !== plan.slug);
   save(ctx, r);
+  // The plan's tests passed on top of everything landed before it and its pull request merged: its tickets are done.
+  const lpc = planCtx(context(row.worktree));
+  // A plan still writing its record has shipped nothing by cairn's count: its own next `cairn linear pending` queues them once it closes.
+  const closed = s.stage === 'learn' || s.stage === 'closed';
+  const queued = closed ? mutate(lpc, 'Linear: landed on the milestone branch', (x) => queueDone(lpc, x)) : 0;
   const landed = new Set(r.landed.map((l) => l.slug));
   const next = r.plans.filter((p) => !landed.has(p.slug) && p.after.includes(plan.slug) && p.after.every((a) => landed.has(a))).map((p) => p.slug);
   const left = r.plans.filter((p) => !landed.has(p.slug)).length;
   return {
     // The merge check's last line tells a person how to merge; this command has just done it.
-    message: `${checked.message.split('\n')[0]}\nLanded ${plan.slug} on ${r.branch}.${next.length ? ` These plans can start now: ${next.join(', ')}.` : ''}${left ? '' : ` Every plan has landed: cairn milestone pr opens the pull request to ${r.base}.`}`,
-    data: { slug: plan.slug, landed: [...landed], canStart: next, left },
+    message: `${checked.message.split('\n')[0]}\nLanded ${plan.slug} on ${r.branch}.${queued ? ` ${queued} Linear update${queued === 1 ? '' : 's'} queued in ${row.worktree}: send them (procedures/linear-sync.md).` : ''}${closed ? '' : ` Its session has not closed the plan yet: its tickets move to Done in Linear when it does (cd ${row.worktree} && cairn next).`}${next.length ? ` These plans can start now: ${next.join(', ')}.` : ''}${left ? '' : ` Every plan has landed: cairn milestone pr opens the pull request to ${r.base}.`}`,
+    data: { slug: plan.slug, worktree: row.worktree, landed: [...landed], canStart: next, left, linearQueued: queued },
   };
+}
+
+/**
+ * What the run can do now: plans to land (pull request open and ready), plans to start (everything they start after
+ * has landed, up to the cap of plans building at once), and where the rest stand. `session` is the command that runs
+ * a plan unattended in its worktree.
+ */
+function next(ctx: Ctx, arg: string | undefined): Result {
+  const r = load(ctx, arg);
+  requireApproved(r);
+  const cfg = loadConfig(ctx.top, ctx.mainRoot).milestone ?? {};
+  const cap = Math.max(1, cfg.maxPlans ?? 2);
+  const budget = cfg.budgetUsd ?? 15;
+  let rows: ReturnType<typeof listPlans> = [];
+  try {
+    rows = listPlans(ctx);
+  } catch {
+    // No plans yet.
+  }
+  const landed = new Set(r.landed.map((l) => l.slug));
+  const heldBy = new Map((r.held ?? []).map((h) => [h.slug, h.why]));
+  const session = (slug: string, wt: string) => `cd ${wt} && claude -p "/cairn:resume ${slug}" --permission-mode auto --max-budget-usd ${budget}`;
+  const toLand: string[] = [];
+  const running: { slug: string; stage: string; worktree: string; session: string }[] = [];
+  const held: { slug: string; why: string }[] = [];
+  const canStart: string[] = [];
+  const waiting: { slug: string; on: string[] }[] = [];
+  for (const p of r.plans) {
+    if (landed.has(p.slug)) continue;
+    const row = rows.find((x) => x.state.slug === p.slug);
+    const s = row?.state;
+    if (heldBy.has(p.slug)) held.push({ slug: p.slug, why: heldBy.get(p.slug)! });
+    else if (s?.pullRequest) s.pullRequest.draft ? held.push({ slug: p.slug, why: `its pull request is a draft with ${s.pullRequest.notDone ?? 'something'} not done (${s.pullRequest.url})` }) : toLand.push(p.slug);
+    else if (s && row?.worktree) s.paused ? held.push({ slug: p.slug, why: 'the plan is paused' }) : running.push({ slug: p.slug, stage: s.stage, worktree: row.worktree, session: session(p.slug, row.worktree) });
+    else if (p.waitsOn.length) waiting.push({ slug: p.slug, on: p.waitsOn });
+    else if (p.after.some((a) => !landed.has(a))) waiting.push({ slug: p.slug, on: p.after.filter((a) => !landed.has(a)) });
+    else canStart.push(p.slug);
+  }
+  const toStart = canStart.slice(0, Math.max(0, cap - running.length));
+  // Nothing can move: every plan left is held, or waits on one that is, or on work outside the run.
+  const done = !toLand.length && !toStart.length && !running.length;
+  const lines = [
+    `${r.milestone}: ${landed.size} of ${r.plans.length} plans landed.`,
+    ...(toLand.length ? [`Land now: ${toLand.join(', ')} (cairn milestone land <plan>).`] : []),
+    ...(toStart.length ? [`Start now: ${toStart.join(', ')} (cairn milestone start <plan>, then run its session).`] : []),
+    ...(running.length ? [`Building: ${running.map((x) => `${x.slug} (${x.stage})`).join(', ')}.`] : []),
+    ...held.map((h) => `Held: ${h.slug}, ${h.why}.`),
+    ...waiting.map((w) => `Waiting: ${w.slug}, on ${w.on.join(', ')}.`),
+    ...(done ? [landed.size ? `Nothing more can move: cairn milestone pr ${r.pullRequest ? 'updates' : 'opens'} the pull request to ${r.base}.` : 'Nothing can move, and no plan has landed.'] : []),
+  ];
+  return { message: lines.join('\n'), data: { slug: r.slug, branch: r.branch, toLand, toStart, running, held, waiting, landed: [...landed], done, maxPlans: cap, budgetUsd: budget } };
+}
+
+/** Stop moving a plan, with the reason: one whose session ended twice with no pull request. Plans that do not start after it carry on. */
+function hold(ctx: Ctx, arg: string | undefined, run: string | undefined, opts: Opts): Result {
+  const r = load(ctx, run);
+  const plan = planOf(r, arg);
+  const rest = (r.held ?? []).filter((h) => h.slug !== plan.slug);
+  if (opts.clear) {
+    r.held = rest;
+    save(ctx, r);
+    return { message: `${plan.slug} is no longer held.` };
+  }
+  const why = typeof opts.why === 'string' ? opts.why.trim() : '';
+  if (!why) throw new CliError('usage: cairn milestone hold <plan> --why "<what stopped it>" | cairn milestone hold <plan> --clear');
+  if (r.landed.some((l) => l.slug === plan.slug)) throw new Refusal(`${plan.slug} has already landed on ${r.branch}`);
+  r.held = [...rest, { slug: plan.slug, why, at: now() }];
+  save(ctx, r);
+  return { message: `Holding ${plan.slug}: ${why}. Plans that do not start after it carry on.` };
 }
 
 /** The one pull request of the run, milestone branch to base: a draft while any plan has not landed. */

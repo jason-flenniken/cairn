@@ -147,6 +147,8 @@ test('milestone approve: only with proof from the user; start is refused until t
   assert.match(r.message, /Brief approved\. milestone\/m1-payments starts from main\. These plans can start now: sav-100-checkout/);
   assert.equal(record().approval!.hash, briefHash(record()));
   assert.notEqual(g(repo, 'branch', '--list', 'milestone/m1-payments'), '');
+  const n = ok(repo, 'milestone', 'next').data as { toStart: string[]; waiting: { slug: string; on: string[] }[]; done: boolean; maxPlans: number; budgetUsd: number };
+  assert.deepEqual([n.toStart, n.waiting, n.done, n.maxPlans, n.budgetUsd], [['sav-100-checkout'], [{ slug: 'sav-110-receipts', on: ['sav-100-checkout'] }], false, 2, 15]);
   // A record changed after the approval is no longer approved.
   const file = join(repo, '.git/cairn/milestones/m1-payments.json');
   const kept = readFileSync(file, 'utf8');
@@ -172,6 +174,18 @@ test('milestone start: the plan begins from the milestone branch with its PRD bu
   ok(first, 'advance');
   assert.equal(loadState(pd(first, 'sav-100-checkout')).stage, 'plan');
   refused(repo, /already exists/, 'milestone', 'start', 'sav-100-checkout');
+  const n = ok(repo, 'milestone', 'next');
+  const d = n.data as { toStart: string[]; running: { slug: string; worktree: string; session: string }[] };
+  assert.match(n.message, /^Building: sav-100-checkout \(plan\)\.$/m);
+  assert.deepEqual([d.toStart, d.running.map((x) => x.slug)], [[], ['sav-100-checkout']]);
+  assert.equal(d.running[0].session, `cd ${first} && claude -p "/cairn:resume sav-100-checkout" --permission-mode auto --max-budget-usd 15`);
+  // A session that ended with no pull request is held with the reason, and released again.
+  assert.match(ok(repo, 'milestone', 'hold', 'sav-100-checkout', '--why', 'its session ended twice with no pull request').message, /Holding sav-100-checkout/);
+  const h = ok(repo, 'milestone', 'next');
+  assert.match(h.message, /^Held: sav-100-checkout, its session ended twice with no pull request\.$/m);
+  assert.match(h.message, /Nothing can move, and no plan has landed\./);
+  assert.equal((h.data as { done: boolean }).done, true);
+  ok(repo, 'milestone', 'hold', 'sav-100-checkout', '--clear');
 });
 
 test('milestone land: a draft stays out, a ready plan lands, and the next plan can start', () => {
@@ -180,9 +194,14 @@ test('milestone land: a draft stays out, a ready plan lands, and the next plan c
   refused(repo, /is not done: its pull request is a draft/, 'milestone', 'land', 'sav-100-checkout');
   assert.match(ok(repo, 'milestone', 'status').message, /Now: held: its pull request is a draft/);
   refused(repo, /no plan has landed/, 'milestone', 'pr');
+  assert.deepEqual((ok(repo, 'milestone', 'next').data as { held: { slug: string }[] }).held.map((x) => x.slug), ['sav-100-checkout']);
   atShip(first, 'sav-100-checkout', false);
+  assert.deepEqual((ok(repo, 'milestone', 'next').data as { toLand: string[] }).toLand, ['sav-100-checkout']);
   const r = ok(repo, 'milestone', 'land', 'sav-100-checkout');
-  assert.match(r.message, /Landed sav-100-checkout on milestone\/m1-payments\. These plans can start now: sav-110-receipts\./);
+  assert.equal(typeof (r.data as { linearQueued: number }).linearQueued, 'number');
+  assert.match(r.message, /has not closed the plan yet: its tickets move to Done in Linear when it does/);
+  assert.deepEqual((ok(repo, 'milestone', 'next').data as { toStart: string[] }).toStart, ['sav-110-receipts']);
+  assert.match(r.message, /Landed sav-100-checkout on milestone\/m1-payments\..* These plans can start now: sav-110-receipts\./);
   assert.match(readFileSync(gh.log, 'utf8'), /pr merge feature\/sav-100-checkout --merge --match-head-commit [0-9a-f]{40}/);
   assert.doesNotMatch(r.message, /gh pr merge/, 'no hint to merge by hand');
   assert.match(ok(repo, 'milestone', 'land', 'sav-100-checkout').message, /already landed/);
