@@ -135,7 +135,7 @@ test('milestone new: writes the brief from specced tickets and approves nothing'
   assert.match(r.message, /^1\. SAV-100 Checkout \(2 tickets\): can start first$/m);
   assert.match(r.message, /^   - SAV-102 One behaviour\. Check: it is seen to work$/m, 'the brief lists every requirement it approves');
   assert.match(r.message, /^2\. SAV-110 Receipts \(1 ticket\): starts after sav-100-checkout$/m);
-  assert.match(r.message, /^At best 2 of 2 plans go one after another/m);
+  assert.match(r.message, /^The 2 plans go one after another\.$/m);
   assert.equal(record().approval, undefined);
   assert.equal(g(repo, 'branch', '--list', 'milestone/*'), '', 'no branch before the approval');
 });
@@ -183,7 +183,8 @@ test('milestone land: a draft stays out, a ready plan lands, and the next plan c
   atShip(first, 'sav-100-checkout', false);
   const r = ok(repo, 'milestone', 'land', 'sav-100-checkout');
   assert.match(r.message, /Landed sav-100-checkout on milestone\/m1-payments\. These plans can start now: sav-110-receipts\./);
-  assert.match(readFileSync(gh.log, 'utf8'), /pr merge feature\/sav-100-checkout --merge/);
+  assert.match(readFileSync(gh.log, 'utf8'), /pr merge feature\/sav-100-checkout --merge --match-head-commit [0-9a-f]{40}/);
+  assert.doesNotMatch(r.message, /gh pr merge/, 'no hint to merge by hand');
   assert.match(ok(repo, 'milestone', 'land', 'sav-100-checkout').message, /already landed/);
 
   const second = (ok(repo, 'milestone', 'start', 'sav-110-receipts').data as { worktree: string }).worktree;

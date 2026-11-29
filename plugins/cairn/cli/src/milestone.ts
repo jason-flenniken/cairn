@@ -148,6 +148,15 @@ export function planChain(plans: MilestonePlan[]): number {
   return Math.max(0, ...depth.values());
 }
 
+const chainLine = (chain: number, total: number): string =>
+  total === 1
+    ? 'One plan.'
+    : chain === total
+      ? `The ${total} plans go one after another.`
+      : chain === 1
+        ? `All ${total} plans can run side by side.`
+        : `At best ${chain} of ${total} plans go one after another; the rest can run side by side.`;
+
 /** The one page the user approves. `stageOf` adds where each plan stands once the run has started. */
 export function briefText(r: MilestoneRecord, stageOf: (slug: string) => string | undefined = () => undefined): string {
   const open = (p: MilestonePlan) => p.issues.filter((k) => k !== p.epic && !isDone(r.issues.find((i) => i.key === k))).length;
@@ -171,7 +180,7 @@ export function briefText(r: MilestoneRecord, stageOf: (slug: string) => string 
       ];
     }),
     '',
-    `At best ${planChain(r.plans)} of ${r.plans.length} plans go one after another; the rest can run side by side.`,
+    chainLine(planChain(r.plans), r.plans.length),
   ];
   return lines.join('\n');
 }

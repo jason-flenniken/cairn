@@ -245,7 +245,18 @@ function land(ctx: Ctx, arg: string | undefined, run: string | undefined): Resul
   const checked = cmdMergeCheck(context(row.worktree), {});
   const pushed = gitTry(['push', '-q', 'origin', s.branch], row.worktree);
   if (!pushed.ok) throw new Refusal(`could not push ${s.branch}: ${pushed.out}`, ['check the remote and credentials, then land it again']);
-  const merged = gh(['pr', 'merge', s.branch, '--merge'], row.worktree);
+  const head = git(['rev-parse', 'HEAD'], row.worktree);
+  // GitHub works out whether a pull request can merge a moment after a push: wait for its answer before merging.
+  let can = '';
+  for (let n = 0; n < 15; n++) {
+    const seen = gh(['pr', 'view', s.branch, '--json', 'mergeable,headRefOid', '-q', '[.mergeable, .headRefOid] | join(" ")'], row.worktree);
+    const [mergeable, oid] = seen.ok ? seen.out.split(' ') : [];
+    can = oid === head ? (mergeable ?? '') : 'UNKNOWN';
+    if (!seen.ok || can !== 'UNKNOWN') break;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+  }
+  if (can === 'CONFLICTING') throw new Refusal(`GitHub reports that ${plan.slug}'s pull request conflicts with ${r.branch}`, ['resolve it in the plan\'s worktree, then land it again']);
+  const merged = gh(['pr', 'merge', s.branch, '--merge', '--match-head-commit', head], row.worktree);
   if (!merged.ok) throw new Refusal(`could not merge ${plan.slug}'s pull request into ${r.branch}: ${merged.out}`, ['check that gh is installed and signed in (gh auth status), then land it again']);
   gitTry(['fetch', '-q', 'origin', `${r.branch}:${r.branch}`], ctx.mainRoot);
   const sha = gitTry(['rev-parse', `refs/heads/${r.branch}`], ctx.mainRoot);
@@ -255,7 +266,8 @@ function land(ctx: Ctx, arg: string | undefined, run: string | undefined): Resul
   const next = r.plans.filter((p) => !landed.has(p.slug) && p.after.includes(plan.slug) && p.after.every((a) => landed.has(a))).map((p) => p.slug);
   const left = r.plans.filter((p) => !landed.has(p.slug)).length;
   return {
-    message: `${checked.message}\nLanded ${plan.slug} on ${r.branch}.${next.length ? ` These plans can start now: ${next.join(', ')}.` : ''}${left ? '' : ` Every plan has landed: cairn milestone pr opens the pull request to ${r.base}.`}`,
+    // The merge check's last line tells a person how to merge; this command has just done it.
+    message: `${checked.message.split('\n')[0]}\nLanded ${plan.slug} on ${r.branch}.${next.length ? ` These plans can start now: ${next.join(', ')}.` : ''}${left ? '' : ` Every plan has landed: cairn milestone pr opens the pull request to ${r.base}.`}`,
     data: { slug: plan.slug, landed: [...landed], canStart: next, left },
   };
 }

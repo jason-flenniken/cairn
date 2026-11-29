@@ -12558,14 +12558,14 @@ function cmdPlanLoad(ctx, opts) {
       if (s.approvals.prd || s.repro) (s.calls ??= []).push({ at: (/* @__PURE__ */ new Date()).toISOString(), event: "re-plan", what: `the plan was changed mid-build (${allTasks(s).length} tasks now)`, why: typeof opts.call === "string" && opts.call.trim() ? opts.call.trim() : "no reason given" });
     } else log(s, "plan loaded", `${s.phases.length} phases, ${allTasks(s).length} tasks`);
     const chain = criticalPath(s.phases);
-    const chainLine = chain.total ? `
+    const chainLine2 = chain.total ? `
 Longest chain: ${chain.count} of ${chain.total} tasks (${chainText(chain.tasks)}); at most ${pc.cfg.maxParallel} at once.` : "";
     const clashes = crossPlanScopeWarnings(pc.ctx, s.slug, s.phases);
     const opus = allTasks(s).filter((x) => x.model === "opus");
     const opusLine = opus.length ? `
 Opus builds: ${opus.map((x) => `${x.name} (${x.modelReason})`).join(", ")}.` : "";
     return {
-      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? " The re-plan is recorded for the pull request (give the reason with --call)." : ""}${chainLine}${opusLine}${clashes.map((c) => `
+      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? " The re-plan is recorded for the pull request (give the reason with --call)." : ""}${chainLine2}${opusLine}${clashes.map((c) => `
 Warning: ${c}`).join("")}
 Next: see every proof fail (cairn prove), then cairn advance. No approval is needed.`,
       data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, warnings: clashes }
@@ -14063,6 +14063,7 @@ function planChain(plans) {
   for (const p of plans) depth.set(p.slug, 1 + Math.max(0, ...p.after.map((a) => depth.get(a) ?? 0)));
   return Math.max(0, ...depth.values());
 }
+var chainLine = (chain, total) => total === 1 ? "One plan." : chain === total ? `The ${total} plans go one after another.` : chain === 1 ? `All ${total} plans can run side by side.` : `At best ${chain} of ${total} plans go one after another; the rest can run side by side.`;
 function briefText(r, stageOf2 = () => void 0) {
   const open = (p) => p.issues.filter((k) => k !== p.epic && !isDone(r.issues.find((i) => i.key === k))).length;
   const tickets = r.plans.reduce((n, p) => n + open(p), 0);
@@ -14085,7 +14086,7 @@ function briefText(r, stageOf2 = () => void 0) {
       ];
     }),
     "",
-    `At best ${planChain(r.plans)} of ${r.plans.length} plans go one after another; the rest can run side by side.`
+    chainLine(planChain(r.plans), r.plans.length)
   ];
   return lines.join("\n");
 }
@@ -14293,7 +14294,17 @@ function land(ctx, arg, run2) {
   const checked = cmdMergeCheck(context(row.worktree), {});
   const pushed = gitTry(["push", "-q", "origin", s.branch], row.worktree);
   if (!pushed.ok) throw new Refusal(`could not push ${s.branch}: ${pushed.out}`, ["check the remote and credentials, then land it again"]);
-  const merged2 = gh2(["pr", "merge", s.branch, "--merge"], row.worktree);
+  const head = git(["rev-parse", "HEAD"], row.worktree);
+  let can = "";
+  for (let n = 0; n < 15; n++) {
+    const seen = gh2(["pr", "view", s.branch, "--json", "mergeable,headRefOid", "-q", '[.mergeable, .headRefOid] | join(" ")'], row.worktree);
+    const [mergeable, oid] = seen.ok ? seen.out.split(" ") : [];
+    can = oid === head ? mergeable ?? "" : "UNKNOWN";
+    if (!seen.ok || can !== "UNKNOWN") break;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2e3);
+  }
+  if (can === "CONFLICTING") throw new Refusal(`GitHub reports that ${plan2.slug}'s pull request conflicts with ${r.branch}`, ["resolve it in the plan's worktree, then land it again"]);
+  const merged2 = gh2(["pr", "merge", s.branch, "--merge", "--match-head-commit", head], row.worktree);
   if (!merged2.ok) throw new Refusal(`could not merge ${plan2.slug}'s pull request into ${r.branch}: ${merged2.out}`, ["check that gh is installed and signed in (gh auth status), then land it again"]);
   gitTry(["fetch", "-q", "origin", `${r.branch}:${r.branch}`], ctx.mainRoot);
   const sha = gitTry(["rev-parse", `refs/heads/${r.branch}`], ctx.mainRoot);
@@ -14303,7 +14314,8 @@ function land(ctx, arg, run2) {
   const next = r.plans.filter((p) => !landed.has(p.slug) && p.after.includes(plan2.slug) && p.after.every((a) => landed.has(a))).map((p) => p.slug);
   const left = r.plans.filter((p) => !landed.has(p.slug)).length;
   return {
-    message: `${checked.message}
+    // The merge check's last line tells a person how to merge; this command has just done it.
+    message: `${checked.message.split("\n")[0]}
 Landed ${plan2.slug} on ${r.branch}.${next.length ? ` These plans can start now: ${next.join(", ")}.` : ""}${left ? "" : ` Every plan has landed: cairn milestone pr opens the pull request to ${r.base}.`}`,
     data: { slug: plan2.slug, landed: [...landed], canStart: next, left }
   };
