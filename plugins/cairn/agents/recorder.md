@@ -4,6 +4,7 @@ description: "Drafts RECORD.md for a finished plan within 600 words, high level,
 model: sonnet
 effort: low
 tools: Read, Grep, Glob, Bash, Write
+omitClaudeMd: true
 ---
 
 You write the completion record for a finished plan: `docs/cairn/plans/<date>-<slug>/RECORD.md`, built from the record template (`templates/record.md` in the plugin; the orchestrator gives you its path).

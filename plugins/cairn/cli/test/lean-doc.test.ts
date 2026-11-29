@@ -20,8 +20,12 @@ test('the new agents have the models and tools the lean design assigns', () => {
   }
   const sender = read('agents/linear-sender.md');
   assert.match(sender, /^model: haiku$/m);
-  assert.doesNotMatch(sender.split('---')[1] ?? '', /^tools:/m, 'linear-sender inherits every tool');
-  assert.match(sender.split('---')[1] ?? '', /^disallowedTools: Write, Edit, NotebookEdit, Agent$/m, 'and cannot edit files or dispatch');
+  const senderHead = sender.split('---')[1] ?? '';
+  const senderTools = /^tools: (.*)$/m.exec(senderHead)?.[1] ?? '';
+  for (const t of ['Bash', 'Read', 'ToolSearch', 'mcp__plugin_linear_linear__*', 'mcp__claude_ai_Linear__*']) {
+    assert.ok(senderTools.split(', ').includes(t), `linear-sender gets ${t}`);
+  }
+  assert.doesNotMatch(senderTools, /\b(Write|Edit|NotebookEdit|Agent|Skill)\b/, 'and cannot edit files, dispatch or load skills');
 });
 
 test('the writers hold the document guidance and cap their final message', () => {
@@ -123,6 +127,16 @@ test('every agent declares its tools, so none loads every MCP tool and skill lis
     assert.match(head, /^(tools|disallowedTools):/m, f);
   }
   assert.match(read('agents/implementer.md'), /^tools: Read, Grep, Glob, Bash, Write, Edit, Monitor, TaskStop, SendMessage$/m);
+});
+
+test('brief-fed agents start without CLAUDE.md; agents that work in the repo keep its conventions', () => {
+  const omit = ['recorder', 'linear-sender', 'prd-checker', 'plan-reviewer', 'challenger', 'visual-checker', 'acceptance-checker', 'direction-checker'];
+  for (const f of readdirSync(join(root, 'agents')).filter((x) => x.endsWith('.md'))) {
+    const head = read(`agents/${f}`).split('---')[1] ?? '';
+    const name = f.replace(/\.md$/, '');
+    if (omit.includes(name)) assert.match(head, /^omitClaudeMd: true$/m, name);
+    else assert.doesNotMatch(head, /^omitClaudeMd:/m, name);
+  }
 });
 
 test('build and review agents record their own report and pass back the Next line', () => {
