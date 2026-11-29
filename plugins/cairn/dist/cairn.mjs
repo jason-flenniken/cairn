@@ -13994,26 +13994,35 @@ var briefHash = (r) => hashText(JSON.stringify([r.slug, r.milestone, r.branch, r
 var forPerson = (i) => (i.labels ?? []).some((l) => /^(decision|human)$/i.test(l));
 var kebab = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 var planSlugFor = (key2, title) => kebab(`${key2} ${title}`).slice(0, 40).replace(/-+$/, "");
-function splitMilestone(issues, known, texts, team = "") {
+function splitMilestone(issues, known, texts, team = "", owned = /* @__PURE__ */ new Map()) {
   const problems = [];
   const byKey = new Map([...known, ...issues].map((i) => [i.key, i]));
   const mine = new Set(issues.map((i) => i.key));
   const parents = parentKeys(issues);
   const out = issues.filter(forPerson).map((i) => ({ key: i.key, reason: isDone(i) ? "already done in Linear" : "needs a person, not a build" }));
-  const buildable = issues.filter((i) => !forPerson(i));
-  const spec = specCheck({ ...emptyLink(team), issues: buildable }, texts);
-  if (!spec) problems.push("no ticket carries the cairn-spec label: a milestone run builds from specced tickets");
-  else if (!spec.ok) problems.push(...spec.problems);
-  const loop = findIssueCycle(buildable, [], true);
-  if (loop) problems.push(`these tickets wait on each other in a loop: ${loop.join(" \u2192 ")}`);
-  const top = (k) => {
+  const topOf = (k) => {
     let cur = k;
     for (let p = byKey.get(cur)?.parent, n = 0; p && parents.has(p) && n < 50; p = byKey.get(cur)?.parent, n++) cur = p;
     return cur;
   };
+  const heldBy = /* @__PURE__ */ new Map();
+  for (const i of issues) if (owned.has(i.key) && !heldBy.has(topOf(i.key))) heldBy.set(topOf(i.key), owned.get(i.key));
+  const loose = (i) => !i.parent && !parents.has(i.key) && !(i.labels ?? []).includes(SPEC_LABEL);
+  for (const i of issues) {
+    if (forPerson(i) || isDone(i)) continue;
+    if (heldBy.has(i.key)) out.push({ key: i.key, reason: `plan ${heldBy.get(i.key)} is already building it` });
+    else if (loose(i) && !heldBy.has(topOf(i.key))) out.push({ key: i.key, reason: "not specced" });
+  }
+  const buildable = issues.filter((i) => !forPerson(i) && !heldBy.has(topOf(i.key)) && !(loose(i) && !isDone(i)));
+  const loop = findIssueCycle(buildable, [], true);
+  if (loop) problems.push(`these tickets wait on each other in a loop: ${loop.join(" \u2192 ")}`);
+  const top = topOf;
   const openLeaves = buildable.filter((i) => !parents.has(i.key) && !isDone(i));
   const groups = [...new Set(openLeaves.map((i) => top(i.key)))];
   const building = new Set(groups);
+  const spec = groups.length ? specCheck({ ...emptyLink(team), issues: buildable.filter((i) => building.has(top(i.key))) }, texts) : void 0;
+  if (groups.length && !spec) problems.push("no ticket carries the cairn-spec label: a milestone run builds from specced tickets");
+  else if (spec && !spec.ok) problems.push(...spec.problems);
   const taken = /* @__PURE__ */ new Set();
   const plans = groups.map((g) => {
     const head = byKey.get(g);
@@ -14027,7 +14036,7 @@ function splitMilestone(issues, known, texts, team = "") {
         const group = mine.has(b) && blocker && !forPerson(blocker) ? top(b) : void 0;
         if (group === g) continue;
         if (group && building.has(group)) after.add(group);
-        else if (!group) waitsOn.add(b);
+        else if (!group || heldBy.has(group) || issues.some((i) => top(i.key) === group && !parents.has(i.key) && !isDone(i))) waitsOn.add(b);
       }
     let slug = planSlugFor(g, head.title);
     for (let n = 2; taken.has(slug); n++) slug = `${planSlugFor(g, head.title).slice(0, 37)}-${n}`;
@@ -14172,7 +14181,14 @@ function create(ctx, opts) {
     const started = old.plans.filter((p) => seen(p.slug)).map((p) => p.slug);
     if (started.length) throw new Refusal(`the ${old.milestone} run has plans under way: ${started.join(", ")}`, ["finish the run (cairn milestone status), or pass --slug <another slug> for a new one"]);
   }
-  const { plans, out, problems } = splitMilestone(doc.issues, doc.known, doc.descriptions, doc.team ?? cfg.team);
+  const owned = /* @__PURE__ */ new Map();
+  try {
+    for (const row of listPlans(ctx)) if (row.state.stage !== "closed") {
+      for (const i of row.state.linear?.issues ?? []) if (!i.released) owned.set(i.key, row.state.slug);
+    }
+  } catch {
+  }
+  const { plans, out, problems } = splitMilestone(doc.issues, doc.known, doc.descriptions, doc.team ?? cfg.team, owned);
   if (problems.length) throw new Refusal(`the milestone is not ready for a run: ${problems.join("; ")}`, ['make the tickets cairn-ready and shorten what waits on what: /cairn:spec milestone:"<name>"', "then read the milestone again"]);
   if (!plans.length) throw new Refusal(`"${doc.milestone}" has no open ticket to build`);
   const base2 = ctx.worktrees[0]?.branch ?? ctx.branch;

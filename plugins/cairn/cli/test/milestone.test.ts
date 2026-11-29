@@ -58,6 +58,20 @@ test('milestone split: unspecced tickets and epics that wait on each other stop 
   assert.deepEqual([r.plans.map((p) => p.slug), r.out], [['sav-50-sav-50'], [{ key: 'SAV-40', reason: 'needs a person, not a build' }]]);
 });
 
+test('milestone split: work an open plan holds and unspecced loose tickets are left out, and what waits on them says so', () => {
+  const xs = [
+    issue('SAV-10'), issue('SAV-11', { parent: 'SAV-10', stateType: 'started' }), issue('SAV-12', { parent: 'SAV-10' }),
+    issue('SAV-20'), issue('SAV-21', { parent: 'SAV-20', blockedBy: ['SAV-12'] }),
+    issue('SAV-30', { labels: ['cairn-follow-up'] }),
+    issue('SAV-40'), issue('SAV-41', { parent: 'SAV-40', stateType: 'completed' }),
+    issue('SAV-50'), issue('SAV-51', { parent: 'SAV-50', blockedBy: ['SAV-40'] }),
+  ];
+  const r = splitMilestone(xs, [], texts(xs), 'SAV', new Map([['SAV-11', 'resolver-chain']]));
+  assert.deepEqual(r.problems, []);
+  assert.deepEqual(r.out, [{ key: 'SAV-10', reason: 'plan resolver-chain is already building it' }, { key: 'SAV-30', reason: 'not specced' }]);
+  assert.deepEqual(r.plans.map((p) => [p.epic, p.after, p.waitsOn]), [['SAV-20', [], ['SAV-12']], ['SAV-50', [], []]]);
+});
+
 // ---------- A run in a repo ----------
 
 let repo: string;

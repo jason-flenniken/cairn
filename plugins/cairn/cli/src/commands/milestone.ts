@@ -122,7 +122,14 @@ function create(ctx: Ctx, opts: Opts): Result {
     if (started.length) throw new Refusal(`the ${old.milestone} run has plans under way: ${started.join(', ')}`, ['finish the run (cairn milestone status), or pass --slug <another slug> for a new one']);
   }
 
-  const { plans, out, problems } = splitMilestone(doc.issues, doc.known, doc.descriptions, doc.team ?? cfg.team);
+  // Work an open plan already holds stays that plan's.
+  const owned = new Map<string, string>();
+  try {
+    for (const row of listPlans(ctx)) if (row.state.stage !== 'closed') for (const i of row.state.linear?.issues ?? []) if (!i.released) owned.set(i.key, row.state.slug);
+  } catch {
+    // No plans yet.
+  }
+  const { plans, out, problems } = splitMilestone(doc.issues, doc.known, doc.descriptions, doc.team ?? cfg.team, owned);
   if (problems.length) throw new Refusal(`the milestone is not ready for a run: ${problems.join('; ')}`, ['make the tickets cairn-ready and shorten what waits on what: /cairn:spec milestone:"<name>"', 'then read the milestone again']);
   if (!plans.length) throw new Refusal(`"${doc.milestone}" has no open ticket to build`);
   const base = ctx.worktrees[0]?.branch ?? ctx.branch;

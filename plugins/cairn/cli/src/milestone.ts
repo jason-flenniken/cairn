@@ -1,5 +1,5 @@
 import { effectiveBlockers, emptyLink, findIssueCycle, isDone, parentKeys } from './linear.ts';
-import { requirementText, specCheck } from './spec.ts';
+import { requirementText, SPEC_LABEL, specCheck } from './spec.ts';
 import type { Level, LinearIssue } from './types.ts';
 import { hashText } from './util.ts';
 
@@ -59,28 +59,47 @@ export const planSlugFor = (key: string, title: string): string => kebab(`${key}
  * Split a milestone's issues into plans, one per epic, in an order the links between them allow. `problems` lists
  * what stops a run: tickets not specced, or work that waits on itself. Pure: no file or git access.
  */
-export function splitMilestone(issues: LinearIssue[], known: LinearIssue[], texts: Map<string, string>, team = ''): { plans: MilestonePlan[]; out: MilestoneRecord['out']; problems: string[] } {
+export function splitMilestone(
+  issues: LinearIssue[],
+  known: LinearIssue[],
+  texts: Map<string, string>,
+  team = '',
+  /** Issues an open plan already holds, by key, with that plan's slug. */
+  owned: Map<string, string> = new Map(),
+): { plans: MilestonePlan[]; out: MilestoneRecord['out']; problems: string[] } {
   const problems: string[] = [];
   const byKey = new Map([...known, ...issues].map((i) => [i.key, i]));
   const mine = new Set(issues.map((i) => i.key));
   const parents = parentKeys(issues);
   const out = issues.filter(forPerson).map((i) => ({ key: i.key, reason: isDone(i) ? 'already done in Linear' : 'needs a person, not a build' }));
-  const buildable = issues.filter((i) => !forPerson(i));
-
-  const spec = specCheck({ ...emptyLink(team), issues: buildable }, texts);
-  if (!spec) problems.push('no ticket carries the cairn-spec label: a milestone run builds from specced tickets');
-  else if (!spec.ok) problems.push(...spec.problems);
-  const loop = findIssueCycle(buildable, [], true);
-  if (loop) problems.push(`these tickets wait on each other in a loop: ${loop.join(' → ')}`);
-
-  const top = (k: string): string => {
+  const topOf = (k: string): string => {
     let cur = k;
     for (let p = byKey.get(cur)?.parent, n = 0; p && parents.has(p) && n < 50; p = byKey.get(cur)?.parent, n++) cur = p;
     return cur;
   };
+  // An epic (or lone issue) any part of which an open plan holds is that plan's, whole.
+  const heldBy = new Map<string, string>();
+  for (const i of issues) if (owned.has(i.key) && !heldBy.has(topOf(i.key))) heldBy.set(topOf(i.key), owned.get(i.key)!);
+  // A follow-up or note filed straight into the milestone, never specced: left out, not a reason to stop the run.
+  const loose = (i: LinearIssue) => !i.parent && !parents.has(i.key) && !(i.labels ?? []).includes(SPEC_LABEL);
+  for (const i of issues) {
+    if (forPerson(i) || isDone(i)) continue;
+    if (heldBy.has(i.key)) out.push({ key: i.key, reason: `plan ${heldBy.get(i.key)} is already building it` });
+    else if (loose(i) && !heldBy.has(topOf(i.key))) out.push({ key: i.key, reason: 'not specced' });
+  }
+  const buildable = issues.filter((i) => !forPerson(i) && !heldBy.has(topOf(i.key)) && !(loose(i) && !isDone(i)));
+
+  const loop = findIssueCycle(buildable, [], true);
+  if (loop) problems.push(`these tickets wait on each other in a loop: ${loop.join(' → ')}`);
+
+  const top = topOf;
   const openLeaves = buildable.filter((i) => !parents.has(i.key) && !isDone(i));
   const groups = [...new Set(openLeaves.map((i) => top(i.key)))];
   const building = new Set(groups);
+  // Only what will be built needs its spec: an epic with nothing left open is no plan.
+  const spec = groups.length ? specCheck({ ...emptyLink(team), issues: buildable.filter((i) => building.has(top(i.key))) }, texts) : undefined;
+  if (groups.length && !spec) problems.push('no ticket carries the cairn-spec label: a milestone run builds from specced tickets');
+  else if (spec && !spec.ok) problems.push(...spec.problems);
 
   const taken = new Set<string>();
   const plans: MilestonePlan[] = groups.map((g) => {
@@ -95,7 +114,8 @@ export function splitMilestone(issues: LinearIssue[], known: LinearIssue[], text
         const group = mine.has(b) && blocker && !forPerson(blocker) ? top(b) : undefined;
         if (group === g) continue;
         if (group && building.has(group)) after.add(group);
-        else if (!group) waitsOn.add(b);
+        // An epic of the milestone with nothing left open blocks nothing; one left out of the run is open work outside it.
+        else if (!group || heldBy.has(group) || issues.some((i) => top(i.key) === group && !parents.has(i.key) && !isDone(i))) waitsOn.add(b);
       }
     let slug = planSlugFor(g, head.title);
     for (let n = 2; taken.has(slug); n++) slug = `${planSlugFor(g, head.title).slice(0, 37)}-${n}`;
