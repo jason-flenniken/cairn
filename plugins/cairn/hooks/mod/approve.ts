@@ -10,7 +10,8 @@ import { wakeChat } from './pause.ts'
 import { pluginVersion } from './util.ts'
 
 export type Kind = 'prd'
-export type Tag = { kind?: Kind; slug: string; question: string; level?: true }
+/** `milestone`: the tag approves a milestone run's brief, and `slug` is the run's. */
+export type Tag = { kind?: Kind; slug: string; question: string; level?: true; milestone?: true }
 export const LEVELS = ['mvp', 'standard', 'polished'] as const
 export type Level = (typeof LEVELS)[number]
 
@@ -24,6 +25,7 @@ export const levelOrStandard = (v: unknown): Level => LEVELS.find(l => l === v) 
 
 // Only a PRD tag is a cairn approval tag: `[cairn:approve plan x]` and `[cairn:override x]` pass through untouched.
 const APPROVE_TAG = /\[cairn:approve prd ([^\s\]]+)\]/
+const MILESTONE_TAG = /\[cairn:approve milestone ([^\s\]]+)\]/
 const LEVEL_TAG = /\[cairn:level ([^\s\]]+)\]/
 const READBACK_TAG = /\[cairn:readback ([^\s\]]+)\]/
 // How long a child may run: quick reads, and the commands that hold the secret.
@@ -37,6 +39,8 @@ export function parseTags(questions: readonly { question?: unknown }[]): Tag[] {
     if (typeof question !== 'string') continue
     const approve = APPROVE_TAG.exec(question)
     if (approve) tags.push({ kind: 'prd', slug: approve[1] as string, question })
+    const milestone = MILESTONE_TAG.exec(question)
+    if (milestone) tags.push({ slug: milestone[1] as string, question, milestone: true })
     const level = LEVEL_TAG.exec(question)
     if (level) tags.push({ slug: level[1] as string, question, level: true })
   }
@@ -235,6 +239,20 @@ export async function levelAs($: EngineInterface, slug: string, level: Level): P
   return ran.exitCode !== 0 ? `cairn: ${slug} level change refused: ${said}` : `cairn: ${slug}: ${said}`
 }
 
+/**
+ * Approves the brief of milestone run `slug` with a one-time secret: the one approval of the run, which stands in for
+ * the PRD approval of each of its plans. The CLI decides what is allowed (the run exists, its brief is unchanged);
+ * its refusal is the answer. A run belongs to no plan, so any session in the repo may carry the user's answer.
+ */
+export async function milestoneAs($: EngineInterface, slug: string): Promise<string> {
+  const cwd = await $.session.cwd().catch(() => undefined)
+  if (cwd === undefined) return `cairn: the ${slug} brief was not approved: this session has no folder to run cairn in.`
+  const ran = await cairnWithSecret($, ['milestone', 'approve', slug], cwd).catch((err: unknown) => message(err))
+  if (typeof ran === 'string') return `cairn: ${slug} brief approval failed: ${ran}`
+  const said = `${ran.stdout}${ran.stderr}`.trim()
+  return ran.exitCode !== 0 ? `cairn: ${slug} brief approval refused: ${said}` : `cairn: ${slug}: ${said}`
+}
+
 export const ALREADY_APPROVED = 'Already approved from the pane'
 
 // The cairn program as a command word (`cairn …`, `…/bin/cairn …`), not a folder named cairn in a path.
@@ -273,7 +291,7 @@ export function install(on: On): void {
     const rows = asked.length > 0 ? await planRows($).catch(() => undefined) : undefined
     // A session with no plan of its own yet takes the plan its first tagged question names, before it shows,
     // so the pane shows that plan's stop while the question is open.
-    if (rows !== undefined) for (const tag of asked) await claimPlan($, tag.slug, rows)
+    if (rows !== undefined) for (const tag of asked) if (!tag.milestone) await claimPlan($, tag.slug, rows)
     if (asked.length > 0 && asked.length === e.questions.length && asked.every(t => t.kind !== undefined)) {
       if (rows !== undefined && asked.every(t => isApproved(rows, t.slug, t.kind as Kind))) return answeredEarly()
       const waiting = new Set(asked.filter(t => rows === undefined || !isApproved(rows, t.slug, t.kind as Kind)).map(t => `${t.kind} ${t.slug}`))
@@ -354,6 +372,26 @@ export function install(on: On): void {
     const judged = new Set<string>()
     const skips = new Map<string, string>()
     for (const tag of tags) {
+      if (tag.milestone) {
+        // A brief approval is the user's answer only: the same checks as a PRD approval.
+        if (judged.has(`milestone ${tag.slug}`)) continue
+        const why = tag.question in prefilled
+          ? 'the answer came from the model\'s call, not from you'
+          : result?.afkTimeoutMs !== undefined
+            ? 'the dialog answered itself while you were away'
+            : !isApproval(answers[tag.question], (e.questions as readonly Asked[]).find(q => q.question === tag.question))
+              ? 'the answer was not "Approve"'
+              : undefined
+        if (why !== undefined) {
+          notes.push(`cairn: ${tag.slug} brief not approved: ${why}.`)
+          continue
+        }
+        judged.add(`milestone ${tag.slug}`)
+        const outcome = await milestoneAs($, tag.slug)
+        $.ui.toast(outcome)
+        notes.push(outcome)
+        continue
+      }
       if (tag.level) {
         // A level menu is the user's answer only: the same checks as an approval, and only the three labels.
         const asked = (e.questions as readonly Asked[]).find(q => q.question === tag.question)

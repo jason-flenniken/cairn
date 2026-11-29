@@ -997,3 +997,57 @@ describe('menu level change', () => {
     expect(got.context?.join('\n')).toMatch(/Level raised/)
   })
 })
+
+describe('menu approval of a milestone brief', () => {
+  const q = 'Approve this brief? [cairn:approve milestone m1-payments]'
+  const briefRuns = (runs: { argv: string[] }[]) => runs.filter(r => r.argv[1] === 'milestone')
+
+  test('parseTags reads a milestone tag, and never as a PRD tag', () => {
+    expect(parseTags([{ question: q }])).toEqual([{ slug: 'm1-payments', question: q, milestone: true }])
+  })
+
+  test('an Approve answer runs cairn milestone approve with the secret where the session is', async ($, on) => {
+    const { runs, hashes, toasts, where } = world(on, [])
+    dialog(on, { [q]: 'Approve (Recommended)' })
+    const got = await $.tool.call(ask(q))
+    const [run] = briefRuns(runs)
+    expect(briefRuns(runs)).toHaveLength(1)
+    expect(run?.argv.slice(1)).toEqual(['milestone', 'approve', 'm1-payments'])
+    expect(run?.init?.cwd).toBe(where.cwd)
+    expect(hashes[0]).toBe(await sha256(run?.init?.env?.CAIRN_APPROVER ?? ''))
+    expect(got.context?.join('\n')).toMatch(/cairn: m1-payments: /)
+    expect(toasts.join('\n')).toMatch(/cairn: m1-payments: /)
+  })
+
+  test('any other answer approves nothing and says so', async ($, on) => {
+    const { runs } = world(on, [])
+    dialog(on, { [q]: 'Revise' })
+    const got = await $.tool.call(ask(q))
+    expect(briefRuns(runs)).toEqual([])
+    expect(got.context?.join('\n')).toMatch(/m1-payments brief not approved: the answer was not "Approve"/)
+  })
+
+  test('an answer the model put in its own call is ignored', async ($, on) => {
+    const { runs } = world(on, [])
+    dialog(on, { [q]: 'Approve' })
+    const got = await $.tool.call({ ...ask(q), answers: { [q]: 'Approve' } })
+    expect(briefRuns(runs)).toEqual([])
+    expect(got.context?.join('\n')).toMatch(/came from the model's call/)
+  })
+
+  test('a dialog that answered itself while away approves nothing', async ($, on) => {
+    const { runs } = world(on, [])
+    dialog(on, { [q]: 'Approve' }, { afkTimeoutMs: 60_000 })
+    const got = await $.tool.call(ask(q))
+    expect(briefRuns(runs)).toEqual([])
+    expect(got.context?.join('\n')).toMatch(/answered itself while you were away/)
+  })
+
+  test('the CLI\'s refusal is the answer', async ($, on) => {
+    const { runs } = world(on, [], { refuse: 'the M1 brief changed after it was approved' })
+    dialog(on, { [q]: 'Approve' })
+    const got = await $.tool.call(ask(q))
+    expect(briefRuns(runs)).toHaveLength(1)
+    expect(got.context?.join('\n')).toMatch(/m1-payments brief approval refused: .*changed after it was approved/)
+  })
+})

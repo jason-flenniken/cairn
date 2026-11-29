@@ -1051,8 +1051,8 @@ var require_foldFlowLines = __commonJS({
           split2 = void 0;
         } else {
           if (ch === " " && prev && prev !== " " && prev !== "\n" && prev !== "	") {
-            const next = text[i + 1];
-            if (next && next !== " " && next !== "\n" && next !== "	")
+            const next2 = text[i + 1];
+            if (next2 && next2 !== " " && next2 !== "\n" && next2 !== "	")
               split2 = i;
           }
           if (i >= end) {
@@ -3769,7 +3769,7 @@ ${pointer}
 var require_resolve_props = __commonJS({
   "node_modules/yaml/dist/compose/resolve-props.js"(exports) {
     "use strict";
-    function resolveProps(tokens, { flow, indicator, next, offset, onError, parentIndent, startOnNewline }) {
+    function resolveProps(tokens, { flow, indicator, next: next2, offset, onError, parentIndent, startOnNewline }) {
       let spaceBefore = false;
       let atNewline = startOnNewline;
       let hasSpace = startOnNewline;
@@ -3798,7 +3798,7 @@ var require_resolve_props = __commonJS({
         }
         switch (token.type) {
           case "space":
-            if (!flow && (indicator !== "doc-start" || next?.type !== "flow-collection") && token.source.includes("	")) {
+            if (!flow && (indicator !== "doc-start" || next2?.type !== "flow-collection") && token.source.includes("	")) {
               tab = token;
             }
             hasSpace = true;
@@ -3877,10 +3877,10 @@ var require_resolve_props = __commonJS({
       }
       const last = tokens[tokens.length - 1];
       const end = last ? last.offset + last.source.length : offset;
-      if (reqSpace && next && next.type !== "space" && next.type !== "newline" && next.type !== "comma" && (next.type !== "scalar" || next.source !== "")) {
-        onError(next.offset, "MISSING_CHAR", "Tags and anchors must be separated from the next token by white space");
+      if (reqSpace && next2 && next2.type !== "space" && next2.type !== "newline" && next2.type !== "comma" && (next2.type !== "scalar" || next2.source !== "")) {
+        onError(next2.offset, "MISSING_CHAR", "Tags and anchors must be separated from the next token by white space");
       }
-      if (tab && (atNewline && tab.indent <= parentIndent || next?.type === "block-map" || next?.type === "block-seq"))
+      if (tab && (atNewline && tab.indent <= parentIndent || next2?.type === "block-map" || next2?.type === "block-seq"))
         onError(tab, "TAB_AS_INDENT", "Tabs are not allowed as indentation");
       return {
         comma,
@@ -4740,20 +4740,20 @@ var require_resolve_flow_scalar = __commonJS({
           res += fold;
           i = offset;
         } else if (ch === "\\") {
-          let next = source[++i];
-          const cc = escapeCodes[next];
+          let next2 = source[++i];
+          const cc = escapeCodes[next2];
           if (cc)
             res += cc;
-          else if (next === "\n") {
-            next = source[i + 1];
-            while (next === " " || next === "	")
-              next = source[++i + 1];
-          } else if (next === "\r" && source[i + 1] === "\n") {
-            next = source[++i + 1];
-            while (next === " " || next === "	")
-              next = source[++i + 1];
-          } else if (next === "x" || next === "u" || next === "U") {
-            const length = next === "x" ? 2 : next === "u" ? 4 : 8;
+          else if (next2 === "\n") {
+            next2 = source[i + 1];
+            while (next2 === " " || next2 === "	")
+              next2 = source[++i + 1];
+          } else if (next2 === "\r" && source[i + 1] === "\n") {
+            next2 = source[++i + 1];
+            while (next2 === " " || next2 === "	")
+              next2 = source[++i + 1];
+          } else if (next2 === "x" || next2 === "u" || next2 === "U") {
+            const length = next2 === "x" ? 2 : next2 === "u" ? 4 : 8;
             res += parseCharCode(source, i + 1, length, onError);
             i += length;
           } else {
@@ -4763,10 +4763,10 @@ var require_resolve_flow_scalar = __commonJS({
           }
         } else if (ch === " " || ch === "	") {
           const wsStart = i;
-          let next = source[i + 1];
-          while (next === " " || next === "	")
-            next = source[++i + 1];
-          if (next !== "\n" && !(next === "\r" && source[i + 2] === "\n"))
+          let next2 = source[i + 1];
+          while (next2 === " " || next2 === "	")
+            next2 = source[++i + 1];
+          if (next2 !== "\n" && !(next2 === "\r" && source[i + 2] === "\n"))
             res += i > wsStart ? source.slice(wsStart, i + 1) : ch;
         } else {
           res += ch;
@@ -5768,9 +5768,9 @@ var require_lexer = __commonJS({
           this.lineEndPos = null;
         }
         this.atEnd = !incomplete;
-        let next = this.next ?? "stream";
-        while (next && (incomplete || this.hasChars(1)))
-          next = yield* this.parseNext(next);
+        let next2 = this.next ?? "stream";
+        while (next2 && (incomplete || this.hasChars(1)))
+          next2 = yield* this.parseNext(next2);
       }
       atLineEnd() {
         let i = this.pos;
@@ -5793,8 +5793,8 @@ var require_lexer = __commonJS({
           while (ch === " ")
             ch = this.buffer[++indent + offset];
           if (ch === "\r") {
-            const next = this.buffer[indent + offset + 1];
-            if (next === "\n" || !next && !this.atEnd)
+            const next2 = this.buffer[indent + offset + 1];
+            if (next2 === "\n" || !next2 && !this.atEnd)
               return offset + indent + 1;
           }
           return ch === "\n" || indent >= this.indentNext || !ch && !this.atEnd ? offset + indent : -1;
@@ -5831,8 +5831,8 @@ var require_lexer = __commonJS({
       peek(n) {
         return this.buffer.substr(this.pos, n);
       }
-      *parseNext(next) {
-        switch (next) {
+      *parseNext(next2) {
+        switch (next2) {
           case "stream":
             return yield* this.parseStream();
           case "line-start":
@@ -6021,8 +6021,8 @@ var require_lexer = __commonJS({
             this.flowKey = true;
             return yield* this.parseQuotedScalar();
           case ":": {
-            const next = this.charAt(1);
-            if (this.flowKey || isEmpty(next) || next === ",") {
+            const next2 = this.charAt(1);
+            if (this.flowKey || isEmpty(next2) || next2 === ",") {
               this.flowKey = false;
               yield* this.pushCount(1);
               yield* this.pushSpaces(true);
@@ -6101,10 +6101,10 @@ var require_lexer = __commonJS({
               indent = 0;
               break;
             case "\r": {
-              const next = this.buffer[i2 + 1];
-              if (!next && !this.atEnd)
+              const next2 = this.buffer[i2 + 1];
+              if (!next2 && !this.atEnd)
                 return this.setNext("block-scalar");
-              if (next === "\n")
+              if (next2 === "\n")
                 break;
             }
             // fallthrough
@@ -6166,21 +6166,21 @@ var require_lexer = __commonJS({
         let ch;
         while (ch = this.buffer[++i]) {
           if (ch === ":") {
-            const next = this.buffer[i + 1];
-            if (isEmpty(next) || inFlow && flowIndicatorChars.has(next))
+            const next2 = this.buffer[i + 1];
+            if (isEmpty(next2) || inFlow && flowIndicatorChars.has(next2))
               break;
             end = i;
           } else if (isEmpty(ch)) {
-            let next = this.buffer[i + 1];
+            let next2 = this.buffer[i + 1];
             if (ch === "\r") {
-              if (next === "\n") {
+              if (next2 === "\n") {
                 i += 1;
                 ch = "\n";
-                next = this.buffer[i + 1];
+                next2 = this.buffer[i + 1];
               } else
                 end = i;
             }
-            if (next === "#" || inFlow && flowIndicatorChars.has(next))
+            if (next2 === "#" || inFlow && flowIndicatorChars.has(next2))
               break;
             if (ch === "\n") {
               const cs = this.continueScalar(i + 1);
@@ -8124,7 +8124,7 @@ function summary(s, prOpen = false) {
 var taskIcon = (x, done) => x.status === "done" ? "\u2713" : x.status === "in_progress" ? "\u25D0" : x.blockedBy.some((b) => !done.has(b)) ? "\u2298" : "\u25CB";
 var phaseIcon = (p) => ({ done: "\u2713", awaiting_approval: "\u25C6", in_progress: "\u25D0", pending: "\u25CB" })[p.status];
 function renderStatus(s) {
-  const next = nextFor(s);
+  const next2 = nextFor(s);
   const all = s.phases.flatMap((p) => p.tasks);
   const byId = new Map(all.map((x) => [x.id, x]));
   const done = new Set(all.filter((x) => x.status === "done").map((x) => x.id));
@@ -8134,7 +8134,7 @@ function renderStatus(s) {
     "<!-- Generated by cairn from state.json. Edits here are overwritten. -->",
     "",
     `**Where we are:** ${progress(s)}`,
-    `**Next:** ${next.text}`
+    `**Next:** ${next2.text}`
   ];
   if (s.paused) out.push(`**Paused** since ${day(s.paused.at)}. See handoff.md.`);
   out.push("", `Branch \`${s.branch}\` from \`${s.base}\` \xB7 started ${day(s.created)} \xB7 updated ${day(s.updated)}`);
@@ -8719,11 +8719,11 @@ function readBoardImport(doc) {
   const snap = { ...str(doc.team, "team") ? { team: str(doc.team, "team") } : {}, project, milestones, issues, known, readAt: t, relationsRead: issues.filter((i) => present2.get(i.key)?.blockedBy).map((i) => i.key) };
   return { snap, present: present2 };
 }
-function mergeBoard(prev, next, present2, partial = false) {
+function mergeBoard(prev, next2, present2, partial = false) {
   const old = new Map((prev?.issues ?? []).map((i) => [i.key, i]));
   const read = new Set(prev?.relationsRead ?? []);
-  const sent = new Map(next.issues.map((i) => [i.key, i]));
-  const order = partial ? [...(prev?.issues ?? []).map((i) => i.key), ...next.issues.map((i) => i.key).filter((k) => !old.has(k))] : next.issues.map((i) => i.key);
+  const sent = new Map(next2.issues.map((i) => [i.key, i]));
+  const order = partial ? [...(prev?.issues ?? []).map((i) => i.key), ...next2.issues.map((i) => i.key).filter((k) => !old.has(k))] : next2.issues.map((i) => i.key);
   const issues = order.map((k) => {
     const i = sent.get(k);
     const o = old.get(k);
@@ -8738,14 +8738,14 @@ function mergeBoard(prev, next, present2, partial = false) {
   });
   const needRelations = issues.filter((i) => !isDone(i) && !read.has(i.key)).map((i) => i.key);
   const keys = new Set(issues.map((i) => i.key));
-  const known = [...new Map([...prev?.known ?? [], ...next.known ?? []].filter((k) => !keys.has(k.key)).map((k) => [k.key, k])).values()];
+  const known = [...new Map([...prev?.known ?? [], ...next2.known ?? []].filter((k) => !keys.has(k.key)).map((k) => [k.key, k])).values()];
   const snap = {
-    ...next.team ?? prev?.team ? { team: next.team ?? prev?.team } : {},
-    project: next.project,
-    milestones: next.milestones.length ? next.milestones : prev?.milestones ?? [],
+    ...next2.team ?? prev?.team ? { team: next2.team ?? prev?.team } : {},
+    project: next2.project,
+    milestones: next2.milestones.length ? next2.milestones : prev?.milestones ?? [],
     issues,
     known,
-    readAt: next.readAt,
+    readAt: next2.readAt,
     ...prev?.fullReadAt ? { fullReadAt: prev.fullReadAt } : {},
     ...prev?.fullPending ? { fullPending: true } : {},
     relationsRead: [...read].filter((k) => keys.has(k))
@@ -9883,11 +9883,11 @@ var changeText = (c) => c.kind === "link" ? `${c.key} is now blocked by ${c.on}`
 function importBoard(ctx, opts) {
   const cfg = linearConfig(loadConfig(ctx.plan?.worktree, ctx.mainRoot));
   if (!cfg) throw NO_CONFIG(".cairn/config.json");
-  const { snap: next, present: present2 } = readBoardImport(parseJson(inputText(ctx, opts), "the board import"));
-  const file = snapshotFile(ctx, next.project);
-  if (opts.links && !existsSync4(file)) throw new Refusal(`no snapshot of "${next.project}" to add links to`, ["import the listing first: cairn linear import --board --merge"]);
+  const { snap: next2, present: present2 } = readBoardImport(parseJson(inputText(ctx, opts), "the board import"));
+  const file = snapshotFile(ctx, next2.project);
+  if (opts.links && !existsSync4(file)) throw new Refusal(`no snapshot of "${next2.project}" to add links to`, ["import the listing first: cairn linear import --board --merge"]);
   const prev = (opts.merge || opts.links) && existsSync4(file) ? JSON.parse(readText(file) ?? "{}") : void 0;
-  const { snap, needRelations } = mergeBoard(prev, next, present2, !!opts.links);
+  const { snap, needRelations } = mergeBoard(prev, next2, present2, !!opts.links);
   if (!prev) snap.fullPending = true;
   if (snap.fullPending && !needRelations.length) {
     snap.fullReadAt = snap.readAt;
@@ -10048,8 +10048,8 @@ function depends(ctx, keyArg, opts) {
     log(s, "Linear dependency", `${k} on ${on}: ${reason}`);
     const inPlan = l.issues.some((i) => i.key === on && !i.released);
     const blocker = [...l.issues, ...l.known].find((i) => i.key === on);
-    const next = inPlan ? "Both issues are in this plan: re-plan so the tasks for it come after the tasks for the blocker (cairn plan load --replan), then the plan needs approval again." : isDone(blocker) ? `${on} is already done in Linear; nothing to wait for.` : `${on} is outside this plan and not done. Ask the user: pull it in (amend the PRD, re-plan), drop ${k} (cairn linear release ${k} --reason "\u2026"), stub it with a follow-up, or pause.`;
-    return { message: `${fresh ? "Recorded" : "Already recorded"}: ${k} depends on ${on}. ${next}`, data: { inPlan, done: isDone(blocker) } };
+    const next2 = inPlan ? "Both issues are in this plan: re-plan so the tasks for it come after the tasks for the blocker (cairn plan load --replan), then the plan needs approval again." : isDone(blocker) ? `${on} is already done in Linear; nothing to wait for.` : `${on} is outside this plan and not done. Ask the user: pull it in (amend the PRD, re-plan), drop ${k} (cairn linear release ${k} --reason "\u2026"), stub it with a follow-up, or pause.`;
+    return { message: `${fresh ? "Recorded" : "Already recorded"}: ${k} depends on ${on}. ${next2}`, data: { inPlan, done: isDone(blocker) } };
   });
 }
 var ACK_AS = ["taken", "later", "noted"];
@@ -10118,8 +10118,8 @@ function take(ctx, keyArg, opts) {
       queueComment(l, k, `Back in cairn plan "${s.title}" (\`${s.branch}\`): ${reason}`, `${k} is back in the plan`, "taken-back");
     log(s, "Linear issue taken back", `${k}: ${reason}`);
     const parent = l.issues.some((x) => x.parent === k && !x.released);
-    const next = parent || i.requirements?.length ? "" : ` Next: add requirements tagged [${k}] to the PRD, then re-plan (cairn plan load --replan).`;
-    return { message: `${k} is back in the plan.${next}` };
+    const next2 = parent || i.requirements?.length ? "" : ` Next: add requirements tagged [${k}] to the PRD, then re-plan (cairn plan load --replan).`;
+    return { message: `${k} is back in the plan.${next2}` };
   });
 }
 function linearPrdGate(s, prdMd, opts) {
@@ -10881,8 +10881,8 @@ var briefFile = (pc, id, role, again = false) => join11(workDir(pc), "briefs", `
 var modelText = (b) => `${b.model}${b.effort ? `, effort ${b.effort}` : ""}`;
 var reviewerDispatch = (pc, sl, role, again) => `${AGENT[role]} (sonnet${again && role === "review" && sl.lean ? ", effort default" : ""}, "Review \xB7 ${sl.name}${role === "security" ? " (security)" : ""}") with Brief: ${briefFile(pc, sl.id, role, again)}`;
 var roleOfReport = (path) => isSecurityReport(path) ? "security" : "review";
-var remember = (sl, path, hash, next) => {
-  sl.recorded = { ...sl.recorded ?? {}, [path]: { hash, next } };
+var remember = (sl, path, hash, next2) => {
+  sl.recorded = { ...sl.recorded ?? {}, [path]: { hash, next: next2 } };
 };
 function taskReport(ctx, id, path) {
   if (!id || !path) throw new CliError("usage: cairn task report <task-id> <report-path>");
@@ -10907,9 +10907,9 @@ ${seen.next}`, data: { status, logged: 0, taskReview: review, next: seen.next, r
     let logged = 0;
     for (const f of found) if (logFollowUp(s, { ...f, from: "implementer" }, true)) logged++;
     log(s, "task report", `${sl.name}: ${status}, ${logged} follow-ups`);
-    let next;
-    if (sl.status !== "in_progress") next = `Next: cairn status (task "${sl.name}" is not running)`;
-    else if (status !== "DONE" && status !== "DONE_WITH_CONCERNS") next = `Next: read procedures/execute-cases.md for ${status}`;
+    let next2;
+    if (sl.status !== "in_progress") next2 = `Next: cairn status (task "${sl.name}" is not running)`;
+    else if (status !== "DONE" && status !== "DONE_WITH_CONCERNS") next2 = `Next: read procedures/execute-cases.md for ${status}`;
     else {
       if (sl.substep === "fixing") reviews = [...new Set((sl.mustFix ?? []).map((f) => roleOfReport(f.report)))].map((role) => ({ role, again: true }));
       else {
@@ -10921,16 +10921,16 @@ ${seen.next}`, data: { status, logged: 0, taskReview: review, next: seen.next, r
         sl.pendingReviews = reviews.map((x) => x.role);
         log(s, "task reviewing", sl.name);
         syncTickets(s, linearConfig(pc.cfg));
-        next = `Next: dispatch ${reviews.map((x) => reviewerDispatch(pc, sl, x.role, x.again)).join(", and ")}${reviews.length > 1 ? ", in one message" : ""}`;
+        next2 = `Next: dispatch ${reviews.map((x) => reviewerDispatch(pc, sl, x.role, x.again)).join(", and ")}${reviews.length > 1 ? ", in one message" : ""}`;
       } else {
         delete sl.pendingReviews;
-        next = `Next: cairn task merge ${id}`;
+        next2 = `Next: cairn task merge ${id}`;
       }
     }
-    remember(sl, report, hash, next);
+    remember(sl, report, hash, next2);
     return { message: `${status}; ${logged} follow-ups logged.
 ${line}
-${next}`, data: { status, logged, taskReview: review, next } };
+${next2}`, data: { status, logged, taskReview: review, next: next2 } };
   });
   for (const x of reviews) writeBrief(pc, id, x.role, x.again);
   return r;
@@ -11027,11 +11027,11 @@ ${seen.next}`, data: { verdict: task?.mustFix?.some((x) => x.report === reportPa
     const message = mine.length ? `FIX: ${mine.length} must-fix (${mine.map((f) => `${f.area}: ${f.where}`).join("; ")}); ${tail}` : `PASS: ${tail}`;
     const data = { verdict, mustFix: mine.map(({ report: _r, ...rest }) => rest), logged };
     if (!task || task.status !== "in_progress") return { message, data };
-    const next = afterReview(pc, s, task, security ? "security" : "review");
-    fixBrief = task.substep === "fixing" && next.includes("Fix \xB7 ");
-    remember(task, reportPath2, hash, next);
+    const next2 = afterReview(pc, s, task, security ? "security" : "review");
+    fixBrief = task.substep === "fixing" && next2.includes("Fix \xB7 ");
+    remember(task, reportPath2, hash, next2);
     return { message: `${message}
-${next}`, data: { ...data, next } };
+${next2}`, data: { ...data, next: next2 } };
   });
   if (fixBrief) writeBrief(pc, target, "fix");
   return r;
@@ -11917,7 +11917,7 @@ ${lines.join("\n")}`, data: { plans: shown2.map((r) => ({ ...r, state: opts.full
   const pc = planCtx(ctx);
   const s = loadState(pc.plan.dir);
   const w = warnings(pc, s);
-  const next = nextFor(s);
+  const next2 = nextFor(s);
   const prOpen = waitingOnMerge(ctx, s, pc.plan.worktree, planRelOf(pc.plan));
   let listed2 = [];
   try {
@@ -11934,7 +11934,7 @@ ${lines.join("\n")}`, data: { plans: shown2.map((r) => ({ ...r, state: opts.full
   return {
     message: [
       summary(s, prOpen),
-      `Next: ${prOpen ? 'merge the pull request; the plan shows "PR open" until it is merged.' : next.text}`,
+      `Next: ${prOpen ? 'merge the pull request; the plan shows "PR open" until it is merged.' : next2.text}`,
       ...s.level ? [`Level: ${levelLabel(s)}`] : [],
       ...s.stackedOn ? [`Stacked on ${s.stackedOn.slug}: it started on that plan's branch and moves onto main once that plan has merged.`] : [],
       ...hardeningItems ? [`Hardening items: ${hardeningItems}`] : [],
@@ -11943,7 +11943,7 @@ ${lines.join("\n")}`, data: { plans: shown2.map((r) => ({ ...r, state: opts.full
       ...w.map((x) => `! ${x}`),
       ...ctx.task ? [`(You are in the worktree for task "${ctx.task}".)`] : []
     ].join("\n"),
-    data: { state: opts.full ? s : slimState(s), ...usage ? { usage } : {}, ...branchReviewer ? { branchReviewer } : {}, suggestionCounts: suggestionCounts(s, openSuggestions, Object.values(hardeningByArea).reduce((a, b) => a + b, 0)), next, ...s.linear ? { foundational: foundationalSafe(s, pc) } : {}, level: levelOf(s), levelLabel: levelLabel(s), timing, prOpen, ready: readyFor(pc), warnings: w, task: ctx.task ?? null, planWorktree: pc.plan.worktree, planDir: pc.plan.dir, modActive: modIsActive(ctx), openSuggestions, hardeningItems, hardeningByArea, knownFailures: knownFailures(s).map((x) => ({ key: `${s.slug}:${x.id}`, command: x.testCmd, text: x.text })) }
+    data: { state: opts.full ? s : slimState(s), ...usage ? { usage } : {}, ...branchReviewer ? { branchReviewer } : {}, suggestionCounts: suggestionCounts(s, openSuggestions, Object.values(hardeningByArea).reduce((a, b) => a + b, 0)), next: next2, ...s.linear ? { foundational: foundationalSafe(s, pc) } : {}, level: levelOf(s), levelLabel: levelLabel(s), timing, prOpen, ready: readyFor(pc), warnings: w, task: ctx.task ?? null, planWorktree: pc.plan.worktree, planDir: pc.plan.dir, modActive: modIsActive(ctx), openSuggestions, hardeningItems, hardeningByArea, knownFailures: knownFailures(s).map((x) => ({ key: `${s.slug}:${x.id}`, command: x.testCmd, text: x.text })) }
   };
 }
 var procedurePath = (name) => join16(pluginRoot(), "procedures", `${name}.md`);
@@ -12483,10 +12483,10 @@ function findCycle(tasks) {
     if (c) return c;
   }
 }
-function mergeProgress(next, prev) {
+function mergeProgress(next2, prev) {
   const old = new Map(prev.flatMap((p) => p.tasks).map((s) => [s.id, s]));
   const kept = /* @__PURE__ */ new Set();
-  for (const p of next)
+  for (const p of next2)
     for (const [i, s] of p.tasks.entries()) {
       const o = old.get(s.id);
       if (!o) continue;
@@ -12494,8 +12494,8 @@ function mergeProgress(next, prev) {
       p.tasks[i] = { ...s, status: o.status, substep: o.substep, fixRound: o.fixRound, branch: o.branch, worktree: o.worktree, base: o.base, tip: o.tip, tests: o.tests, testedCommit: o.testedCommit, doneAt: o.doneAt, startedAt: o.startedAt, lean: o.lean, note: o.note };
     }
   const lostDone = [...old.values()].filter((s) => s.status !== "pending" && !kept.has(s.id)).map((s) => s.id);
-  for (const p of next) p.status = phaseStatus(p, prev.find((q) => q.id === p.id)?.status);
-  return { phases: next, lostDone };
+  for (const p of next2) p.status = phaseStatus(p, prev.find((q) => q.id === p.id)?.status);
+  return { phases: next2, lostDone };
 }
 function phaseStatus(p, prior) {
   if (p.tasks.every((s) => s.status === "done")) return prior === "done" ? "done" : "awaiting_approval";
@@ -12572,14 +12572,14 @@ Next: see every proof fail (cairn prove), then cairn advance. No approval is nee
     };
   });
 }
-function mergeProofs(prev, next, hash) {
+function mergeProofs(prev, next2, hash) {
   const old = new Map((prev?.list ?? []).map((p) => [p.id, p]));
-  const list4 = next.list.map((p) => {
+  const list4 = next2.list.map((p) => {
     const o = old.get(p.id);
     return o ? { ...p, ...o.lock ? { lock: o.lock } : {}, ...o.seenRed ? { seenRed: o.seenRed } : {}, ...o.last ? { last: o.last } : {}, ...o.added ? { added: o.added } : {}, ...o.retired ? { retired: o.retired } : {} } : p;
   });
   for (const o of prev?.list ?? []) if (o.added && !list4.some((p) => p.id === o.id)) list4.push(o);
-  return { ...prev?.required ? { required: true } : {}, hash, list: list4, notProvable: next.notProvable };
+  return { ...prev?.required ? { required: true } : {}, hash, list: list4, notProvable: next2.notProvable };
 }
 
 // plugins/cairn/cli/src/commands/tasks.ts
@@ -12645,19 +12645,19 @@ function cmdPhase(ctx, action, opts) {
     log(s, "phase finished", `${cur.name} (${testText})`);
     onPhaseFinished(s, linearConfig(pc.cfg));
     const following = currentPhase(s);
-    let next;
+    let next2;
     if (following) {
       if (following.status === "pending") following.status = "in_progress";
       if (s.step?.name === "wrapping") delete s.step;
-      next = `next phase "${following.name}"`;
+      next2 = `next phase "${following.name}"`;
     } else {
       setStage(s, "verify");
       log(s, "advanced", "verify");
-      next = "moved to Check";
+      next2 = "moved to Check";
     }
     const driftText = drift.length ? `; ${drift.length} out-of-scope edit(s): ${drift.slice(0, 5).map((d) => d.path).join(", ")}` : "";
     return {
-      message: `Phase "${cur.name}" finished: ${cur.tasks.length} tasks, ${testText}, ${suggestions}${driftText}; ${next}.`,
+      message: `Phase "${cur.name}" finished: ${cur.tasks.length} tasks, ${testText}, ${suggestions}${driftText}; ${next2}.`,
       data: { phase: cur.id, next: following?.id ?? null, stage: s.stage }
     };
   });
@@ -12938,10 +12938,10 @@ function taskMerge(pc, id, opts) {
       throw new Refusal(e.message, [`the merge stays in place: ${sl.branch} is merged into ${pb}. In ${sl.worktree}, merge ${pb} into ${sl.branch}, fix and commit there, then run cairn task merge ${id} again`, ...e.fixes]);
     throw e;
   }
-  const next = startReady(pc);
+  const next2 = startReady(pc);
   return { ...r, message: `${note}
-${r.message}${next.message ? `
-${next.message}` : ""}`, data: { ...r.data, merged: true, started: next.started, next: next.next } };
+${r.message}${next2.message ? `
+${next2.message}` : ""}`, data: { ...r.data, merged: true, started: next2.started, next: next2.next } };
 }
 function startReady(pc) {
   const s = loadState(pc.plan.dir);
@@ -12961,8 +12961,8 @@ function startReady(pc) {
   }
   const after = loadState(pc.plan.dir);
   const running = allTasks(after).filter((x) => x.status === "in_progress" && x.substep !== "blocked" && !started.includes(x.id));
-  const next = after.paused ? 'Next: the plan is paused: start nothing new (procedures/execute-cases.md, "The plan is paused")' : started.length ? `Next: dispatch an implementer for each Start line (its model and effort, "Build \xB7 <task name>", prompt "Brief: <path>. Plugin root: <root>."), in one message` : after.stage === "execute" && running.length ? "Next: wait for the running tasks (end the turn, no message)" : "Next: cairn next --json";
-  return { message: [...lines, next].join("\n"), started, next };
+  const next2 = after.paused ? 'Next: the plan is paused: start nothing new (procedures/execute-cases.md, "The plan is paused")' : started.length ? `Next: dispatch an implementer for each Start line (its model and effort, "Build \xB7 <task name>", prompt "Brief: <path>. Plugin root: <root>."), in one message` : after.stage === "execute" && running.length ? "Next: wait for the running tasks (end the turn, no message)" : "Next: cairn next --json";
+  return { message: [...lines, next2].join("\n"), started, next: next2 };
 }
 
 // plugins/cairn/cli/src/commands/step.ts
@@ -13139,17 +13139,17 @@ var present = (root, rel) => {
   }
 };
 var isDir = (root, rel) => lstatSync(join22(root, rel)).isDirectory();
-function plan(root, old, next, out) {
-  if (!present(root, next)) {
-    out.moves.push([old, next]);
+function plan(root, old, next2, out) {
+  if (!present(root, next2)) {
+    out.moves.push([old, next2]);
     return;
   }
-  if (!isDir(root, old) || !isDir(root, next)) {
-    out.clashes.push(next);
+  if (!isDir(root, old) || !isDir(root, next2)) {
+    out.clashes.push(next2);
     return;
   }
   out.dirs.push(old);
-  for (const n of readdirSync8(join22(root, old))) plan(root, `${old}/${n}`, `${next}/${n}`, out);
+  for (const n of readdirSync8(join22(root, old))) plan(root, `${old}/${n}`, `${next2}/${n}`, out);
 }
 var prune = (root, dirs) => {
   for (const d of [...dirs].reverse()) if (existsSync15(join22(root, d)) && !readdirSync8(join22(root, d)).length) rmdirSync(join22(root, d));
@@ -13164,7 +13164,7 @@ function cmdMigrate(ctx) {
   if (open.length) throw new Refusal(`these plans are still open: ${open.map((r) => r.state.slug).join(", ")}`, ["finish or close them first"]);
   if (git(["status", "--porcelain"], root)) throw new Refusal("the working tree has uncommitted changes", ["commit or stash your changes first"]);
   const p = { moves: [], clashes: [], dirs: [] };
-  for (const [old, next] of found) plan(root, old, next, p);
+  for (const [old, next2] of found) plan(root, old, next2, p);
   if (p.clashes.length) {
     const shown2 = p.clashes.slice(0, 10).join(", ");
     throw new Refusal(`both layouts have ${shown2}${p.clashes.length > 10 ? ` and ${p.clashes.length - 10} more` : ""}`, ["merge or remove the duplicates by hand, then run cairn migrate again"]);
@@ -13430,16 +13430,16 @@ function cmdResume(ctx, slug, opts) {
       log(s, "resumed", `paused since ${s.paused.at.slice(0, 10)}`);
       s.paused = null;
     }
-    const next = nextFor(s);
+    const next2 = nextFor(s);
     const running = allTasks(s).filter((x) => x.status === "in_progress");
     return {
       message: [
         wasPaused ? `Resumed "${s.title}".` : `"${s.title}" was not paused.`,
         summary(s),
         ...running.map((x) => `  in flight: ${x.name} (${x.substep}${x.fixRound ? `, fix round ${x.fixRound}` : ""}) at ${x.worktree}`),
-        `Next: ${next.text}`
+        `Next: ${next2.text}`
       ].join("\n"),
-      data: { procedure: procedurePath(next.procedure), handoff: readText(planFile(pc, "handoff.md")) ?? null }
+      data: { procedure: procedurePath(next2.procedure), handoff: readText(planFile(pc, "handoff.md")) ?? null }
     };
   });
   return r;
@@ -13452,7 +13452,7 @@ import { dirname as dirname6, isAbsolute as isAbsolute2, join as join25, relativ
 // plugins/cairn/hooks/mod/guard-rules.ts
 var WHY = "approvals and plan state come from the user and the CLI, not from tool calls.";
 var REASON = `cairn: ${WHY}`;
-var ASK_REASON = `${REASON} Ask the user: read modActive from cairn status --json. When it is true, ask with AskUserQuestion tagged [cairn:approve prd <slug>] (the PRD is the only approval; or [cairn:level <slug>] for a level change); the mod records the answer. When it is false, give them the full --human command to run in their own terminal.`;
+var ASK_REASON = `${REASON} Ask the user: read modActive from cairn status --json. When it is true, ask with AskUserQuestion tagged [cairn:approve prd <slug>] (the PRD is the only approval of a plan; [cairn:approve milestone <slug>] for a milestone run's brief; or [cairn:level <slug>] for a level change); the mod records the answer. When it is false, give them the full --human command to run in their own terminal.`;
 var PREFIXES = /* @__PURE__ */ new Set(["env", "exec", "command", "nohup", "nice", "time", "sudo", "xargs", "timeout"]);
 var SHELLS = /* @__PURE__ */ new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 var RUNTIMES = /* @__PURE__ */ new Set(["node", "nodejs", "bun", "deno"]);
@@ -13542,16 +13542,16 @@ function commands(cmd) {
   };
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
-    const next = cmd[i + 1] ?? "";
+    const next2 = cmd[i + 1] ?? "";
     if (quote === "'") {
       if (c === "'") quote = "";
       else word += c;
       continue;
     }
-    if (c === "\\" && next !== "") {
+    if (c === "\\" && next2 !== "") {
       if (role === "delimiter") isQuoted = true;
       if (!hasWord) wordAt = i;
-      word += next;
+      word += next2;
       hasWord = true;
       i++;
       continue;
@@ -13566,7 +13566,7 @@ function commands(cmd) {
       if (role === "delimiter") isQuoted = true;
       if (!hasWord) wordAt = i;
       hasWord = true;
-    } else if (c === ">" || c === "&" && next === ">") {
+    } else if (c === ">" || c === "&" && next2 === ">") {
       word = word.replace(/^\d+$/, "");
       if (word === "") hasWord = false;
       endWord(i);
@@ -13574,10 +13574,10 @@ function commands(cmd) {
       role = "redirect";
     } else if (c === "<") {
       endWord(i);
-      if (next === "<" && cmd[i + 2] === "<") {
+      if (next2 === "<" && cmd[i + 2] === "<") {
         role = "string";
         i += 2;
-      } else if (next === "<") {
+      } else if (next2 === "<") {
         isIndented = cmd[i + 2] === "-";
         role = "delimiter";
         i += isIndented ? 2 : 1;
@@ -13585,8 +13585,8 @@ function commands(cmd) {
     } else if (/\s/.test(c) && c !== "\n") {
       endWord(i);
     } else if (c === ";" || c === "\n" || c === "|" || c === "&" || c === "(" || c === ")") {
-      endCommand(i, c === "|" && next !== "|");
-      if ((c === "&" || c === "|") && next === c) i++;
+      endCommand(i, c === "|" && next2 !== "|");
+      if ((c === "&" || c === "|") && next2 === c) i++;
       if (c === "\n" && waiting.length > 0) i = readBodies(i + 1) - 1;
     } else {
       if (!hasWord) wordAt = i;
@@ -14093,7 +14093,8 @@ function briefText(r, stageOf2 = () => void 0) {
 
 // plugins/cairn/cli/src/commands/milestone.ts
 var USAGE5 = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished (--proofs | --no-proofs) [--slug <slug>]
-  | status [<slug>] [--json] | approve [<slug>] [--human] | start <plan> [--run <slug>] | land <plan> [--run <slug>] | pr [<slug>]`;
+  | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | land <plan> [--run <slug>]
+  | hold <plan> --why "\u2026" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
 var dirOf = (ctx) => join26(commonDir(ctx.top), "cairn", "milestones");
 var fileOf = (ctx, slug) => join26(dirOf(ctx), `${slug}.json`);
 function save(ctx, r) {
@@ -14134,6 +14135,8 @@ function stageOf(ctx, r) {
   }
   return (slug) => {
     if (r.landed.some((l) => l.slug === slug)) return `landed on ${r.branch}`;
+    const stuck = r.held?.find((h) => h.slug === slug);
+    if (stuck) return `held: ${stuck.why}`;
     const s = rows.find((x) => x.state.slug === slug)?.state;
     if (!s) return void 0;
     if (s.pullRequest) return s.pullRequest.draft ? `held: its pull request is a draft with ${s.pullRequest.notDone ?? "something"} not done (${s.pullRequest.url})` : `ready to land (${s.pullRequest.url})`;
@@ -14152,6 +14155,10 @@ function cmdMilestone(ctx, sub, arg, opts, io) {
     }
     case "approve":
       return approve(ctx, arg, opts, io);
+    case "next":
+      return next(ctx, arg);
+    case "hold":
+      return hold2(ctx, arg, run2, opts);
     case "start":
       return start(ctx, arg, run2);
     case "land":
@@ -14309,16 +14316,79 @@ function land(ctx, arg, run2) {
   gitTry(["fetch", "-q", "origin", `${r.branch}:${r.branch}`], ctx.mainRoot);
   const sha = gitTry(["rev-parse", `refs/heads/${r.branch}`], ctx.mainRoot);
   r.landed.push({ slug: plan2.slug, at: now(), sha: sha.ok ? sha.out : "", url: s.pullRequest.url });
+  r.held = (r.held ?? []).filter((h) => h.slug !== plan2.slug);
   save(ctx, r);
+  const lpc = planCtx(context(row.worktree));
+  const closed = s.stage === "learn" || s.stage === "closed";
+  const queued = closed ? mutate(lpc, "Linear: landed on the milestone branch", (x) => queueDone(lpc, x)) : 0;
   const landed = new Set(r.landed.map((l) => l.slug));
-  const next = r.plans.filter((p) => !landed.has(p.slug) && p.after.includes(plan2.slug) && p.after.every((a) => landed.has(a))).map((p) => p.slug);
+  const next2 = r.plans.filter((p) => !landed.has(p.slug) && p.after.includes(plan2.slug) && p.after.every((a) => landed.has(a))).map((p) => p.slug);
   const left = r.plans.filter((p) => !landed.has(p.slug)).length;
   return {
     // The merge check's last line tells a person how to merge; this command has just done it.
     message: `${checked.message.split("\n")[0]}
-Landed ${plan2.slug} on ${r.branch}.${next.length ? ` These plans can start now: ${next.join(", ")}.` : ""}${left ? "" : ` Every plan has landed: cairn milestone pr opens the pull request to ${r.base}.`}`,
-    data: { slug: plan2.slug, landed: [...landed], canStart: next, left }
+Landed ${plan2.slug} on ${r.branch}.${queued ? ` ${queued} Linear update${queued === 1 ? "" : "s"} queued in ${row.worktree}: send them (procedures/linear-sync.md).` : ""}${closed ? "" : ` Its session has not closed the plan yet: its tickets move to Done in Linear when it does (cd ${row.worktree} && cairn next).`}${next2.length ? ` These plans can start now: ${next2.join(", ")}.` : ""}${left ? "" : ` Every plan has landed: cairn milestone pr opens the pull request to ${r.base}.`}`,
+    data: { slug: plan2.slug, worktree: row.worktree, landed: [...landed], canStart: next2, left, linearQueued: queued }
   };
+}
+function next(ctx, arg) {
+  const r = load(ctx, arg);
+  requireApproved(r);
+  const cfg = loadConfig(ctx.top, ctx.mainRoot).milestone ?? {};
+  const cap = Math.max(1, cfg.maxPlans ?? 2);
+  const budget = cfg.budgetUsd ?? 15;
+  let rows = [];
+  try {
+    rows = listPlans(ctx);
+  } catch {
+  }
+  const landed = new Set(r.landed.map((l) => l.slug));
+  const heldBy = new Map((r.held ?? []).map((h) => [h.slug, h.why]));
+  const session = (slug, wt) => `cd ${wt} && claude -p "/cairn:resume ${slug}" --permission-mode auto --max-budget-usd ${budget}`;
+  const toLand = [];
+  const running = [];
+  const held = [];
+  const canStart = [];
+  const waiting = [];
+  for (const p of r.plans) {
+    if (landed.has(p.slug)) continue;
+    const row = rows.find((x) => x.state.slug === p.slug);
+    const s = row?.state;
+    if (heldBy.has(p.slug)) held.push({ slug: p.slug, why: heldBy.get(p.slug) });
+    else if (s?.pullRequest) s.pullRequest.draft ? held.push({ slug: p.slug, why: `its pull request is a draft with ${s.pullRequest.notDone ?? "something"} not done (${s.pullRequest.url})` }) : toLand.push(p.slug);
+    else if (s && row?.worktree) s.paused ? held.push({ slug: p.slug, why: "the plan is paused" }) : running.push({ slug: p.slug, stage: s.stage, worktree: row.worktree, session: session(p.slug, row.worktree) });
+    else if (p.waitsOn.length) waiting.push({ slug: p.slug, on: p.waitsOn });
+    else if (p.after.some((a) => !landed.has(a))) waiting.push({ slug: p.slug, on: p.after.filter((a) => !landed.has(a)) });
+    else canStart.push(p.slug);
+  }
+  const toStart = canStart.slice(0, Math.max(0, cap - running.length));
+  const done = !toLand.length && !toStart.length && !running.length;
+  const lines = [
+    `${r.milestone}: ${landed.size} of ${r.plans.length} plans landed.`,
+    ...toLand.length ? [`Land now: ${toLand.join(", ")} (cairn milestone land <plan>).`] : [],
+    ...toStart.length ? [`Start now: ${toStart.join(", ")} (cairn milestone start <plan>, then run its session).`] : [],
+    ...running.length ? [`Building: ${running.map((x) => `${x.slug} (${x.stage})`).join(", ")}.`] : [],
+    ...held.map((h) => `Held: ${h.slug}, ${h.why}.`),
+    ...waiting.map((w) => `Waiting: ${w.slug}, on ${w.on.join(", ")}.`),
+    ...done ? [landed.size ? `Nothing more can move: cairn milestone pr ${r.pullRequest ? "updates" : "opens"} the pull request to ${r.base}.` : "Nothing can move, and no plan has landed."] : []
+  ];
+  return { message: lines.join("\n"), data: { slug: r.slug, branch: r.branch, toLand, toStart, running, held, waiting, landed: [...landed], done, maxPlans: cap, budgetUsd: budget } };
+}
+function hold2(ctx, arg, run2, opts) {
+  const r = load(ctx, run2);
+  const plan2 = planOf(r, arg);
+  const rest = (r.held ?? []).filter((h) => h.slug !== plan2.slug);
+  if (opts.clear) {
+    r.held = rest;
+    save(ctx, r);
+    return { message: `${plan2.slug} is no longer held.` };
+  }
+  const why = typeof opts.why === "string" ? opts.why.trim() : "";
+  if (!why) throw new CliError('usage: cairn milestone hold <plan> --why "<what stopped it>" | cairn milestone hold <plan> --clear');
+  if (r.landed.some((l) => l.slug === plan2.slug)) throw new Refusal(`${plan2.slug} has already landed on ${r.branch}`);
+  r.held = [...rest, { slug: plan2.slug, why, at: now() }];
+  save(ctx, r);
+  return { message: `Holding ${plan2.slug}: ${why}. Plans that do not start after it carry on.` };
 }
 function pullRequest(ctx, arg) {
   const r = load(ctx, arg);
@@ -14362,7 +14432,7 @@ The user merging it is the sign-off for ${r.milestone}.`, data: { url, draft, ti
 }
 
 // plugins/cairn/cli/src/main.ts
-var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "ready"]);
+var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "ready", "clear"]);
 var REPEATABLE = /* @__PURE__ */ new Set(["where", "for"]);
 function parseArgs(argv, cwd = process.cwd()) {
   const pos = [];
@@ -14411,7 +14481,7 @@ var USAGE6 = `cairn: plan state for the agent-driven lifecycle. See references/c
   merge-check (right before merging the PR) | trace <path>:<start>[-<end>] [--base <branch>]
   repro "<command>" | escalate (fix plans)
   linear [status] | linear import|pending [--claim]|sent|drop|depends|ack|release|board \u2026 (plans that pull Linear issues in)
-  milestone new|status|approve|start|land|pr \u2026 (a whole Linear milestone as one run: one brief, plans landing on a milestone branch)
+  milestone new|status|approve|next|start|land|hold|pr \u2026 (a whole Linear milestone as one run: one brief, plans landing on a milestone branch)
 Flags: --json, --note "\u2026", --note-file <path>, --call "what you chose and why" (a how-choice past a check), --not-done "why; tried; proposed fix" (an unmet part of the goal; the PR becomes a draft)`;
 var MOVES = /* @__PURE__ */ new Set(["task", "phase", "ready", "advance", "approve", "plan"]);
 function withLinearDue(cmd, cwd, r) {

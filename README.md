@@ -385,7 +385,7 @@ The approval has to come from you, not from the model. Only you can provide eith
 - **Stops you may walk away from end the turn.** At the PRD approval, cairn shows its summary and the answers it takes, then stops talking. Approve in the pane (or `/cairn-approve`) and the run carries on; reply instead (for example "approve" or "revise: ...") and cairn asks the one approval menu then, so the approval still comes from your pick. Nothing is held open while you're away, which is what makes the fresh start below possible.
 - **Terminal (fallback).** When the mod isn't running, run `cairn approve prd --human` in your own terminal and press Enter. You don't type the plan's name.
 
-A milestone run is the one case with a different approval: you approve its brief once, and that approval stands in for the PRD approval of every plan in the run (see [A whole milestone at once](#a-whole-milestone-at-once)). It takes the same proof, and the model is refused `cairn milestone approve` the same way.
+A milestone run is the one case with a different approval: you approve its brief once, and that approval stands in for the PRD approval of every plan in the run (see [A whole milestone at once](#a-whole-milestone-at-once)). It takes the same proof (the approval menu, or the terminal when the mod isn't running), and the model is refused `cairn milestone approve` the same way.
 
 Changing a requirement later means editing `prd.md` (or asking cairn to) and approving the PRD again: `cairn approve prd` works at any stage when `prd.md` has changed since you approved it. Until you do, the pull request stays a draft and says so.
 
@@ -555,12 +555,14 @@ Both modes also check how much of the tree can be built at once. Tickets that wa
 
 `/cairn:milestone "<milestone>"` (run on main) builds every epic of a specced milestone as one run, with one approval and one merge from you. Run it again with no arguments to carry on a run already set up.
 
-1. **The brief.** cairn reads the milestone, makes one plan per epic, and orders the plans by what waits on what. It asks you once how much rigor the plans need and whether to prove the end state, then prints a brief: the plans in order and, under each, every requirement it will build. You approve it once, in your own terminal (`cairn milestone approve <slug> --human` prints the brief, then waits for Enter). That creates the branch `milestone/<slug>`.
-2. **The plans.** `cairn milestone start <plan>` starts a plan from the milestone branch. In one step the CLI stores the plan's tickets, builds its PRD from their text, and approves it by your approval of the brief, so the plan runs hands-off from its first minute. Each plan runs in a session of its own, in its own worktree, and opens its pull request into the milestone branch. A plan that waits on another starts once that one has landed, with the other's code already in its worktree.
-3. **Landing.** `cairn milestone land <plan>` merges the milestone branch into the plan, runs the tests on the result, waits for GitHub to confirm the pull request can merge, and merges exactly the commit it checked. Plans that waited on it can then start. A plan whose pull request is a draft (something is not done) stays out; plans that do not depend on it carry on.
-4. **The sign-off.** `cairn milestone pr` opens one pull request from the milestone branch to main, a draft while any plan has not landed. It lists the plans that landed with their pull requests, the ones that did not with where they stand, and a `Closes` line per ticket. Merging it is the sign-off for the milestone.
+1. **The brief.** cairn reads the milestone, makes one plan per epic, and orders the plans by what waits on what. It asks you once how much rigor the plans need and whether to prove the end state, then shows a brief: the plans in order and, under each, every requirement it will build. You approve it once, in the approval menu, the way you approve a PRD. That creates the branch `milestone/<slug>`. (When the mod isn't running, `cairn milestone approve <slug> --human` in your own terminal prints the brief and waits for Enter.)
+2. **The plans.** The milestone session starts each plan that can start, up to `milestone.maxPlans` at once, and runs it in a background session of its own. Starting a plan (`cairn milestone start <plan>`) stores its tickets, builds its PRD from their text, and approves it by your approval of the brief, all in one CLI step, so the plan runs hands-off from its first minute and opens its pull request into the milestone branch. A plan that waits on another starts once that one has landed, with the other's code already in its worktree.
+3. **Landing.** When a plan's session ends with its pull request ready, the milestone session lands it (`cairn milestone land <plan>`): the milestone branch is merged into the plan, the tests run on the result, cairn waits for GitHub to confirm the pull request can merge, and exactly the commit that was checked is merged. Its tickets then move to Done in Linear. Plans that waited on it start.
+4. **The sign-off.** When nothing more can move, `cairn milestone pr` opens one pull request from the milestone branch to main, a draft while any plan has not landed. It lists the plans that landed with their pull requests, the ones that did not with where they stand, and a `Closes` line per ticket. Merging it is the sign-off for the milestone.
 
-`cairn milestone status` shows the brief with where each plan stands: its stage, ready to land, held, or landed.
+Between rounds the milestone session says in a line or two what landed, what is building and what is held, and waits. `cairn milestone status` shows the brief with where each plan stands, and `cairn milestone next` what can be landed or started now.
+
+**When a plan can't finish.** A plan whose pull request is a draft (something is not done) stays out of the milestone branch, and the milestone session says what is not done. A plan whose session ends twice with no pull request is held with the reason (`cairn milestone hold`). Either way, plans that do not start after it carry on, plans that do wait, and the milestone pull request opens as a draft. Fix a held plan in its own session; once its pull request is ready, `/cairn:milestone` lands it.
 
 **What a run builds and what it leaves out.** The brief names each thing left out and why:
 - An epic an open plan is already building stays that plan's. Work that waits on it is listed as waiting on open work outside the run, and that plan of the run cannot start until it is done.
@@ -572,20 +574,14 @@ Everything else must be specced: an epic or sub-issue missing the `cairn-spec` l
 
 **What your approval covers.** The plans, their order, the level, the proofs choice, and every ticket's text as read that day. A plan's PRD is built from that text, not from a later read of Linear, so a ticket edited afterwards reaches the run only through a new brief (`/cairn:milestone "<name>"` again), which you approve again. The record lives under `.git/cairn/milestones/`, where only the CLI writes; it is not committed, and the milestone pull request is the lasting record.
 
-**Running a plan's session.** Open a session in the worktree `cairn milestone start` prints and run `/cairn:resume <plan>`. A plan can also run unattended in a background session; this is what the first live run used:
-
-```
-cd <plan worktree> && claude -p "/cairn:resume <plan>" --permission-mode auto --max-budget-usd 15
-```
-
-Never add `--bare`: it skips plugin hooks, and with them cairn's guards. Let the session run until `cairn next` has nothing more for it, so the plan writes its record and closes.
+**The background sessions.** Each plan runs as `claude -p "/cairn:resume <plan>" --permission-mode auto --max-budget-usd <milestone.budgetUsd>` in its own worktree, started by the milestone session. cairn's guards hold there as in any session: the model still cannot approve anything or write plan state. A session is never started with `--bare`, which would skip the plugin's hooks and the guards with them. Closing the milestone session stops the starting and landing, not the plans already building; `/cairn:milestone` picks the run up. You can also run any plan's session yourself: open one in its worktree and run `/cairn:resume <plan>`.
 
 **Limits in this version.**
-- You start each plan's session, and land each plan, yourself or by asking the milestone session. A runner that starts and lands them for you is the next step.
-- The brief is approved in a terminal, not in the pane or the approval menu.
+- The pane does not show a run or its brief yet: the brief is read and approved in the chat.
 - There are no proofs for the milestone as a whole: each plan runs its own, and each landing runs the tests on that plan merged with everything landed before it.
 - A plan's tickets move to Done in Linear when the plan lands on the milestone branch, before the milestone merges to main.
-- It has been run end to end once, on a two-plan scratch milestone (about 5 minutes and $5 per plan at the MVP level).
+- The background sessions are Claude Code's. In Codex, run each plan's session yourself.
+- It has been run end to end on a two-plan scratch milestone (about 5 minutes and $5 per plan at the MVP level).
 
 ## Configuration
 
@@ -619,6 +615,7 @@ Each repo has `.cairn/config.json`, which cairn creates the first time:
 | `proofs` | `on` or `off`: the answer `/cairn:new` recommends when it asks whether a plan proves its end state (unset: yes at Standard and Polished, no at MVP). Each plan's answer is its own. |
 | `defaultLevel` | The level `/cairn:new` picks first: `mvp`, `standard` or `polished` (default standard). |
 | `resumeFreshAfterMinutes` | How long a pause counts as recent before resume suggests a fresh session (default 60). |
+| `milestone` | For milestone runs: `{ "maxPlans": 2, "budgetUsd": 15 }`. `maxPlans` is how many plans build at once (default 2); `budgetUsd` is the spending cap of each plan's background session (default 15). |
 | `fixMaxFiles` | How many files a bug fix may touch before cairn suggests a full plan (default 8). |
 | `reproTimeoutMinutes` | How long a bug repro may run (default 10). |
 | `testTimeoutMinutes` | How long one test run may take before it is stopped and reported as timed out (default 30). Proof runs use it too. |
