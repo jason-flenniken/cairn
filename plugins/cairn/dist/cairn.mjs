@@ -9573,10 +9573,100 @@ function renderSpecPrd(title, l, texts, decisionsMd) {
 }
 var keysOf = (xs) => xs.map((i) => i.key).join(", ");
 
+// plugins/cairn/cli/src/shape.ts
+var WIDE = 3;
+function shapeOf(issues, known = [], milestone) {
+  const parents = parentKeys(issues);
+  const order = new Map(issues.map((i, n) => [i.key, n]));
+  const scoped = issues.filter((i) => !parents.has(i.key) && !isDone(i) && (milestone === void 0 || i.milestone === milestone));
+  const inScope = new Set(scoped.map((i) => i.key));
+  const measure = (list4) => {
+    const byKey = new Map([...known, ...list4].map((i) => [i.key, i]));
+    const top = (k) => {
+      let cur = k;
+      for (let p = byKey.get(cur)?.parent, n = 0; p && parents.has(p) && n < 50; p = byKey.get(cur)?.parent, n++) cur = p;
+      return cur;
+    };
+    const under2 = (k) => scoped.filter((i) => i.key !== k && ancestorsOf(i.key, byKey).includes(k)).map((i) => i.key);
+    const deps = /* @__PURE__ */ new Map();
+    for (const s of scoped) {
+      const i = byKey.get(s.key);
+      const out = /* @__PURE__ */ new Set();
+      for (const b of effectiveBlockers(i, byKey)) for (const k of parents.has(b) ? under2(b) : [b]) if (inScope.has(k) && k !== i.key) out.add(k);
+      deps.set(i.key, [...out]);
+    }
+    const walk = (nodes, depsOf) => {
+      const depth = /* @__PURE__ */ new Map();
+      const prev = /* @__PURE__ */ new Map();
+      const open = /* @__PURE__ */ new Set();
+      let loop = null;
+      const visit = (k, path) => {
+        if (depth.has(k)) return depth.get(k);
+        if (open.has(k)) {
+          loop ??= [...path.slice(path.indexOf(k)), k];
+          return 0;
+        }
+        open.add(k);
+        let best = 0;
+        for (const d of depsOf(k)) {
+          const n = visit(d, [...path, k]);
+          if (n > best) {
+            best = n;
+            prev.set(k, d);
+          }
+        }
+        open.delete(k);
+        depth.set(k, best + 1);
+        return best + 1;
+      };
+      for (const k of nodes) visit(k, []);
+      let last;
+      for (const k of nodes) if (!last || depth.get(k) > depth.get(last)) last = k;
+      const chain = [];
+      for (let k = last; k; k = prev.get(k)) chain.unshift(k);
+      return { depth, chain, loop };
+    };
+    const tickets = walk(scoped.map((i) => i.key), (k) => deps.get(k) ?? []);
+    const groups = [...new Set(scoped.map((i) => top(i.key)))];
+    const groupDeps = new Map(groups.map((g) => [g, /* @__PURE__ */ new Set()]));
+    for (const [k, ds] of deps) for (const d of ds) if (top(d) !== top(k)) groupDeps.get(top(k)).add(top(d));
+    return { tickets, groups, epics: walk(groups, (g) => [...groupDeps.get(g) ?? []]), under: under2, byKey };
+  };
+  const base2 = measure(issues);
+  const waitsOn = [
+    ...new Set(
+      scoped.flatMap((i) => effectiveBlockers(i, base2.byKey)).filter((b) => !inScope.has(b) && !parents.has(b) && !isDone(base2.byKey.get(b)))
+    )
+  ];
+  if (base2.tickets.loop) return { open: scoped.length, chain: [], rounds: [], epics: { total: base2.groups.length, chain: [] }, links: [], waitsOn, cycle: base2.tickets.loop };
+  const length = base2.tickets.chain.length;
+  const rounds = Array.from({ length }, () => 0);
+  for (const d of base2.tickets.depth.values()) rounds[d - 1]++;
+  const links = [];
+  for (const from of issues) {
+    const epic = parents.has(from.key);
+    const holds = epic ? base2.under(from.key).length : inScope.has(from.key) ? 1 : 0;
+    if (!holds) continue;
+    for (const on of from.blockedBy) {
+      if (!(inScope.has(on) || parents.has(on) && base2.under(on).length)) continue;
+      const without = measure(issues.map((i) => i.key === from.key ? { ...i, blockedBy: i.blockedBy.filter((b) => b !== on) } : i)).tickets.chain.length;
+      if (without < length || epic && holds >= WIDE) links.push({ from: from.key, on, epic, holds, without });
+    }
+  }
+  links.sort((a, b) => a.without - b.without || b.holds - a.holds || (order.get(a.from) ?? 0) - (order.get(b.from) ?? 0));
+  return { open: scoped.length, chain: base2.tickets.chain, rounds, epics: { total: base2.groups.length, chain: base2.epics.chain }, links, waitsOn, cycle: null };
+}
+function ancestorsOf(k, byKey) {
+  const out = [];
+  for (let p = byKey.get(k)?.parent; p && !out.includes(p) && p !== k; p = byKey.get(p)?.parent) out.push(p);
+  return out;
+}
+
 // plugins/cairn/cli/src/commands/linear.ts
 var USAGE2 = `usage: cairn linear [status] | import (--file <path> | stdin) [--refresh | --board] | pending [--json] | closes [--json] | sent <id> [--ref <key or url>]
   | drop <id> --note "\u2026" | hold <id> --note "\u2026" | depends <KEY> --on <KEY> --reason "\u2026" | ack <change> --as taken|later|noted [--note "\u2026"]
-  | release <KEY> --reason "\u2026" | take <KEY> --reason "\u2026" | prd [--force] | board [--project "<name>"] [--json] | relink <EPIC> [--project "<name>"] [--json] | publish --project "<name>" [--milestone "<name>"]`;
+  | release <KEY> --reason "\u2026" | take <KEY> --reason "\u2026" | prd [--force] | board [--project "<name>"] [--json] | relink <EPIC> [--project "<name>"] [--json]
+  | shape [--project "<name>" | --file <path>] [--milestone "<name>"] [--json] | publish --project "<name>" [--milestone "<name>"]`;
 var NO_CONFIG = (where) => new Refusal(`Linear is not set up for this repo: ${where} has no "linear" block`, [`add "linear": { "team": "<team key, e.g. SAV>" } to ${where}, then retry`]);
 function inputText(ctx, opts) {
   if (typeof opts.file === "string") {
@@ -9618,6 +9708,8 @@ function cmdLinear(ctx, sub, arg, opts) {
       return board(ctx, opts);
     case "relink":
       return relink(ctx, arg, opts);
+    case "shape":
+      return shape(ctx, opts);
     case "publish":
       return publish(ctx, opts);
     default:
@@ -10320,6 +10412,29 @@ function board(ctx, opts) {
   if (data.cycle) lines.push(`Loop in blocked-by links: ${data.cycle.join(" \u2192 ")}. Remove one link in Linear.`);
   if (fullHint) lines.push(fullHint);
   return { message: lines.join("\n"), data: { ...data, ...extra } };
+}
+function shape(ctx, opts) {
+  const snap = typeof opts.file === "string" ? readBoardImport(parseJson(inputText(ctx, opts), "the tree")).snap : loadSnapshot(ctx, typeof opts.project === "string" ? opts.project : void 0);
+  const milestone = typeof opts.milestone === "string" ? opts.milestone : void 0;
+  if (milestone !== void 0 && !snap.issues.some((i) => i.milestone === milestone))
+    throw new Refusal(`no ticket in "${snap.project}" is in milestone "${milestone}"`, [`milestones read: ${[...new Set(snap.issues.map((i) => i.milestone).filter(Boolean))].join(", ") || "none"}`]);
+  const data = shapeOf(snap.issues, snap.known ?? [], milestone);
+  const name = milestone ?? snap.project;
+  if (data.cycle) return { message: `${name}: ${data.open} open tickets. They wait on each other in a loop: ${data.cycle.join(" \u2192 ")}. Remove one of those links first.`, data: { project: snap.project, milestone: milestone ?? null, ...data } };
+  if (!data.open) return { message: `${name}: no open tickets.`, data: { project: snap.project, milestone: milestone ?? null, ...data } };
+  const lines = [
+    `${name}: ${data.open} open tickets. Longest chain: ${data.chain.length} (${chainText(data.chain)}).`,
+    `Tickets that can start in each round: ${data.rounds.join(", ")}.`,
+    ...data.epics.total > 1 ? [`Epics: ${data.epics.chain.length} of ${data.epics.total} must go one after another (${chainText(data.epics.chain)}).`] : [],
+    ...data.waitsOn.length ? [`Waits on open work outside${milestone ? " the milestone" : " the project"}: ${data.waitsOn.join(", ")}.`] : [],
+    ...data.links.length ? ["Links that shape it:"] : [],
+    ...data.links.slice(0, 8).map((l) => {
+      const cut = l.without < data.chain.length ? `without it the chain is ${l.without}` : "not on the longest chain";
+      return l.epic ? `- ${l.from} (epic) waits on ${l.on}: holds ${l.holds} tickets; ${cut}. Narrow it: cairn linear relink ${l.from}` : `- ${l.from} waits on ${l.on}: ${cut}`;
+    }),
+    ...data.links.length > 8 ? [`\u2026and ${data.links.length - 8} more (--json lists them all).`] : []
+  ];
+  return { message: lines.join("\n"), data: { project: snap.project, milestone: milestone ?? null, ...data } };
 }
 function relink(ctx, arg, opts) {
   const epicKey = arg?.trim().toUpperCase();

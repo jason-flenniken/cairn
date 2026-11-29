@@ -649,6 +649,27 @@ test('linear relink: lists both sides of an epic link, refuses what cannot be na
   refused(repo, /SAV-800 has no blocked-by link of its own/, 'linear', 'relink', 'SAV-800', '--project', 'Relink');
 });
 
+test('linear shape: the longest chain from the snapshot, by milestone, or from a proposed tree', () => {
+  const r = ok(repo, 'linear', 'shape', '--project', 'Relink', '--milestone', 'M');
+  assert.match(r.message, /^M: 5 open tickets\. Longest chain: 4 \(SAV-801 → SAV-802 → SAV-811 → SAV-812\)\.$/m);
+  assert.match(r.message, /^Tickets that can start in each round: 1, 1, 2, 1\.$/m);
+  assert.match(r.message, /^Epics: 2 of 2 must go one after another \(SAV-800 → SAV-810\)\.$/m);
+  assert.match(r.message, /^- SAV-810 \(epic\) waits on SAV-800: holds 3 tickets; without it the chain is 2\. Narrow it: cairn linear relink SAV-810$/m);
+  refused(repo, /no ticket in "Relink" is in milestone "Nope"/, 'linear', 'shape', '--project', 'Relink', '--milestone', 'Nope');
+
+  // A proposed tree: tickets not in Linear yet carry placeholder keys, and the snapshot is left alone.
+  const before = JSON.stringify(ok(repo, 'linear', 'board', '--project', 'Relink').data!.milestones);
+  const file = join(mkdtempSync(join(tmpdir(), 'cairn-shape-')), 'tree.json');
+  writeFileSync(file, JSON.stringify({ project: 'Relink', issues: [
+    { key: 'NEW-1', title: 'Types', blockedBy: [] },
+    { key: 'SAV-801', title: 'Queue', blockedBy: ['NEW-1'] },
+    { key: 'SAV-811', title: 'Meter model', blockedBy: ['NEW-1'] },
+  ] }));
+  const d = ok(repo, 'linear', 'shape', '--file', file, '--json').data as { open: number; chain: string[]; rounds: number[] };
+  assert.deepEqual([d.open, d.chain.length, d.rounds], [3, 2, [1, 2]]);
+  assert.equal(JSON.stringify(ok(repo, 'linear', 'board', '--project', 'Relink').data!.milestones), before, 'shape does not change the snapshot');
+});
+
 test('linear board: a merge read keeps links, asks only for what changed, and names ready epics', () => {
   const full = { project: 'Lean', milestones: ['M'], issues: [
     { key: 'SAV-600', title: 'Epic', milestone: 'M', updatedAt: 't1', blockedBy: [] as string[] },
