@@ -80,6 +80,13 @@ function flat(body = ''): string {
 }
 const firstParagraph = (body = '') => body.trim().split(/\n\s*\n/)[0] ?? '';
 
+/** A sub-issue as one requirement: its What, checked by its Done when. The PRD and the milestone brief both print this. */
+export function requirementText(title: string, text = ''): string {
+  const s = sections(specText(text));
+  const what = noStop(quiet(oneLine(firstParagraph(s.get('what'))))) || title;
+  return `${what}. Check: ${flat(s.get('done when')) || 'see the ticket'}`;
+}
+
 /**
  * prd.md built from specced tickets, with no model: epic Goal is the problem, In scope the solution, each sub-issue
  * one requirement (its What, checked by its Done when, tagged with its key), Out of scope the non-goals. Issues the
@@ -101,11 +108,7 @@ export function renderSpecPrd(title: string, l: LinearLink, texts: Map<string, s
   const problem = perEpic('goal', keepText);
   const solution = perEpic('in scope', keepText);
   const nonGoals = perEpic('out of scope', keepText);
-  const reqs = leaves.map((i, n) => {
-    const s = sec(i.key);
-    const what = noStop(quiet(oneLine(firstParagraph(s.get('what'))))) || i.title;
-    return `- **FR-${String(n + 1).padStart(2, '0')}** ${what}. Check: ${flat(s.get('done when')) || 'see the ticket'}. [${i.key}]`;
-  });
+  const reqs = leaves.map((i, n) => `- **FR-${String(n + 1).padStart(2, '0')}** ${requirementText(i.title, texts.get(i.key))}. [${i.key}]`);
   const notTakenLines = all.filter((i) => !parents.has(i.key) && released(i)).map((i) => `- ${i.key}: ${released(i)}`);
   const blockers = keyedDecisions(decisionsMd, 'Outside blocker');
   const trust = perEpic('trust boundaries', keepText);

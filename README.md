@@ -139,6 +139,7 @@ When you're unsure what to do, run **`/cairn:next`**. It does the one correct ne
 | `/cairn:new <issues>` | Starts a plan from Linear issues: `SAV-100` (an epic), `SAV-101,SAV-102`, a Linear issue URL, `milestone:"…"` or `project:"…"` (`--from-linear` in front still works). See [Linear](#linear). |
 | `/cairn:spec [<issues> or <file>]` | Turns a product brainstorm (this conversation, pasted text or a file) into cairn-ready Linear epics and sub-issues, or makes existing tickets cairn-ready. See [Specced tickets](#specced-tickets). |
 | `/cairn:board <project or KEY>` | Shows how a Linear project is moving across plans: done, in a plan, ready, blocked. |
+| `/cairn:milestone "<milestone>"` | Builds a whole Linear milestone as one run: one brief to approve, a plan per epic landing on a milestone branch, one pull request at the end. |
 | `/cairn:system [full]` | Writes or refreshes `docs/cairn/SYSTEM.md`, a high-level overview of the whole system by capability. See [Project memory](#project-memory). |
 | `/cairn:suggestions` | Lists recommended follow-ups from every plan. Turn one into a fix, add it to the current plan, or dismiss it. |
 | `/cairn:direction` | An on-demand on-track check: compares the code to the PRD and reports green, yellow, or red per requirement. |
@@ -384,6 +385,8 @@ The approval has to come from you, not from the model. Only you can provide eith
 - **Stops you may walk away from end the turn.** At the PRD approval, cairn shows its summary and the answers it takes, then stops talking. Approve in the pane (or `/cairn-approve`) and the run carries on; reply instead (for example "approve" or "revise: ...") and cairn asks the one approval menu then, so the approval still comes from your pick. Nothing is held open while you're away, which is what makes the fresh start below possible.
 - **Terminal (fallback).** When the mod isn't running, run `cairn approve prd --human` in your own terminal and press Enter. You don't type the plan's name.
 
+A milestone run is the one case with a different approval: you approve its brief once, and that approval stands in for the PRD approval of every plan in the run (see [A whole milestone at once](#a-whole-milestone-at-once)). It takes the same proof, and the model is refused `cairn milestone approve` the same way.
+
 Changing a requirement later means editing `prd.md` (or asking cairn to) and approving the PRD again: `cairn approve prd` works at any stage when `prd.md` has changed since you approved it. Until you do, the pull request stays a draft and says so.
 
 Behind the scenes, the mod makes a one-time secret for each approval and the CLI checks it against a file on disk named by its hash, so a used secret can't be replayed and parallel sessions never spend each other's. Guards also stop the model from running `cairn approve` or editing plan state directly.
@@ -536,13 +539,53 @@ A blocked-by link set on an epic makes every one of its sub-issues wait. When su
 When the work you want next is blocked only by work another open plan has built (it is in verify or later, or every task is done) and has in review, `/cairn:board` lists it under "Can start alongside". `/cairn:new --from-linear <KEY>` then offers to start the new plan on that plan's branch (`cairn new <slug> --after <plan>`), so you don't wait for the merge. The new plan shows `Stacked on <plan>`. Each time you run `/cairn:next`, it merges in whatever the other plan added. Merge the plan it stacks on first. Once that plan has merged, `cairn next` (or `cairn merge-check`) merges main in and moves the plan onto main; a conflict stops it with the files named.
 
 
+To build every epic of a milestone without starting and approving each plan yourself, use a milestone run, below.
+
 ### Specced tickets
 
 When the product thinking is already done (in a long brainstorm, in Claude or in another LLM), cairn need not redo it per plan. `/cairn:spec` writes the work into Linear in the shape cairn trusts (`references/linear-tickets.md`): milestones, an epic per plan with Goal, In scope, Out of scope and Done when, and a sub-issue per behaviour with What and Done when, all labelled `cairn-spec`.
 - **Create:** `/cairn:spec` with no arguments reads this conversation; `/cairn:spec docs/spec.md` reads a file, and pasted text works too. It proposes the tree, you approve it once, and it creates everything in Linear.
 - **Convert:** `/cairn:spec SAV-22` (or a milestone or project) makes existing tickets cairn-ready. It keeps their words, fills the gaps (missing Done when, sub-issues for an empty epic, splits), asks only what it can't infer, and keeps the old text in a collapsed section. Started and finished tickets are left alone.
 
+Both modes also check how much of the tree can be built at once. Tickets that wait on each other in a long chain are built one after another, however many builders are free, so before you approve the tree cairn measures its longest chain (`cairn linear shape`) and proposes what shortens it: a link on an epic moved to the sub-issues that need it, a link nothing depends on dropped, or a small first ticket that settles shared types or a schema so the rest can start together. The tree shows the chain before and after. `cairn linear shape --project "<name>" --milestone "<name>"` prints the same measure for tickets already in Linear, from the board's last read.
+
 `/cairn:new SAV-22` on a specced epic asks once: build from the tickets, or run the full discover. Building from them records the epic's decisions, asks only about blockers outside the plan and a subset, and writes the PRD from the tickets with no model (`cairn linear prd`). The PRD checker and your approval still run, and everything from the plan on is the same. Tickets without the label, or with a section missing, get the usual discover, and so does any plan not started from Linear.
+
+### A whole milestone at once
+
+`/cairn:milestone "<milestone>"` (run on main) builds every epic of a specced milestone as one run, with one approval and one merge from you. Run it again with no arguments to carry on a run already set up.
+
+1. **The brief.** cairn reads the milestone, makes one plan per epic, and orders the plans by what waits on what. It asks you once how much rigor the plans need and whether to prove the end state, then prints a brief: the plans in order and, under each, every requirement it will build. You approve it once, in your own terminal (`cairn milestone approve <slug> --human` prints the brief, then waits for Enter). That creates the branch `milestone/<slug>`.
+2. **The plans.** `cairn milestone start <plan>` starts a plan from the milestone branch. In one step the CLI stores the plan's tickets, builds its PRD from their text, and approves it by your approval of the brief, so the plan runs hands-off from its first minute. Each plan runs in a session of its own, in its own worktree, and opens its pull request into the milestone branch. A plan that waits on another starts once that one has landed, with the other's code already in its worktree.
+3. **Landing.** `cairn milestone land <plan>` merges the milestone branch into the plan, runs the tests on the result, waits for GitHub to confirm the pull request can merge, and merges exactly the commit it checked. Plans that waited on it can then start. A plan whose pull request is a draft (something is not done) stays out; plans that do not depend on it carry on.
+4. **The sign-off.** `cairn milestone pr` opens one pull request from the milestone branch to main, a draft while any plan has not landed. It lists the plans that landed with their pull requests, the ones that did not with where they stand, and a `Closes` line per ticket. Merging it is the sign-off for the milestone.
+
+`cairn milestone status` shows the brief with where each plan stands: its stage, ready to land, held, or landed.
+
+**What a run builds and what it leaves out.** The brief names each thing left out and why:
+- An epic an open plan is already building stays that plan's. Work that waits on it is listed as waiting on open work outside the run, and that plan of the run cannot start until it is done.
+- Issues labelled `Decision` or `human` need a person, not a build.
+- A ticket with no epic and no spec (a follow-up filed straight into the milestone) is left out as not specced.
+- An epic whose sub-issues are all done is not a plan.
+
+Everything else must be specced: an epic or sub-issue missing the `cairn-spec` label or a section stops the brief with the list, and `/cairn:spec milestone:"<name>"` fixes it. Tickets that wait on each other in a loop, or two epics that wait on each other's parts, stop it too.
+
+**What your approval covers.** The plans, their order, the level, the proofs choice, and every ticket's text as read that day. A plan's PRD is built from that text, not from a later read of Linear, so a ticket edited afterwards reaches the run only through a new brief (`/cairn:milestone "<name>"` again), which you approve again. The record lives under `.git/cairn/milestones/`, where only the CLI writes; it is not committed, and the milestone pull request is the lasting record.
+
+**Running a plan's session.** Open a session in the worktree `cairn milestone start` prints and run `/cairn:resume <plan>`. A plan can also run unattended in a background session; this is what the first live run used:
+
+```
+cd <plan worktree> && claude -p "/cairn:resume <plan>" --permission-mode auto --max-budget-usd 15
+```
+
+Never add `--bare`: it skips plugin hooks, and with them cairn's guards. Let the session run until `cairn next` has nothing more for it, so the plan writes its record and closes.
+
+**Limits in this version.**
+- You start each plan's session, and land each plan, yourself or by asking the milestone session. A runner that starts and lands them for you is the next step.
+- The brief is approved in a terminal, not in the pane or the approval menu.
+- There are no proofs for the milestone as a whole: each plan runs its own, and each landing runs the tests on that plan merged with everything landed before it.
+- A plan's tickets move to Done in Linear when the plan lands on the milestone branch, before the milestone merges to main.
+- It has been run end to end once, on a two-plan scratch milestone (about 5 minutes and $5 per plan at the MVP level).
 
 ## Configuration
 
@@ -595,6 +638,8 @@ Nothing locks the `setup`, `test`, and `build` commands. If one changes mid-plan
 | A plan's documents | `docs/cairn/plans/<date>-<slug>/` on the plan branch: `decisions.md`, `prd.md`, `plan.md`, `STATUS.md`, `handoff.md`, `RECORD.md`, `changelog.md`, `state.json` |
 | A task's branch | `task/<slug>/<task>`, in its own worktree (folder: the plan folder plus `--<task>`, e.g. `feature-billing--cart-api`) |
 | The product PRD | `docs/cairn/product/` on main |
+| A milestone run's branch | `milestone/<slug>`: plans of the run branch from it and land on it; one pull request takes it to main |
+| A milestone run's record | `.git/cairn/milestones/<slug>.json` in the main checkout: written only by the CLI, never committed |
 | Repo config | `.cairn/config.json` |
 | Review rules | `REVIEW.md` at the repo root (yours; cairn adds rules only when you tick them) |
 
@@ -611,6 +656,8 @@ cairn suggest list --open   # open recommended follow-ups
 cairn prove list            # the plan's proofs: green, red, stale, or waiting on a task
 cairn approve prd --human   # approve the PRD from your own terminal
 cairn pr body               # the pull request body, as it would be written now
+cairn linear shape          # how much of a Linear project can be built at once: the longest chain and the links that make it
+cairn milestone status      # a milestone run: the brief, and where each plan stands
 ```
 
 Two commands and two flags came with the hands-off flow:

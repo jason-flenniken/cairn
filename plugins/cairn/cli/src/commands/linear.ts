@@ -47,16 +47,19 @@ import { collectSuggestions } from './suggest.ts';
 import { listPlans, stackBase } from './status.ts';
 import { onPublishSent, publish } from './publish.ts';
 import { issueDescription, renderSpecPrd, specCheck } from '../spec.ts';
+import { chainText } from '../ready.ts';
+import { shapeOf } from '../shape.ts';
 
 const USAGE = `usage: cairn linear [status] | import (--file <path> | stdin) [--refresh | --board] | pending [--json] | closes [--json] | sent <id> [--ref <key or url>]
   | drop <id> --note "…" | hold <id> --note "…" | depends <KEY> --on <KEY> --reason "…" | ack <change> --as taken|later|noted [--note "…"]
-  | release <KEY> --reason "…" | take <KEY> --reason "…" | prd [--force] | board [--project "<name>"] [--json] | relink <EPIC> [--project "<name>"] [--json] | publish --project "<name>" [--milestone "<name>"]`;
+  | release <KEY> --reason "…" | take <KEY> --reason "…" | prd [--force] | board [--project "<name>"] [--json] | relink <EPIC> [--project "<name>"] [--json]
+  | shape [--project "<name>" | --file <path>] [--milestone "<name>"] [--json] | publish --project "<name>" [--milestone "<name>"]`;
 
 const NO_CONFIG = (where: string) =>
   new Refusal(`Linear is not set up for this repo: ${where} has no "linear" block`, [`add "linear": { "team": "<team key, e.g. SAV>" } to ${where}, then retry`]);
 
 /** The input JSON: --file, or what main() read from stdin. */
-function inputText(ctx: Ctx, opts: Opts): string {
+export function inputText(ctx: Ctx, opts: Opts): string {
   if (typeof opts.file === 'string') {
     const t = readText(join(ctx.cwd, opts.file)) ?? readText(opts.file);
     if (t === undefined) throw new CliError(`cannot read --file ${opts.file}`);
@@ -97,6 +100,8 @@ export function cmdLinear(ctx: Ctx, sub: string | undefined, arg: string | undef
       return board(ctx, opts);
     case 'relink':
       return relink(ctx, arg, opts);
+    case 'shape':
+      return shape(ctx, opts);
     case 'publish':
       return publish(ctx, opts);
     default:
@@ -984,6 +989,34 @@ interface RelinkIssue {
   state: string;
   /** Path of the saved issue text (`issues/<KEY>.md` in a plan folder), when one exists. */
   text?: string;
+}
+
+/**
+ * How serial a milestone's tickets are: the longest chain, and the links that make it. Reads the project snapshot, or
+ * a proposed tree from --file (the board import's shape). Never writes anything.
+ */
+function shape(ctx: Ctx, opts: Opts): Result {
+  const snap = typeof opts.file === 'string' ? readBoardImport(parseJson(inputText(ctx, opts), 'the tree')).snap : loadSnapshot(ctx, typeof opts.project === 'string' ? opts.project : undefined);
+  const milestone = typeof opts.milestone === 'string' ? opts.milestone : undefined;
+  if (milestone !== undefined && !snap.issues.some((i) => i.milestone === milestone))
+    throw new Refusal(`no ticket in "${snap.project}" is in milestone "${milestone}"`, [`milestones read: ${[...new Set(snap.issues.map((i) => i.milestone).filter(Boolean))].join(', ') || 'none'}`]);
+  const data = shapeOf(snap.issues, snap.known ?? [], milestone);
+  const name = milestone ?? snap.project;
+  if (data.cycle) return { message: `${name}: ${data.open} open tickets. They wait on each other in a loop: ${data.cycle.join(' → ')}. Remove one of those links first.`, data: { project: snap.project, milestone: milestone ?? null, ...data } };
+  if (!data.open) return { message: `${name}: no open tickets.`, data: { project: snap.project, milestone: milestone ?? null, ...data } };
+  const lines = [
+    `${name}: ${data.open} open tickets. Longest chain: ${data.chain.length} (${chainText(data.chain)}).`,
+    `Tickets that can start in each round: ${data.rounds.join(', ')}.`,
+    ...(data.epics.total > 1 ? [`Epics: ${data.epics.chain.length} of ${data.epics.total} must go one after another (${chainText(data.epics.chain)}).`] : []),
+    ...(data.waitsOn.length ? [`Waits on open work outside${milestone ? ' the milestone' : ' the project'}: ${data.waitsOn.join(', ')}.`] : []),
+    ...(data.links.length ? ['Links that shape it:'] : []),
+    ...data.links.slice(0, 8).map((l) => {
+      const cut = l.without < data.chain.length ? `without it the chain is ${l.without}` : 'not on the longest chain';
+      return l.epic ? `- ${l.from} (epic) waits on ${l.on}: holds ${l.holds} tickets; ${cut}. Narrow it: cairn linear relink ${l.from}` : `- ${l.from} waits on ${l.on}: ${cut}`;
+    }),
+    ...(data.links.length > 8 ? [`…and ${data.links.length - 8} more (--json lists them all).`] : []),
+  ];
+  return { message: lines.join('\n'), data: { project: snap.project, milestone: milestone ?? null, ...data } };
 }
 
 /** What an agent needs to move an epic's blocked-by link down to the sub-issues that need it. Never writes to Linear or the snapshot. */

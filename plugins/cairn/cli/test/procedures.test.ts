@@ -59,7 +59,7 @@ test('no procedure runs cairn approve outside the --human fallback', () => {
 });
 
 // After the PRD approval the run is hands-off: only the sitting procedures and the user's own commands ask anything.
-const MAY_ASK = ['new', 'spec', 'board', 'discover', 'prd', 'resume', 'pause', 'system'];
+const MAY_ASK = ['new', 'spec', 'board', 'discover', 'prd', 'resume', 'pause', 'system', 'milestone'];
 
 test('no procedure after the PRD approval asks with AskUserQuestion', () => {
   for (const name of allProcedures) {

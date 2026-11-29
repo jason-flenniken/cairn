@@ -35,6 +35,7 @@ import {
   cmdReview,
   cmdStatus,
   cmdLinear,
+  cmdMilestone,
   context,
   hookPostEdit,
   hookSessionStart,
@@ -99,6 +100,7 @@ const USAGE = `cairn: plan state for the agent-driven lifecycle. See references/
   merge-check (right before merging the PR) | trace <path>:<start>[-<end>] [--base <branch>]
   repro "<command>" | escalate (fix plans)
   linear [status] | linear import|pending [--claim]|sent|drop|depends|ack|release|board … (plans that pull Linear issues in)
+  milestone new|status|approve|start|land|pr … (a whole Linear milestone as one run: one brief, plans landing on a milestone branch)
 Flags: --json, --note "…", --note-file <path>, --call "what you chose and why" (a how-choice past a check), --not-done "why; tried; proposed fix" (an unmet part of the goal; the PR becomes a draft)`;
 
 /** Commands that move a plan along, and so may queue Linear updates: each says when updates are waiting to be sent. */
@@ -204,6 +206,8 @@ function dispatch(argv: string[], cwd: string, stdin?: string): Result {
       return cmdRender(ctx());
     case 'linear':
       return cmdLinear(ctx(), a, b, opts);
+    case 'milestone':
+      return cmdMilestone(ctx(), a, b, opts);
     case undefined:
     case 'help':
     case '--help':
@@ -243,8 +247,9 @@ function main(argv: string[]): number {
   }
   const json = argv.includes('--json');
   try {
-    // Only an import reads stdin, and only when something is piped in and no --file is given.
-    const piped = argv[0] === 'linear' && argv[1] === 'import' && !argv.some((x) => x === '--file' || x.startsWith('--file=')) && !process.stdin.isTTY;
+    // Only an import and a milestone brief read stdin, and only when something is piped in and no --file is given.
+    const reads = (argv[0] === 'linear' && argv[1] === 'import') || (argv[0] === 'milestone' && argv[1] === 'new');
+    const piped = reads && !argv.some((x) => x === '--file' || x.startsWith('--file=')) && !process.stdin.isTTY;
     const r = run(argv, process.cwd(), piped ? readFileSync(0, 'utf8') : undefined);
     // An empty message prints nothing at all (cairn index with no closed plans), not a blank line.
     if (json || r.message !== '') process.stdout.write((json ? JSON.stringify({ ok: true, message: r.message, ...r.data }, null, 2) : r.message) + '\n');
