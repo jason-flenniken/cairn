@@ -29,7 +29,7 @@ A procedure says "ask with AskUserQuestion" only in discover (the one round of q
 
 The approval of the PRD, and a level change, always come from the user, never from you. They are the only ones: the plan, the proofs and the ship need no approval, and the merge is the sign-off.
 
-- **Claude Code with the cairn mod running** (`modActive: true` in `cairn status --json`): the procedures' tagged questions (`[cairn:approve prd <slug>]`, `[cairn:level <slug>]`) work as written. The mod records the user's answer.
+- **Claude Code with the cairn mod running** (`modActive: true` in `cairn status --json`): the procedures' tagged questions (`[cairn:approve prd <slug>]`, `[cairn:approve milestone <slug>]`, `[cairn:level <slug>]`) work as written. The mod records the user's answer.
 - **Codex, always.** Ignore `modActive` here: it can read true because a Claude Code session on the same repo is running the mod, but that mod never sees your questions. Take the branch the procedures give for `modActive: false`. The same applies in Claude Code when `modActive` is false.
 
   There is no menu approval. Give the user the full command, with real paths, to run in their own terminal:

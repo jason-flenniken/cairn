@@ -7,7 +7,7 @@
 export const WHY = 'approvals and plan state come from the user and the CLI, not from tool calls.'
 const REASON = `cairn: ${WHY}`
 // Where to send the agent instead, so a denied approval is not followed by guessing at the CLI.
-const ASK_REASON = `${REASON} Ask the user: read modActive from cairn status --json. When it is true, ask with AskUserQuestion tagged [cairn:approve prd <slug>] (the PRD is the only approval; or [cairn:level <slug>] for a level change); the mod records the answer. When it is false, give them the full --human command to run in their own terminal.`
+const ASK_REASON = `${REASON} Ask the user: read modActive from cairn status --json. When it is true, ask with AskUserQuestion tagged [cairn:approve prd <slug>] (the PRD is the only approval of a plan; [cairn:approve milestone <slug>] for a milestone run's brief; or [cairn:level <slug>] for a level change); the mod records the answer. When it is false, give them the full --human command to run in their own terminal.`
 
 // Words run before the real command: `env FOO=1 cairn`, `timeout 5 cairn`.
 const PREFIXES = new Set(['env', 'exec', 'command', 'nohup', 'nice', 'time', 'sudo', 'xargs', 'timeout'])

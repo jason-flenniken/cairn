@@ -96,6 +96,7 @@ const SOURCE_LABEL = { mod: 'you, in the menu', terminal: 'you, in the terminal'
 /** Who gave an approval: the user (menu or terminal) or the agent relaying. */
 const approvedBy = (a: Approval): string => {
   if (a.source === 'mod' || a.source === 'terminal') return ` (${SOURCE_LABEL[a.source]})`;
+  if (a.via === 'brief') return ` (by your approval of the ${a.milestone ?? 'milestone'} brief)`;
   return a.via === 'agent' ? ' (relayed by agent)' : '';
 };
 

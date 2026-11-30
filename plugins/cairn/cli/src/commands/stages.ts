@@ -183,6 +183,24 @@ export function cmdApprove(ctx: Ctx, kind: string | undefined, opts: Opts, io?: 
   });
 }
 
+/**
+ * A plan of a milestone run: the user's approval of the brief approves its PRD. Only `cairn milestone start` calls
+ * this, in the same process that built prd.md from the brief's ticket texts, so no tool call comes between the two.
+ */
+export function approvePrdByBrief(ctx: Ctx, milestone: string): void {
+  const pc = planCtx(ctx);
+  const md = readText(planFile(pc, 'prd.md'));
+  mutate(pc, 'PRD approved by the milestone brief', (s) => {
+    if (s.stage !== 'prd' || s.approvals.prd) throw new Refusal(`the plan is in ${s.stage}${s.approvals.prd ? ' with its PRD approved' : ''}, not waiting on its PRD`);
+    const problems = prdProblems(md);
+    if (problems.length) throw new Refusal(problems.join('; '));
+    linearPrdGate(s, md, {});
+    s.approvals.prd = { at: now(), via: 'brief', milestone, hash: md ? hashText(md) : undefined };
+    log(s, 'PRD approved', `milestone brief ${milestone}`);
+    if (md) onPrdApproved(pc, s, md);
+  });
+}
+
 const PROOF_FIX = 'cairn prove (and judge any screenshots), fixing until every proof is green';
 
 /**

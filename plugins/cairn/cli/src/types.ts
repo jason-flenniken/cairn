@@ -60,7 +60,10 @@ export type PhaseStatus = 'pending' | 'in_progress' | 'awaiting_approval' | 'don
 
 export interface Approval {
   at: string;
-  via: 'agent' | 'human';
+  /** `brief`: the user approved the milestone brief this plan belongs to, and the CLI built the PRD from its tickets. */
+  via: 'agent' | 'human' | 'brief';
+  /** With `via: 'brief'`: the milestone run whose brief covers this plan. */
+  milestone?: string;
   note?: string;
   hash?: string;
   source?: 'mod' | 'terminal' | 'agent';
@@ -260,6 +263,8 @@ export interface State {
   stageHistory?: { stage: Stage; at: string }[];
   paused: { at: string; mode: 'drain' | 'now'; handoffHash?: string } | null;
   approvals: { prd?: Approval; plan?: Approval; ship?: Approval };
+  /** Set by `cairn milestone start`: the milestone run this plan is one part of. */
+  milestone?: string;
   /** The plan's pull request, set by `cairn pr open`: `draft` while anything is not done. */
   pullRequest?: { url: string; draft: boolean; /** How many things the pull request lists as not done. */ notDone?: number; at: string; head: string };
   /** Merges of the base that `cairn merge-check` made itself, cleanly: commits it can vouch for after the approval. */
@@ -432,6 +437,8 @@ export interface Config {
   defaultLevel?: string;
   /** Opt-in Linear link. Without it, nothing Linear-related runs. */
   linear?: LinearConfig;
+  /** Milestone runs: how many plans build at once (default 2) and the spending cap, in US dollars, of each plan's background session (default 15). */
+  milestone?: { maxPlans?: number; budgetUsd?: number };
   /** Codex only: a model name per cairn tier for `spawn_agent`. Unset tiers use the session's model (references/hosts.md). */
   codex?: { models?: Partial<Record<'haiku' | 'sonnet' | 'opus', string>> };
 }
