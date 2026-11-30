@@ -12583,8 +12583,8 @@ function mergeProofs(prev, next2, hash) {
 }
 
 // plugins/cairn/cli/src/commands/tasks.ts
-import { existsSync as existsSync14 } from "node:fs";
-import { basename as basename5, join as join21 } from "node:path";
+import { existsSync as existsSync15 } from "node:fs";
+import { basename as basename5, join as join22 } from "node:path";
 
 // plugins/cairn/cli/src/commands/phase.ts
 function newSuggestionsText(s) {
@@ -12686,6 +12686,26 @@ ${buildText.trim()}` : buildText}`, data: { ran: tests.ran, ok: tests.ok, comman
   });
 }
 
+// plugins/cairn/cli/src/devstack.ts
+import { spawnSync as spawnSync4 } from "node:child_process";
+import { existsSync as existsSync14 } from "node:fs";
+import { join as join21 } from "node:path";
+var STACKS = [
+  // plat (Supabase-compatible local stack): `plat dev` writes .plat/; `plat dev --drop` removes its containers and database volume.
+  { marker: ".plat", cmd: ["plat", "dev", "--drop", "--json"], label: "plat" }
+];
+function teardownDevStacks(worktree, bin) {
+  const lines = [];
+  for (const s of STACKS) {
+    if (!existsSync14(join21(worktree, s.marker))) continue;
+    const [cmd, ...args] = s.cmd;
+    const r = spawnSync4(bin ? bin(cmd) : cmd, args, { cwd: worktree, encoding: "utf8", timeout: 18e4 });
+    if (r.error?.code === "ENOENT") continue;
+    lines.push(r.status === 0 ? `Stopped the task's local ${s.label} stack.` : `Could not stop the task's local ${s.label} stack (\`${s.cmd.join(" ")}\` in ${worktree}): ${(r.stderr || r.error?.message || "").trim().split("\n").pop()}`);
+  }
+  return lines;
+}
+
 // plugins/cairn/cli/src/commands/tasks.ts
 var DEFAULT_FIX_MAX_FILES = 8;
 function cmdReady(ctx) {
@@ -12732,7 +12752,7 @@ function taskStart(pc, id, opts) {
   let needsSetup = false;
   const r = mutate(pc, void 0, (s) => {
     const branch = taskBranch(plan2.slug, id);
-    const path = join21(worktreeRoot(cfg, ctx.mainRoot), `${basename5(plan2.worktree)}--${id}`);
+    const path = join22(worktreeRoot(cfg, ctx.mainRoot), `${basename5(plan2.worktree)}--${id}`);
     const pb = s.branch;
     const sl = findTask(s, id);
     if (!sl) throw new Refusal(`no task "${id}" in this plan`, ["cairn ready"]);
@@ -12750,7 +12770,7 @@ function taskStart(pc, id, opts) {
     const waiting = ready.waiting.find((w) => w.task.id === id);
     gate(ready.ready.some((x) => x.id === id), s, "task start", opts, waiting ? `task "${sl.name}" is waiting on ${waiting.on.join(", ")}` : `task "${sl.name}" is not in the current phase`, ["cairn ready"]);
     const base2 = git(["rev-parse", pb], plan2.worktree);
-    if (!existsSync14(path)) {
+    if (!existsSync15(path)) {
       if (branchExists(branch, plan2.worktree)) git(["worktree", "add", "-q", path, branch], plan2.worktree);
       else git(["worktree", "add", "-q", "-b", branch, path, pb], plan2.worktree);
       needsSetup = true;
@@ -12797,7 +12817,7 @@ function taskDone(pc, id, opts) {
   if (sl.status !== "in_progress" || !sl.branch) throw new Refusal(`task "${sl.name}" is not running`);
   const pb = pre.branch;
   const merged2 = branchExists(sl.branch, plan2.worktree) && gitOk(["merge-base", "--is-ancestor", sl.branch, pb], plan2.worktree);
-  const dirty = sl.worktree && existsSync14(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
+  const dirty = sl.worktree && existsSync15(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
   const tip = branchExists(sl.branch, plan2.worktree) ? git(["rev-parse", "--short", sl.branch], plan2.worktree) : void 0;
   const commits = tip && sl.base ? Number(git(["rev-list", "--count", `${sl.base}..${sl.branch}`], plan2.worktree)) : 0;
   const planDirty = git(["status", "--porcelain", "--", ".", `:!${planRelOf(plan2)}`], plan2.worktree);
@@ -12845,7 +12865,11 @@ function taskDone(pc, id, opts) {
       data: { phaseComplete: !left, stage: s.stage }
     };
   });
-  if (merged2 && sl.worktree && existsSync14(sl.worktree)) gitOk(["worktree", "remove", sl.worktree], plan2.worktree);
+  if (merged2 && sl.worktree && existsSync15(sl.worktree)) {
+    for (const line of teardownDevStacks(sl.worktree)) r.message += `
+${line}`;
+    gitOk(["worktree", "remove", sl.worktree], plan2.worktree);
+  }
   if (merged2) gitOk(["branch", "-d", sl.branch], plan2.worktree);
   return r;
 }
@@ -12871,7 +12895,7 @@ function preMergeChecks(pc, pre, sl, opts) {
     const other = owner.name;
     throw new Refusal(`the plan branch is red from task ${other}'s merge: fix that first`, [`finish "${other}" (its fix brief carries the failing run), then merge this task`, `Full output: ${pre.lastRed.log}`]);
   }
-  const dirty = sl.worktree && existsSync14(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
+  const dirty = sl.worktree && existsSync15(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
   if (dirty) throw new Refusal("the task worktree has uncommitted changes", [`commit or discard them in ${sl.worktree}`]);
   const commits = sl.base ? Number(git(["rev-list", "--count", `${sl.base}..${sl.branch}`], plan2.worktree)) : 0;
   if (commits <= 0) throw new Refusal(`${sl.branch} has no commits since the task started`, ["the implementer commits its work on the task branch, in the task worktree"]);
@@ -12995,7 +13019,7 @@ function cmdStep(ctx, name, opts) {
 }
 
 // plugins/cairn/cli/src/commands/pr.ts
-import { spawnSync as spawnSync4 } from "node:child_process";
+import { spawnSync as spawnSync5 } from "node:child_process";
 function assumed(decisions) {
   const out = [];
   const re = /^### \d+\. Assumed: (.+)\n\*\*Decision:\*\* (.+)$/gm;
@@ -13058,7 +13082,7 @@ function prBody(pc, s) {
   return { title: s.title, body, report: r };
 }
 var gh = (args, cwd) => {
-  const r = spawnSync4("gh", args, { cwd, encoding: "utf8", timeout: 6e4 });
+  const r = spawnSync5("gh", args, { cwd, encoding: "utf8", timeout: 6e4 });
   return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
 };
 function cmdPr(ctx, action, opts, what) {
@@ -13111,34 +13135,34 @@ The user merging it is the sign-off.${s.stage === "ship" ? " Next: cairn advance
 }
 
 // plugins/cairn/cli/src/commands/migrate.ts
-import { existsSync as existsSync15, lstatSync, mkdirSync as mkdirSync6, readdirSync as readdirSync8, renameSync as renameSync4, rmdirSync } from "node:fs";
-import { dirname as dirname5, join as join22 } from "node:path";
+import { existsSync as existsSync16, lstatSync, mkdirSync as mkdirSync6, readdirSync as readdirSync8, renameSync as renameSync4, rmdirSync } from "node:fs";
+import { dirname as dirname5, join as join23 } from "node:path";
 var PAIRS = [
   [LEGACY_CAIRN_DIR, CAIRN_DIR],
   [LEGACY_DOCS_DIR, DOCS_DIR]
 ];
 function isCairns(root, old) {
-  if (old === LEGACY_CAIRN_DIR) return existsSync15(join22(root, old, "config.json"));
-  if (existsSync15(join22(root, old, "product"))) return true;
-  const plans = join22(root, old, "plans");
-  return existsSync15(plans) && readdirSync8(plans).some((n) => existsSync15(join22(plans, n, "state.json")));
+  if (old === LEGACY_CAIRN_DIR) return existsSync16(join23(root, old, "config.json"));
+  if (existsSync16(join23(root, old, "product"))) return true;
+  const plans = join23(root, old, "plans");
+  return existsSync16(plans) && readdirSync8(plans).some((n) => existsSync16(join23(plans, n, "state.json")));
 }
 var legacyLayout = (root) => PAIRS.map(([old]) => old).filter((p) => isCairns(root, p));
 var tracked = (root, rel) => git(["ls-files", "--", rel], root) !== "";
 function move(root, from, to) {
-  mkdirSync6(dirname5(join22(root, to)), { recursive: true });
+  mkdirSync6(dirname5(join23(root, to)), { recursive: true });
   if (tracked(root, from)) git(["mv", from, to], root);
-  else renameSync4(join22(root, from), join22(root, to));
+  else renameSync4(join23(root, from), join23(root, to));
 }
 var present = (root, rel) => {
   try {
-    lstatSync(join22(root, rel));
+    lstatSync(join23(root, rel));
     return true;
   } catch {
     return false;
   }
 };
-var isDir = (root, rel) => lstatSync(join22(root, rel)).isDirectory();
+var isDir = (root, rel) => lstatSync(join23(root, rel)).isDirectory();
 function plan(root, old, next2, out) {
   if (!present(root, next2)) {
     out.moves.push([old, next2]);
@@ -13149,10 +13173,10 @@ function plan(root, old, next2, out) {
     return;
   }
   out.dirs.push(old);
-  for (const n of readdirSync8(join22(root, old))) plan(root, `${old}/${n}`, `${next2}/${n}`, out);
+  for (const n of readdirSync8(join23(root, old))) plan(root, `${old}/${n}`, `${next2}/${n}`, out);
 }
 var prune = (root, dirs) => {
-  for (const d of [...dirs].reverse()) if (existsSync15(join22(root, d)) && !readdirSync8(join22(root, d)).length) rmdirSync(join22(root, d));
+  for (const d of [...dirs].reverse()) if (existsSync16(join23(root, d)) && !readdirSync8(join23(root, d)).length) rmdirSync(join23(root, d));
 };
 function cmdMigrate(ctx) {
   if (ctx.plan) throw new Refusal("run cairn migrate on the main branch, outside any plan");
@@ -13180,8 +13204,8 @@ function cmdMigrate(ctx) {
 }
 
 // plugins/cairn/cli/src/commands/system.ts
-import { existsSync as existsSync16 } from "node:fs";
-import { basename as basename6, join as join23, relative as relative4 } from "node:path";
+import { existsSync as existsSync17 } from "node:fs";
+import { basename as basename6, join as join24, relative as relative4 } from "node:path";
 var SYSTEM_REL = `${DOCS_DIR}/SYSTEM.md`;
 var OTHER_PATHS = ["--", ".", `:(exclude)${SYSTEM_REL}`];
 var STAMP = /<!--\s*cairn-system:\s*([0-9a-f]{7,40})\s+(\d{4}-\d{2}-\d{2})\s*-->/;
@@ -13195,7 +13219,7 @@ function readStamp(text) {
 }
 function systemBehind(top) {
   try {
-    const stamp = readStamp(readText(join23(top, SYSTEM_REL)));
+    const stamp = readStamp(readText(join24(top, SYSTEM_REL)));
     if (!stamp || !gitOk(["merge-base", "--is-ancestor", stamp.sha, "HEAD"], top)) return void 0;
     return Number(git(["rev-list", "--count", `${stamp.sha}..HEAD`, ...OTHER_PATHS], top));
   } catch {
@@ -13222,7 +13246,7 @@ var shown = (top, p) => {
 };
 function systemBrief(ctx, wantFull = false) {
   const top = ctx.top;
-  const text = readText(join23(top, SYSTEM_REL));
+  const text = readText(join24(top, SYSTEM_REL));
   const stamp = readStamp(text);
   const head = git(["rev-parse", "--short", "HEAD"], top);
   const date = (/* @__PURE__ */ new Date()).toLocaleDateString("en-CA");
@@ -13242,7 +13266,7 @@ function systemBrief(ctx, wantFull = false) {
   const files = git(["ls-files"], top).split("\n").filter(Boolean);
   const mentioned = text ?? "";
   const gaps = sourceDirs(files).filter((d) => !mentioned.includes(d));
-  const readme = ["README.md", "readme.md"].map((f) => join23(top, f)).find((p) => existsSync16(p));
+  const readme = ["README.md", "readme.md"].map((f) => join24(top, f)).find((p) => existsSync17(p));
   return {
     path: SYSTEM_REL,
     exists: !!text,
@@ -13389,7 +13413,7 @@ function cmdDriftAck(ctx, path, opts) {
 }
 
 // plugins/cairn/cli/src/commands/pause.ts
-import { join as join24 } from "node:path";
+import { join as join25 } from "node:path";
 function cmdPause(ctx, opts) {
   const pc = planCtx(ctx);
   const md = readText(planFile(pc, "handoff.md"));
@@ -13413,7 +13437,7 @@ function cmdResume(ctx, slug, opts) {
     const ref = planRef(slug, ctx.worktrees, branch);
     if (!ref.worktree) {
       const cfg = loadConfig(ctx.top, ctx.mainRoot);
-      const wt = join24(worktreeRoot(cfg, ctx.mainRoot), worktreeName(branch));
+      const wt = join25(worktreeRoot(cfg, ctx.mainRoot), worktreeName(branch));
       git(["worktree", "add", "-q", wt, branch], ctx.top);
       ensureExcluded(ctx.mainRoot, ".claude/worktrees/");
       ref.worktree = wt;
@@ -13446,8 +13470,8 @@ function cmdResume(ctx, slug, opts) {
 }
 
 // plugins/cairn/cli/src/commands/hooks.ts
-import { appendFileSync as appendFileSync2, existsSync as existsSync17, readFileSync as readFileSync10, realpathSync } from "node:fs";
-import { dirname as dirname6, isAbsolute as isAbsolute2, join as join25, relative as relative5, resolve as resolve3 } from "node:path";
+import { appendFileSync as appendFileSync2, existsSync as existsSync18, readFileSync as readFileSync10, realpathSync } from "node:fs";
+import { dirname as dirname6, isAbsolute as isAbsolute2, join as join26, relative as relative5, resolve as resolve3 } from "node:path";
 
 // plugins/cairn/hooks/mod/guard-rules.ts
 var WHY = "approvals and plan state come from the user and the CLI, not from tool calls.";
@@ -13818,7 +13842,7 @@ function landing(path, cwd) {
   const parts = abs.split("/");
   for (let cut = parts.length; cut >= 1; cut--) {
     const head = parts.slice(0, cut).join("/") || "/";
-    if (!existsSync17(head)) continue;
+    if (!existsSync18(head)) continue;
     const rest = parts.slice(cut).filter((x) => x !== "" && x !== ".");
     if (rest.includes("..")) return void 0;
     return [realpathSync(head).replace(/\/$/, ""), ...rest].join("/");
@@ -13850,16 +13874,16 @@ function indexFor(ctx) {
 }
 var startOut = (...parts) => {
   const root = codexRoot();
-  if (root) parts.push(`cairn CLI here: ${join25(root, "cli", "bin", "cairn")}. Run it by that path wherever a cairn step says \`cairn\`; plugin root: ${root}. Host notes: ${join25(root, "references", "hosts.md")}.`);
+  if (root) parts.push(`cairn CLI here: ${join26(root, "cli", "bin", "cairn")}. Run it by that path wherever a cairn step says \`cairn\`; plugin root: ${root}. Host notes: ${join26(root, "references", "hosts.md")}.`);
   const text = parts.filter(Boolean).join("\n");
   return text ? hookOut("SessionStart", text) : "";
 };
 function exportPath(envFile = process.env.CLAUDE_ENV_FILE) {
   if (!envFile || codexRoot()) return;
   try {
-    const line = `export PATH='${join25(pluginRoot(), "cli", "bin").replaceAll("'", "'\\''")}':"$PATH"
+    const line = `export PATH='${join26(pluginRoot(), "cli", "bin").replaceAll("'", "'\\''")}':"$PATH"
 `;
-    if (existsSync17(envFile) && readFileSync10(envFile, "utf8").includes(line)) return;
+    if (existsSync18(envFile) && readFileSync10(envFile, "utf8").includes(line)) return;
     appendFileSync2(envFile, line);
   } catch {
   }
@@ -13869,7 +13893,7 @@ function mergedLines(ctx) {
     const line = (title) => `cairn: ${title}'s pull request is merged; run /cairn:next to mark its Linear issues Done.`;
     if (ctx.plan) {
       const dir = ctx.plan.dir;
-      const s = dir && existsSync17(join25(dir, "state.json")) ? loadState(dir) : void 0;
+      const s = dir && existsSync18(join26(dir, "state.json")) ? loadState(dir) : void 0;
       return s && awaitsDone(ctx, s, true) ? line(s.title) : "";
     }
     return listPlans(ctx).filter((r) => r.worktree && awaitsDone(ctx, r.state, true)).map((r) => line(r.state.title)).join("\n");
@@ -13881,7 +13905,7 @@ function hookSessionStart(input) {
   exportPath();
   const ctx = context(input.cwd ?? process.cwd());
   const owed = mergedLines(ctx);
-  if (ctx.plan?.dir && existsSync17(join25(ctx.plan.dir, "state.json"))) {
+  if (ctx.plan?.dir && existsSync18(join26(ctx.plan.dir, "state.json"))) {
     const pc = planCtx(ctx);
     const s = loadState(pc.plan.dir);
     if (s.stage === "closed") return startOut("", owed, indexFor(ctx), systemLine(ctx.top));
@@ -13910,7 +13934,7 @@ var ANNOUNCES = [
 ];
 function lastAssistantText(input) {
   if (typeof input.last_assistant_message === "string") return input.last_assistant_message;
-  if (!input.transcript_path || !existsSync17(input.transcript_path)) return "";
+  if (!input.transcript_path || !existsSync18(input.transcript_path)) return "";
   const lines = readFileSync10(input.transcript_path, "utf8").trimEnd().split("\n");
   for (let i = lines.length - 1; i >= 0 && i >= lines.length - 50; i--) {
     try {
@@ -13928,7 +13952,7 @@ function lastAssistantText(input) {
 function hookStop(input) {
   if (input.stop_hook_active) return "";
   const ctx = context(input.cwd ?? process.cwd());
-  if (!ctx.plan?.dir || !existsSync17(join25(ctx.plan.dir, "state.json"))) return "";
+  if (!ctx.plan?.dir || !existsSync18(join26(ctx.plan.dir, "state.json"))) return "";
   const s = loadState(ctx.plan.dir);
   if (s.stage === "closed" || s.paused) return "";
   const text = lastAssistantText(input).trim();
@@ -13948,9 +13972,9 @@ function hookPostEdit(input) {
 function driftFor(file, cwd) {
   const abs = isAbsolute2(file) ? file : resolve3(cwd ?? process.cwd(), file);
   let dir = dirname6(abs);
-  while (!existsSync17(dir) && dirname6(dir) !== dir) dir = dirname6(dir);
+  while (!existsSync18(dir) && dirname6(dir) !== dir) dir = dirname6(dir);
   const ctx = context(dir);
-  if (!ctx.plan?.dir || !existsSync17(join25(ctx.plan.dir, "state.json"))) return "";
+  if (!ctx.plan?.dir || !existsSync18(join26(ctx.plan.dir, "state.json"))) return "";
   const rel = relative5(ctx.top, abs);
   if (rel.startsWith("..") || isAbsolute2(rel)) return "";
   if (isCairnPath(rel) || rel === ".cairn/work" || rel.startsWith(".cairn/work/")) return "";
@@ -13985,9 +14009,9 @@ function driftFor(file, cwd) {
 }
 
 // plugins/cairn/cli/src/commands/milestone.ts
-import { spawnSync as spawnSync5 } from "node:child_process";
-import { existsSync as existsSync18, mkdirSync as mkdirSync7, readdirSync as readdirSync9 } from "node:fs";
-import { join as join26 } from "node:path";
+import { spawnSync as spawnSync6 } from "node:child_process";
+import { existsSync as existsSync19, mkdirSync as mkdirSync7, readdirSync as readdirSync9 } from "node:fs";
+import { join as join27 } from "node:path";
 
 // plugins/cairn/cli/src/milestone.ts
 var briefHash = (r) => hashText(JSON.stringify([r.slug, r.milestone, r.branch, r.base, r.level, r.proofs, r.plans, r.out, r.issues, r.known, r.texts]));
@@ -14095,8 +14119,8 @@ function briefText(r, stageOf2 = () => void 0) {
 var USAGE5 = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished (--proofs | --no-proofs) [--slug <slug>]
   | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | land <plan> [--run <slug>]
   | hold <plan> --why "\u2026" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
-var dirOf = (ctx) => join26(commonDir(ctx.top), "cairn", "milestones");
-var fileOf = (ctx, slug) => join26(dirOf(ctx), `${slug}.json`);
+var dirOf = (ctx) => join27(commonDir(ctx.top), "cairn", "milestones");
+var fileOf = (ctx, slug) => join27(dirOf(ctx), `${slug}.json`);
 function save(ctx, r) {
   mkdirSync7(dirOf(ctx), { recursive: true });
   writeText(fileOf(ctx, r.slug), `${JSON.stringify(r, null, 2)}
@@ -14104,7 +14128,7 @@ function save(ctx, r) {
 }
 function load(ctx, slug) {
   const dir = dirOf(ctx);
-  const all = existsSync18(dir) ? readdirSync9(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")) : [];
+  const all = existsSync19(dir) ? readdirSync9(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")) : [];
   const pick = slug ?? (all.length === 1 ? all[0] : void 0);
   if (!pick) throw all.length ? new Refusal(`several milestone runs exist: ${all.join(", ")}`, ["name one: cairn milestone status <slug>"]) : new Refusal("no milestone run has been set up in this repo", ['/cairn:milestone "<milestone name>" writes the brief']);
   const text = readText(fileOf(ctx, pick));
@@ -14124,7 +14148,7 @@ function planOf(r, slug) {
   return p;
 }
 var gh2 = (args, cwd) => {
-  const r = spawnSync5("gh", args, { cwd, encoding: "utf8", timeout: 6e4 });
+  const r = spawnSync6("gh", args, { cwd, encoding: "utf8", timeout: 6e4 });
   return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
 };
 function stageOf(ctx, r) {
