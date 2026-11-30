@@ -18,6 +18,7 @@ import { syncTickets } from './linear.ts';
 import { linearConfig } from '../linear.ts';
 import { lockedFiles } from '../endproofs.ts';
 import { finishLastPhase, isLastPhase } from './phase.ts';
+import { teardownDevStacks } from '../devstack.ts';
 
 const DEFAULT_FIX_MAX_FILES = 8;
 
@@ -201,8 +202,12 @@ function taskDone(pc: PlanCtx, id: string, opts: Opts): Result {
       data: { phaseComplete: !left, stage: s.stage },
     };
   });
-  // Clean up the task worktree and branch once its work is in the plan branch.
-  if (merged && sl.worktree && existsSync(sl.worktree)) gitOk(['worktree', 'remove', sl.worktree], plan.worktree);
+  // Clean up the task worktree and branch once its work is in the plan branch. A local dev stack the task started
+  // goes first: once the folder is gone, nothing can find it to stop it.
+  if (merged && sl.worktree && existsSync(sl.worktree)) {
+    for (const line of teardownDevStacks(sl.worktree)) r.message += `\n${line}`;
+    gitOk(['worktree', 'remove', sl.worktree], plan.worktree);
+  }
   if (merged) gitOk(['branch', '-d', sl.branch], plan.worktree);
   return r;
 }
