@@ -11285,7 +11285,7 @@ import { createHash as createHash4 } from "node:crypto";
 import { existsSync as existsSync8, mkdirSync as mkdirSync5, readFileSync as readFileSync7, rmSync as rmSync3, writeFileSync as writeFileSync4 } from "node:fs";
 import { join as join13 } from "node:path";
 var USAGE3 = 'usage: cairn prove [<id>...] [--task <id>] [--here] | prove list [--json] | prove judge <id> pass|fail [--note "\u2026"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "\u2026"] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
-var runDir = (wt, slug, id, here = false) => join13(commonDir(wt), "cairn", "proofs", slug, here ? `here-${id}` : id);
+var runDir = (pc, id, here = false) => join13(workDir(pc), "proofs", here ? `here-${id}` : id);
 var csv = (v) => typeof v === "string" ? v.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean) : [];
 function proofState(p, wt, planRel2, baseMerges) {
   const current2 = filesHash(wt, p.files);
@@ -11343,7 +11343,7 @@ function hashShots(dir, names) {
   return h.digest("hex").slice(0, 16);
 }
 function runOne(pc, s, p, cwd, here) {
-  const dir = runDir(pc.plan.worktree, s.slug, p.id, here);
+  const dir = runDir(pc, p.id, here);
   rmSync3(dir, { recursive: true, force: true });
   mkdirSync5(dir, { recursive: true });
   const r = runSuite(p.run, pc.cfg, cwd, { CAIRN_SHOTS: dir, CAIRN_PROOF: p.id });

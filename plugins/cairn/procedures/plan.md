@@ -25,7 +25,7 @@ Dispatch `researcher` agents (`model: sonnet`, `description` "Check · <area> re
 **Done when:** every researcher returned and you hold the paths of their files.
 
 ## 2a. Write the proofs
-Run `cd <plan worktree> && cairn step drafting`, sent in the same message as the dispatch of the `proof-writer` agent (`model: sonnet`, effort high; `opus` at Polished; `description` "Build · proofs") with paths only: the plan folder, the plan worktree, the research files, `.cairn/config.json`, and the template `${CLAUDE_PLUGIN_ROOT}/templates/proofs.md`. It writes the proof code (committed on the plan branch) and `proofs.md`, and returns at most 8 lines. Decide its questions yourself and record each with `cairn decide "Assumed: …"`; send the answers back with SendMessage. UI proofs judge screenshots against a written look, or against a mockup when the PRD or the decisions point at one.
+Run `cd <plan worktree> && cairn step drafting`, sent in the same message as the dispatch of the `proof-writer` agent (`model: sonnet`, effort medium; `opus` and effort high at Polished; `description` "Build · proofs") with paths only: the plan folder, the plan worktree, the research files, `.cairn/config.json`, and the template `${CLAUDE_PLUGIN_ROOT}/templates/proofs.md`. It writes the proof code (committed on the plan branch) and `proofs.md`, and returns at most 8 lines. Decide its questions yourself and record each with `cairn decide "Assumed: …"`; send the answers back with SendMessage. UI proofs judge screenshots against a written look, or against a mockup when the PRD or the decisions point at one.
 
 **Done when:** the proof-writer returned, `proofs.md` exists, and its questions are decided.
 

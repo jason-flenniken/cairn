@@ -13,7 +13,8 @@ Your prompt names the paths: the plan folder (with `prd.md`, `decisions.md`), th
 ## What you write
 1. **Proof code**, one file or a few per proof, where the repo keeps tests of that kind (end-to-end specs beside the existing ones, else `proofs/`). Use the runner the repo already has. For UI, use the repo's browser runner, or Playwright when it has none; say so in your return if it needs installing.
 2. **`proofs.md`** in the plan folder, from the template: a `cairn-proofs` block with `id`, `covers`, `run`, `files`, and for UI `shots` and `look`.
-3. Commit the proof code on the plan branch: `git -C <plan worktree> add <files> && git -C <plan worktree> commit -m "proofs: <slug>"`. Do not commit `proofs.md` or anything else under `docs/cairn/`; cairn does that.
+3. Before you return, run one proof's command to check the shared setup (harness, runner, stack) works; do not run them all. The full run comes after `cairn plan load`, below, and running the set twice only costs time.
+4. Commit the proof code on the plan branch: `git -C <plan worktree> add <files> && git -C <plan worktree> commit -m "proofs: <slug>"`. Do not commit `proofs.md` or anything else under `docs/cairn/`; cairn does that.
 
 ## Rules for a good proof
 - **Observable, from the outside.** Drive the system the way a user or caller would: HTTP, the CLI, the browser. Assert on what they would see. Do not import internals that the build has not written yet, unless the PRD names the interface.
