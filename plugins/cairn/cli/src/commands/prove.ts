@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { filesHash, isDue, prdIds, proofsActive, proofsRequired, tasksFor } from '../endproofs.ts';
-import { commonDir, git, gitOk, topLevel } from '../git.ts';
+import { git, gitOk, topLevel } from '../git.ts';
 import { planRelOf, type Ctx } from '../locate.ts';
 import { allTasks, findTask } from '../ready.ts';
 import { loadState, log } from '../state.ts';
@@ -10,13 +10,18 @@ import type { EndProof, ProofRun, State } from '../types.ts';
 import { CliError, hashText, now, readText, Refusal } from '../util.ts';
 import { gate, mutate, planCtx, planFile, runSuite, type Opts, type PlanCtx, type Result } from '../shared.ts';
 import { changesSince } from './merge.ts';
+import { workDir } from './brief.ts';
 
 const USAGE = 'usage: cairn prove [<id>...] [--task <id>] [--here] | prove list [--json] | prove judge <id> pass|fail [--note "…"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "…"] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
 
 export type ProofState = 'green' | 'red' | 'not run' | 'stale' | 'changed' | 'unjudged' | 'judged fail';
 
-/** Where a proof's run writes its log and screenshots: under the git common dir, never committed. */
-const runDir = (wt: string, slug: string, id: string, here = false): string => join(commonDir(wt), 'cairn', 'proofs', slug, here ? `here-${id}` : id);
+/**
+ * Where a proof's run writes its log and screenshots: the plan's work folder (git-excluded, never committed), where
+ * agents can read them. Not under <git common dir>/cairn/: the guards deny every read there, which hid red proofs'
+ * logs from the session diagnosing them and screenshots from the visual checker.
+ */
+const runDir = (pc: PlanCtx, id: string, here = false): string => join(workDir(pc), 'proofs', here ? `here-${id}` : id);
 
 const csv = (v: unknown): string[] => (typeof v === 'string' ? v.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean) : []);
 
@@ -102,7 +107,7 @@ function hashShots(dir: string, names: string[]): string | undefined {
 }
 
 function runOne(pc: PlanCtx, s: State, p: EndProof, cwd: string, here: boolean): ProofRun {
-  const dir = runDir(pc.plan.worktree, s.slug, p.id, here);
+  const dir = runDir(pc, p.id, here);
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   const r = runSuite(p.run, pc.cfg, cwd, { CAIRN_SHOTS: dir, CAIRN_PROOF: p.id });

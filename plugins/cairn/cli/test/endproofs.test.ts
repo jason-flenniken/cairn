@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { bashVerdict } from '../../hooks/mod/guard-rules.ts';
 import { parseProofs } from '../src/endproofs.ts';
 import { run } from '../src/main.ts';
 import { Refusal } from '../src/util.ts';
@@ -125,6 +126,10 @@ test('proofs: required before the build, seen red, locked at the advance, add-on
   const red = ok(wt, 'prove');
   assert.match(red.message, /0 of 2 pass/);
   assert.match(red.message, /total {2}FAIL/);
+  // The log and screenshots land in the plan's work folder, which the guards let agents read (not .git/cairn).
+  const total = (red.data!.results as { id: string; log: string }[]).find((r) => r.id === 'total')!;
+  assert.equal(total.log, join(wt, '.cairn', 'work', 'shop', 'proofs', 'total', 'run.log'));
+  assert.equal(bashVerdict(`cat ${total.log}`).deny, undefined, 'the guard lets a session read a red proof\'s log');
   // No stop for the user: the pane and the menu offer nothing, and the advance locks the proofs.
   const row = (ok(repo, 'status', '--all').data!.plans as { state: { slug: string }; ready?: { kind: string } }[]).find((r) => r.state.slug === 'shop');
   assert.equal(row?.ready, undefined, 'status --all offers nothing: the plan needs no approval');
