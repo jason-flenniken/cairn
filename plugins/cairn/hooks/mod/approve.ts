@@ -260,7 +260,7 @@ const RUNS_CAIRN = /(^|[\s;&|(])(\S*\/)?cairn(\s|$)/
 
 // `cairn milestone <sub> [<arg>]`: status, next, approve and pr name the run; start, land and hold name a plan and
 // the run only with --run.
-const MILESTONE_CMD = /(^|[\s;&|(])(\S*\/)?cairn\s+milestone(?:\s+(new|status|next|approve|start|land|hold|pr))?(?:\s+([a-z0-9][a-z0-9-]*))?/
+const MILESTONE_CMD = /(^|[\s;&|(])(\S*\/)?cairn\s+milestone(?:\s+(new|status|next|approve|start|launch|wait|land|hold|pr))?(?:\s+([a-z0-9][a-z0-9-]*))?/
 const RUN_FLAG = /--run[\s=]+([a-z0-9][a-z0-9-]*)/
 
 /** The run a `cairn milestone` command works on, as the CLI resolves it; undefined for any other command. */
@@ -268,7 +268,7 @@ async function runOfCommand($: EngineInterface, command: string): Promise<string
   const m = MILESTONE_CMD.exec(command)
   if (m === null) return undefined
   const sub = m[3] ?? 'status'
-  const named = ['status', 'next', 'approve', 'pr'].includes(sub) ? m[4] : RUN_FLAG.exec(command)?.[1]
+  const named = ['status', 'next', 'approve', 'wait', 'pr'].includes(sub) ? m[4] : RUN_FLAG.exec(command)?.[1]
   const r = await cairn($, ['milestone', 'status', ...(named === undefined ? [] : [named]), '--json'], quick)
   const slug = (r.json as { slug?: unknown } | undefined)?.slug
   return r.exitCode === 0 && typeof slug === 'string' ? slug : undefined

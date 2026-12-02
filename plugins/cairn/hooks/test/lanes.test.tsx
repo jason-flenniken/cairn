@@ -62,6 +62,17 @@ describe('a session that drives a milestone run', () => {
     expect(text).not.toContain('Pause')
   })
 
+  for (const command of ['cairn milestone launch sav-100-checkout', 'cairn milestone wait m1']) {
+    test(`\`${command}\` binds the run: the loop's own commands`, async ($, on) => {
+      const { w, clock } = world(on, { cwd: MAIN, rows: [checkout() as Row] })
+      w.milestone = RUN
+      await start($, MAIN)
+      await $.tool.call({ tool: 'Bash', command })
+      await clock.advance(2_000)
+      expect(await drawn(await mount($, 'terminal'))).toContain('M1 Payments · 1/4 landed')
+    })
+  }
+
   test('the brief approval question binds the run too', async ($, on) => {
     const { w, clock } = world(on, { cwd: MAIN, rows: [checkout() as Row], answer: 'Approve' })
     w.milestone = RUN
@@ -156,5 +167,82 @@ describe('other active plans', () => {
     world(on, { rows: [row(plan(), WT), row(plan({ slug: 'cart', title: 'Cart', stage: 'plan' }), '/repo/.claude/worktrees/sdlc-cart')] })
     await start($, WT)
     expect(await drawn(await mount($, 'terminal'))).toContain('\nCart · Plan · next step for cart')
+  })
+})
+
+describe('a run with sessions the CLI launched', () => {
+  const session = (over: Record<string, unknown> = {}) => ({
+    attempt: 1, log: '/x/1.log', alive: true, lastSeenSec: 4, activity: 'Bash npm test', isBusy: true,
+    agents: [
+      { description: 'Build card form', model: 'sonnet', finished: false, activity: 'Edit card.ts' },
+      { description: 'Review pay button', finished: true },
+    ],
+    usd: 2.1,
+    ...over,
+  })
+  const withSession = (over: Record<string, unknown> = {}) => ({
+    ...RUN, costUsd: 9.8, budgetTotalUsd: 60,
+    lanes: RUN.lanes.map(l => (l.where === 'running' ? { ...l, session: session(over) } : l)),
+  })
+  async function live($: any, on: any, run: Record<string, unknown>) {
+    const made = world(on, { cwd: MAIN, rows: [checkout() as Row] })
+    made.w.milestone = run
+    await start($, MAIN)
+    await $.tool.call({ tool: 'Bash', command: 'cairn milestone next' })
+    await made.clock.advance(2_000)
+    return made
+  }
+
+  test('the head carries the cost; a running lane says what its session does and how long ago', async ($, on) => {
+    await live($, on, withSession())
+    const text = await drawn(await mount($, 'terminal'))
+    expect(text).toContain('M1 Payments · 1/4 landed · $9.80 of $60')
+    expect(text).toContain('▸ SAV-100 Checkout  Build 1/2 · Bash npm test · 4s')
+  })
+
+  test('docked, each working agent gets a line under its plan; a finished one does not', async ($, on) => {
+    await live($, on, withSession())
+    const text = await drawn(await mount($, 'terminal'))
+    expect(text).toContain('● Build card form · Edit card.ts')
+    expect(text).not.toContain('Review pay button')
+  })
+
+  test('inline, the agents are left out: one line per plan', async ($, on) => {
+    await live($, on, withSession())
+    const text = await drawn(await mountAs($, { placement: 'inline' }))
+    expect(text).not.toContain('Build card form')
+  })
+
+  test('a session quiet for minutes with nothing running reads quiet; one waiting on a long test run does not', async ($, on) => {
+    await live($, on, withSession({ lastSeenSec: 420, isBusy: false }))
+    expect(await drawn(await mount($, 'terminal'))).toContain('Build 1/2 · quiet 7m')
+  })
+
+  test('a long tool call is busy, not quiet', async ($, on) => {
+    await live($, on, withSession({ lastSeenSec: 420, isBusy: true }))
+    const text = await drawn(await mount($, 'terminal'))
+    expect(text).toContain('Build 1/2 · Bash npm test · 7m')
+    expect(text).not.toContain('quiet')
+  })
+
+  test('an ended session says it runs again next', async ($, on) => {
+    await live($, on, withSession({ alive: false }))
+    expect(await drawn(await mount($, 'terminal'))).toContain('Build 1/2 · session ended · runs again next')
+  })
+
+  test('while a plan builds, the run is read again every 10 s with no file changing', async ($, on) => {
+    const { w, clock } = await live($, on, withSession())
+    const reads = () => w.runs.filter(a => a[0] === 'milestone' && a[1] === 'status').length
+    const before = reads()
+    await clock.advance(10_000)
+    expect(reads()).toBeGreaterThan(before)
+  })
+
+  test('with nothing building, the run is not read again on its own', async ($, on) => {
+    const { w, clock } = await live($, on, { ...RUN, lanes: RUN.lanes.filter(l => l.where !== 'running') })
+    const reads = () => w.runs.filter(a => a[0] === 'milestone' && a[1] === 'status').length
+    const before = reads()
+    await clock.advance(20_000)
+    expect(reads()).toBe(before)
   })
 })

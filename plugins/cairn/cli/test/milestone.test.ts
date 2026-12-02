@@ -2,7 +2,7 @@ import './no-auto-gc.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -175,7 +175,7 @@ test('milestone start: the plan begins from the milestone branch with its PRD bu
   assert.equal(loadState(pd(first, 'sav-100-checkout')).stage, 'plan');
   refused(repo, /already exists/, 'milestone', 'start', 'sav-100-checkout');
   const n = ok(repo, 'milestone', 'next');
-  const d = n.data as { toStart: string[]; running: { slug: string; worktree: string; session: string }[] };
+  const d = n.data as { toStart: string[]; running: { slug: string; worktree: string }[] };
   assert.match(n.message, /^Building: sav-100-checkout \(plan\)\.$/m);
   assert.deepEqual([d.toStart, d.running.map((x) => x.slug)], [[], ['sav-100-checkout']]);
   type L = { slug: string; key?: string; issues: string[]; where: string; stage?: string; on?: string[] };
@@ -189,7 +189,6 @@ test('milestone start: the plan begins from the milestone branch with its PRD bu
     'each plan a lane, led by its epic key',
   );
   assert.deepEqual(lanes[0].issues, ['SAV-101', 'SAV-102'], 'the tickets under the epic, not the epic itself');
-  assert.equal(d.running[0].session, `cd ${first} && claude -p "/cairn:resume sav-100-checkout" --permission-mode auto --max-budget-usd 15`);
   // A session that ended with no pull request is held with the reason, and released again.
   assert.match(ok(repo, 'milestone', 'hold', 'sav-100-checkout', '--why', 'its session ended twice with no pull request').message, /Holding sav-100-checkout/);
   const h = ok(repo, 'milestone', 'next');
@@ -236,4 +235,85 @@ test('milestone pr: a draft while a plan has not landed, listing what did', () =
   assert.match(d.body, /^Closes SAV-101$/m);
   assert.doesNotMatch(d.body, /Closes SAV-111/);
   assert.match(readFileSync(gh.log, 'utf8'), /pr create --base main --head milestone\/m1-payments .*--draft/);
+});
+
+// ---------- Sessions the CLI launches and watches ----------
+
+/** A stand-in for `claude`: writes a transcript where Claude Code would, under the session id it was given, then waits. */
+function fakeClaude(dir: string): string {
+  const bin = join(dir, 'claude');
+  writeFileSync(
+    bin,
+    `#!/usr/bin/env node
+const fs = require('fs'), path = require('path');
+const id = process.argv[process.argv.indexOf('--session-id') + 1];
+const proj = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'p');
+fs.mkdirSync(path.join(proj, id, 'subagents'), { recursive: true });
+const line = (o) => JSON.stringify(o) + '\\n';
+fs.writeFileSync(path.join(proj, id + '.jsonl'),
+  line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test' } }] } }) +
+  line({ type: 'cost-state', totalCostUSD: 1.25 }));
+fs.writeFileSync(path.join(proj, id, 'subagents', 'agent-a.meta.json'), JSON.stringify({ description: 'Build card form', model: 'sonnet', finished: false }));
+fs.writeFileSync(path.join(proj, id, 'subagents', 'agent-a.jsonl'), line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'u1', name: 'Edit', input: { file_path: '/x/src/card.ts' } }] } }));
+setTimeout(() => {}, 60000);
+`,
+  );
+  chmodSync(bin, 0o755);
+  return bin;
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+
+test('milestone launch: the CLI starts the session, watches it, runs it once more, then holds the plan', async () => {
+  const tools = realpathSync(mkdtempSync(join(tmpdir(), 'cairn-claude-')));
+  const prior = { bin: process.env.CAIRN_CLAUDE, cfg: process.env.CLAUDE_CONFIG_DIR };
+  process.env.CAIRN_CLAUDE = fakeClaude(tools);
+  process.env.CLAUDE_CONFIG_DIR = join(tools, 'config');
+  try {
+    const a = ok(repo, 'milestone', 'launch', 'sav-110-receipts').data as { pid: number; attempt: number; log: string; sessionId: string };
+    assert.equal(a.attempt, 1);
+    assert.match(a.log, /\.cairn\/work\/sav-110-receipts\/sessions\/1\.log$/);
+    refused(repo, /session is already running/, 'milestone', 'launch', 'sav-110-receipts');
+    await settle();
+    type S = { alive: boolean; activity?: string; agents: { description: string; activity?: string }[]; usd?: number };
+    const lane = () => (ok(repo, 'milestone', 'status').data as { lanes: { slug: string; session?: S }[]; costUsd: number }).lanes.find((l) => l.slug === 'sav-110-receipts')!;
+    const live = lane().session!;
+    assert.deepEqual([live.alive, live.activity, live.agents[0]?.description, live.agents[0]?.activity, live.usd], [true, 'Bash npm test', 'Build card form', 'Edit card.ts', 1.25]);
+
+    // Nothing to act on while the session runs: wait sleeps to its timeout. A plan already asking when it began is not news.
+    const wt = (ok(repo, 'milestone', 'status').data as { lanes: { slug: string; worktree?: string }[] }).lanes.find((l) => l.slug === 'sav-110-receipts')!.worktree!;
+    const st = loadState(pd(wt, 'sav-110-receipts'));
+    st.step = { stage: st.stage, name: 'asking', at: new Date().toISOString() } as typeof st.step;
+    saveState(pd(wt, 'sav-110-receipts'), st);
+    const t0 = Date.now();
+    const quiet = ok(repo, 'milestone', 'wait', '--timeout', '1');
+    assert.ok(Date.now() - t0 >= 900, 'slept to the timeout');
+    assert.ok(!(quiet.data as { reasons: string[] }).reasons.some((x) => x.includes('sav-110-receipts')), quiet.message);
+    assert.match(ok(repo, 'milestone', 'next').message, /Waiting on you: sav-110-receipts/);
+
+    process.kill(a.pid);
+    await settle();
+    ok(repo, 'milestone', 'status');
+    assert.equal(record().attempts?.[0]?.endedAt, undefined, 'status shows the end without writing it');
+    const n = ok(repo, 'milestone', 'next');
+    assert.deepEqual((n.data as { toRelaunch: string[] }).toRelaunch, ['sav-110-receipts']);
+    assert.match(n.message, /Run again: sav-110-receipts/);
+    assert.match(ok(repo, 'milestone', 'wait', '--timeout', '0').message, /sav-110-receipts's session ended with no pull request/);
+
+    const b = ok(repo, 'milestone', 'launch', 'sav-110-receipts').data as { pid: number; attempt: number };
+    assert.equal(b.attempt, 2);
+    await settle();
+    process.kill(b.pid);
+    await settle();
+    const h = ok(repo, 'milestone', 'next');
+    assert.match(h.message, /Held: sav-110-receipts, its session ended twice with no pull request \(log: .*2\.log\)/);
+    assert.equal((h.data as { costUsd: number }).costUsd, 2.5, 'both runs counted');
+    refused(repo, /is held/, 'milestone', 'launch', 'sav-110-receipts');
+  } finally {
+    process.env.CAIRN_CLAUDE = prior.bin;
+    process.env.CLAUDE_CONFIG_DIR = prior.cfg;
+    if (prior.bin === undefined) delete process.env.CAIRN_CLAUDE;
+    if (prior.cfg === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    rmSync(tools, { recursive: true, force: true });
+  }
 });

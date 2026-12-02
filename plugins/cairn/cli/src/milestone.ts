@@ -1,3 +1,4 @@
+import type { Attempt } from './sessions.ts';
 import { effectiveBlockers, emptyLink, findIssueCycle, isDone, parentKeys } from './linear.ts';
 import { requirementText, SPEC_LABEL, specCheck } from './spec.ts';
 import type { Level, LinearIssue } from './types.ts';
@@ -44,6 +45,10 @@ export interface MilestoneRecord {
   pullRequest?: { url: string; draft: boolean; at: string };
   /** Plans the run stopped trying to move, each with why: a session that ended without a pull request, twice. Not part of what the approval covers. */
   held?: { slug: string; why: string; at: string }[];
+  /** Each launch of a plan's background session, oldest first. Not part of what the approval covers. */
+  attempts?: Attempt[];
+  /** Choices the milestone session made past a limit (`--call`), each with why. Not part of what the approval covers. */
+  calls?: { at: string; what: string; why: string }[];
 }
 
 /** What the user's approval of the brief covers. */
