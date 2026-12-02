@@ -51,10 +51,27 @@ export type CairnLane = {
   why?: string
   on?: string[]
   url?: string
+  /** The plan's latest background session, read from its process and transcript; absent before cairn launched one. */
+  session?: CairnLaneSession
+}
+
+/** A plan's background session as `cairn milestone status --json` reads it. */
+export type CairnLaneSession = {
+  attempt: number
+  log: string
+  alive: boolean
+  /** Seconds since its transcript last changed. */
+  lastSeenSec?: number
+  /** Its last tool call, as `Bash npm test`. */
+  activity?: string
+  /** True while that call has no result yet. */
+  isBusy: boolean
+  agents: { description: string; model?: string; finished: boolean; activity?: string }[]
+  usd?: number
 }
 
 /** The run a session drives, as the pane last read it from `cairn milestone status <slug> --json`. */
-export type CairnMilestoneRun = { slug: string; milestone: string; approved: boolean; lanes: CairnLane[] }
+export type CairnMilestoneRun = { slug: string; milestone: string; approved: boolean; lanes: CairnLane[]; costUsd?: number; budgetTotalUsd?: number }
 
 /** The stop a plan waits on a human for, when the CLI says it is ready: the file to read and a short markdown summary. */
 export type CairnReady = { kind: 'prd'; file: string; summary: string }

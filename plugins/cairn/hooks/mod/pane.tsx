@@ -143,6 +143,9 @@ function watched(plans: CairnPlanRow[]): string[] {
 // The run record of the milestone run this session drives, and the run last read; undefined while it drives none.
 let runFile: string | undefined
 let runAsked: string | undefined
+// When the run was last read: its sessions change with no file the poll watches, so a run with plans building is read again every so often.
+let runReadAt = 0
+const RUN_EVERY_MS = 10_000
 
 /** Reads the run this session drives into the view's lanes; a failed read keeps what was there, no run clears it. */
 async function fetchRun($: EngineInterface): Promise<void> {
@@ -154,9 +157,16 @@ async function fetchRun($: EngineInterface): Promise<void> {
     return
   }
   const r = await cairn($, ['milestone', 'status', slug, '--json'], quick).catch(() => undefined)
-  const body = r?.json as { slug?: unknown; milestone?: unknown; approved?: unknown; lanes?: unknown } | undefined
+  const body = r?.json as { slug?: unknown; milestone?: unknown; approved?: unknown; lanes?: unknown; costUsd?: unknown; budgetTotalUsd?: unknown } | undefined
   if (r?.exitCode !== 0 || body === undefined || !Array.isArray(body.lanes)) return
-  const next: CairnMilestoneRun = { slug, milestone: typeof body.milestone === 'string' ? body.milestone : slug, approved: body.approved === true, lanes: body.lanes as CairnMilestoneRun['lanes'] }
+  const money = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? { value: v } : undefined)
+  const cost = money(body.costUsd)
+  const budget = money(body.budgetTotalUsd)
+  const next: CairnMilestoneRun = {
+    slug, milestone: typeof body.milestone === 'string' ? body.milestone : slug, approved: body.approved === true, lanes: body.lanes as CairnMilestoneRun['lanes'],
+    ...(cost ? { costUsd: cost.value } : {}), ...(budget ? { budgetTotalUsd: budget.value } : {}),
+  }
+  runReadAt = await $.clock.now()
   await update($, run, () => next)
 }
 
@@ -262,6 +272,9 @@ async function poll($: EngineInterface): Promise<void> {
     await trackGit($, common, await isWorking($)).catch(() => undefined)
     // A run bound by a command that changed no file is read now.
     if ((await ownRun($)) !== runAsked) seen = undefined
+    // Sessions write their transcripts, not plan files: while any plan builds, read the run again every 10 s.
+    const driven = await read($, run)
+    if (driven !== null && driven.lanes.some(l => l.where === 'running') && (await $.clock.now()) - runReadAt >= RUN_EVERY_MS) await fetchRun($).catch(() => undefined)
     const before = watched(current?.plans ?? [])
     const stamp = await signature($, before)
     if (stamp === seen && !isRetrying) return

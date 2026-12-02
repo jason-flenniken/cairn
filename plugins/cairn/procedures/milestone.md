@@ -48,19 +48,12 @@ This session starts each plan, runs it in a background session of its own, and l
 Loop on `cairn milestone next --json`:
 
 1. **Land** each plan in `toLand`: `cairn milestone land <plan>`. It merges the milestone branch into the plan, runs the tests on the result, and merges the pull request. When its output says Linear updates are queued, dispatch the `linear-sender` agent in the background (`model: haiku`, `description` "Record · Linear updates") with that plan's worktree path and the plugin root.
-2. **Start** each plan in `toStart`: `cairn milestone start <plan>`. It makes the plan's worktree from the milestone branch, builds its PRD from the tickets and approves it by the brief. Then run the plan's session in the background, from the worktree the command printed, with the Bash tool's `run_in_background`:
-
-   `cd <worktree> && claude -p "/cairn:resume <plan>" --permission-mode auto --max-budget-usd <budgetUsd>`
-
-   (`running[].session` in the next `cairn milestone next --json` is this command, filled in.) Never add `--bare`: it turns off cairn's guards. Add nothing to the prompt that tells the session to stop early: it runs until `cairn next` has nothing more for it, so the plan writes its record and closes.
-3. **Wait.** With sessions running and nothing to land or start, end the turn with one or two lines: what landed, what is building, what is held and why. You are woken when a background session exits.
-4. **When a session exits**, run `cairn milestone next --json` again. Its plan is now one of:
-   - in `toLand`: land it (1);
-   - in `held`, its pull request a draft: say what is not done, in the pull request's own words. Plans that do not start after it carry on;
-   - still in `running` with no pull request: the session stopped early (its spending cap, a crash). Run its session once more. When that one also ends with no pull request, `cairn milestone hold <plan> --why "<what stopped it, from the session's last lines>"`.
+2. **Launch** each plan in `toStart` and in `toRelaunch`: `cairn milestone launch <plan>`. For a plan not started it first makes the plan's worktree from the milestone branch, builds its PRD from the tickets and approves it by the brief. Then it starts the plan's own `claude -p` session in that worktree, detached, and records it, so the CLI can see whether the session still runs and what it is doing. Never start a plan's session yourself. `toRelaunch` holds a plan whose session ended with no pull request (its spending cap, a crash): it gets one more run, and when that one also ends short the CLI holds the plan with the reason and the path of its log.
+3. **Wait.** Run `cairn milestone wait` with the Bash tool's `run_in_background`, then end the turn with one or two lines: what landed, what is building, what is held and why. `wait` returns when a plan is ready to land, ended short, was held, needs the person, can start, or the run is done.
+4. **When `wait` returns**, read its reasons and go back to 1. A plan in `held` with its pull request a draft: say what is not done, in the pull request's own words. Plans that do not start after it carry on.
 5. Repeat until `done` is true.
 
-When the user fixes a held plan (in that plan's own session) and its pull request is ready, `cairn milestone hold <plan> --clear` if you held it, and the loop lands it.
+When the user fixes a held plan (in that plan's own session) and its pull request is ready, `cairn milestone hold <plan> --clear`, and the loop lands it.
 
 **Done when:** `cairn milestone next --json` says `done`.
 

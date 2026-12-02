@@ -7261,7 +7261,7 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse5(src, reviver, options) {
+    function parse6(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
@@ -7302,7 +7302,7 @@ var require_public_api = __commonJS({
         return value.toString(options);
       return new Document.Document(value, _replacer, options).toString(options);
     }
-    exports.parse = parse5;
+    exports.parse = parse6;
     exports.parseAllDocuments = parseAllDocuments;
     exports.parseDocument = parseDocument;
     exports.stringify = stringify;
@@ -7362,7 +7362,7 @@ var require_dist = __commonJS({
 });
 
 // plugins/cairn/cli/src/main.ts
-import { readFileSync as readFileSync11 } from "node:fs";
+import { readFileSync as readFileSync12 } from "node:fs";
 import { resolve as resolve4 } from "node:path";
 
 // plugins/cairn/cli/src/locate.ts
@@ -7521,8 +7521,8 @@ function commitPaths(cwd, paths, message) {
   git(["commit", "-q", "-m", message, "--", ...paths], cwd);
   return true;
 }
-function directCommits(cwd, base2, head) {
-  const out = git(["log", "--first-parent", "--no-merges", "--name-only", "-z", "--format=%x01%H", `${base2}..${head}`], cwd);
+function directCommits(cwd, base3, head) {
+  const out = git(["log", "--first-parent", "--no-merges", "--name-only", "-z", "--format=%x01%H", `${base3}..${head}`], cwd);
   return out.split("").filter(Boolean).map((chunk) => {
     const [sha = "", ...paths] = chunk.split("\0");
     return { sha: sha.slice(0, 7), files: paths.map((f, i) => i === 0 ? f.replace(/^\n/, "") : f).filter(Boolean) };
@@ -7533,11 +7533,11 @@ function safeRef(cwd, name) {
   if (!name || name.startsWith("-") || name.includes("@{")) return false;
   return gitOk(["check-ref-format", "--branch", name], cwd);
 }
-function mergeState(cwd, branch, base2, planRel2) {
-  if (!safeRef(cwd, branch) || !safeRef(cwd, base2) || !branchExists(branch, cwd)) return "unknown";
+function mergeState(cwd, branch, base3, planRel2) {
+  if (!safeRef(cwd, branch) || !safeRef(cwd, base3) || !branchExists(branch, cwd)) return "unknown";
   let ref;
-  if (gitOk(["show-ref", "--verify", "--quiet", `refs/remotes/origin/${base2}`], cwd)) ref = `origin/${base2}`;
-  else if (branchExists(base2, cwd)) ref = base2;
+  if (gitOk(["show-ref", "--verify", "--quiet", `refs/remotes/origin/${base3}`], cwd)) ref = `origin/${base3}`;
+  else if (branchExists(base3, cwd)) ref = base3;
   else return "unknown";
   const quiet2 = [planRel2, ...CLOSE_PUBLISHED].map((p) => `:(exclude,top,literal)${p}`);
   const args = ["rev-list", "-n", "1", "--end-of-options", `${ref}..${branch}`, "--", ":/", ...quiet2];
@@ -7563,8 +7563,8 @@ function prMerged(cwd, branch, cacheFile) {
   }
   return merged2;
 }
-function landedState(cwd, branch, base2, planRel2, cacheFile) {
-  const local = mergeState(cwd, branch, base2, planRel2);
+function landedState(cwd, branch, base3, planRel2, cacheFile) {
+  const local = mergeState(cwd, branch, base3, planRel2);
   return local === "open" && prMerged(cwd, branch, cacheFile) ? "merged" : local;
 }
 
@@ -7596,9 +7596,9 @@ function resolvePlanDir(slug, where) {
   }
   return void 0;
 }
-function pickInRoot(slug, base2) {
-  if (!existsSync2(base2)) return void 0;
-  return pickPlanDir(slug, readdirSync(base2), (n) => existsSync2(join2(base2, n, "state.json")));
+function pickInRoot(slug, base3) {
+  if (!existsSync2(base3)) return void 0;
+  return pickPlanDir(slug, readdirSync(base3), (n) => existsSync2(join2(base3, n, "state.json")));
 }
 function pickInRef(slug, plans, ref, cwd) {
   let names;
@@ -8241,7 +8241,7 @@ function stageTimes(s, nowMs = Date.now()) {
   });
   return out;
 }
-function newState(slug, title, track, branch, base2, stage = "discover") {
+function newState(slug, title, track, branch, base3, stage = "discover") {
   const t = now();
   return {
     schema: 1,
@@ -8249,7 +8249,7 @@ function newState(slug, title, track, branch, base2, stage = "discover") {
     title,
     track,
     branch,
-    base: base2,
+    base: base3,
     created: t,
     updated: t,
     stage,
@@ -8729,8 +8729,8 @@ function mergeBoard(prev, next2, present2, partial = false) {
     const o = old.get(k);
     if (!i) return o;
     const has = present2.get(k);
-    const base2 = partial && o ? { ...o, ...Object.fromEntries(Object.entries(i).filter(([, v]) => v !== void 0)) } : { ...i };
-    const merged2 = { ...base2, ...o && !has?.blockedBy ? { blockedBy: o.blockedBy } : {}, ...o && !has?.parent && o.parent ? { parent: o.parent } : {} };
+    const base3 = partial && o ? { ...o, ...Object.fromEntries(Object.entries(i).filter(([, v]) => v !== void 0)) } : { ...i };
+    const merged2 = { ...base3, ...o && !has?.blockedBy ? { blockedBy: o.blockedBy } : {}, ...o && !has?.parent && o.parent ? { parent: o.parent } : {} };
     if (has?.parent && !i.parent) delete merged2.parent;
     if (has?.blockedBy) read.add(k);
     else if (!o || !i.updatedAt || o.updatedAt !== i.updatedAt) read.delete(k);
@@ -9065,12 +9065,12 @@ function buildBoard(input) {
       const w = where(i, b);
       return w ? { key: b, where: w } : { key: b };
     });
-    const base2 = { key: i.key, title: i.title, ...i.milestone ? { milestone: i.milestone } : {}, ...i.parent ? { parent: i.parent } : {}, blockedBy };
-    if (isDone(i)) return { ...base2, status: "done", blockedBy: [] };
-    if (owner) return { ...base2, status: "in plan", plan: { slug: owner.slug, stage: owner.stage, progress: progress2.get(owner.slug)?.get(i.key) ?? "not started" } };
-    if (!blockers.length) return { ...base2, status: "ready" };
+    const base3 = { key: i.key, title: i.title, ...i.milestone ? { milestone: i.milestone } : {}, ...i.parent ? { parent: i.parent } : {}, blockedBy };
+    if (isDone(i)) return { ...base3, status: "done", blockedBy: [] };
+    if (owner) return { ...base3, status: "in plan", plan: { slug: owner.slug, stage: owner.stage, progress: progress2.get(owner.slug)?.get(i.key) ?? "not started" } };
+    if (!blockers.length) return { ...base3, status: "ready" };
     const after = alongsideOf(blockers);
-    return after ? { ...base2, status: "alongside", after } : { ...base2, status: "blocked" };
+    return after ? { ...base3, status: "alongside", after } : { ...base3, status: "blocked" };
   };
   const childOf = new Set(snap.issues.map((i) => i.parent).filter((p) => !!p && byKey.has(p)));
   const parents = new Set(snap.issues.filter((i) => childOf.has(i.key)).map((i) => i.key));
@@ -9113,7 +9113,7 @@ function buildBoard(input) {
     const kids = descendants(p);
     const inside = new Set(subtree(p));
     const open = kids.filter((k) => k.status !== "done");
-    const view = open.map((k) => {
+    const view2 = open.map((k) => {
       if (k.status !== "blocked") return { k, status: k.status, after: k.after ?? [], real: [] };
       const outsideBlockers2 = k.blockedBy.map((b) => b.key).filter((b) => !inside.has(b));
       const real = outsideBlockers2.filter((b) => !alongsideBlocker(b));
@@ -9121,8 +9121,8 @@ function buildBoard(input) {
       const after2 = outsideBlockers2.map(alongsideBlocker).filter((a) => !!a);
       return { k, status: after2.length ? "alongside" : "ready", after: after2, real };
     });
-    const state = kids.some((k) => k.status === "in plan") ? "active" : !open.length ? "done" : view.every((v) => v.status === "ready") ? "ready" : view.every((v) => v.status === "ready" || v.status === "alongside") ? "alongside" : "waiting";
-    const after = state === "alongside" ? uniqueAfter(view.flatMap((v) => v.after)) : void 0;
+    const state = kids.some((k) => k.status === "in plan") ? "active" : !open.length ? "done" : view2.every((v) => v.status === "ready") ? "ready" : view2.every((v) => v.status === "ready" || v.status === "alongside") ? "alongside" : "waiting";
+    const after = state === "alongside" ? uniqueAfter(view2.flatMap((v) => v.after)) : void 0;
     const outside = [...reach([...inside])].filter((k) => !inside.has(k));
     return {
       key: p,
@@ -9132,7 +9132,7 @@ function buildBoard(input) {
       plans: [...new Set(kids.map((k) => k.plan?.slug).filter((x) => !!x))],
       issues: kids,
       state,
-      waitsOn: linearOrder((state === "waiting" ? view.flatMap((v) => v.real) : open.flatMap((k) => k.blockedBy.map((b) => b.key))).filter((b) => !inside.has(b))),
+      waitsOn: linearOrder((state === "waiting" ? view2.flatMap((v) => v.real) : open.flatMap((k) => k.blockedBy.map((b) => b.key))).filter((b) => !inside.has(b))),
       unblocks: outside.length,
       ...after ? { after } : {}
     };
@@ -9634,29 +9634,29 @@ function shapeOf(issues, known = [], milestone) {
     for (const [k, ds] of deps) for (const d of ds) if (top(d) !== top(k)) groupDeps.get(top(k)).add(top(d));
     return { tickets, groups, epics: walk(groups, (g) => [...groupDeps.get(g) ?? []]), under: under2, byKey };
   };
-  const base2 = measure(issues);
+  const base3 = measure(issues);
   const waitsOn = [
     ...new Set(
-      scoped.flatMap((i) => effectiveBlockers(i, base2.byKey)).filter((b) => !inScope.has(b) && !parents.has(b) && !isDone(base2.byKey.get(b)))
+      scoped.flatMap((i) => effectiveBlockers(i, base3.byKey)).filter((b) => !inScope.has(b) && !parents.has(b) && !isDone(base3.byKey.get(b)))
     )
   ];
-  if (base2.tickets.loop) return { open: scoped.length, chain: [], rounds: [], epics: { total: base2.groups.length, chain: [] }, links: [], waitsOn, cycle: base2.tickets.loop };
-  const length = base2.tickets.chain.length;
+  if (base3.tickets.loop) return { open: scoped.length, chain: [], rounds: [], epics: { total: base3.groups.length, chain: [] }, links: [], waitsOn, cycle: base3.tickets.loop };
+  const length = base3.tickets.chain.length;
   const rounds = Array.from({ length }, () => 0);
-  for (const d of base2.tickets.depth.values()) rounds[d - 1]++;
+  for (const d of base3.tickets.depth.values()) rounds[d - 1]++;
   const links = [];
   for (const from of issues) {
     const epic = parents.has(from.key);
-    const holds = epic ? base2.under(from.key).length : inScope.has(from.key) ? 1 : 0;
+    const holds = epic ? base3.under(from.key).length : inScope.has(from.key) ? 1 : 0;
     if (!holds) continue;
     for (const on of from.blockedBy) {
-      if (!(inScope.has(on) || parents.has(on) && base2.under(on).length)) continue;
+      if (!(inScope.has(on) || parents.has(on) && base3.under(on).length)) continue;
       const without = measure(issues.map((i) => i.key === from.key ? { ...i, blockedBy: i.blockedBy.filter((b) => b !== on) } : i)).tickets.chain.length;
       if (without < length || epic && holds >= WIDE) links.push({ from: from.key, on, epic, holds, without });
     }
   }
   links.sort((a, b) => a.without - b.without || b.holds - a.holds || (order.get(a.from) ?? 0) - (order.get(b.from) ?? 0));
-  return { open: scoped.length, chain: base2.tickets.chain, rounds, epics: { total: base2.groups.length, chain: base2.epics.chain }, links, waitsOn, cycle: null };
+  return { open: scoped.length, chain: base3.tickets.chain, rounds, epics: { total: base3.groups.length, chain: base3.epics.chain }, links, waitsOn, cycle: null };
 }
 function ancestorsOf(k, byKey) {
   const out = [];
@@ -9792,7 +9792,7 @@ function refreshPlan(ctx, opts) {
     const taken = new Set(takenIssues(l).map((i) => i.key));
     const noted = [];
     const added = [];
-    const change = (c) => {
+    const change2 = (c) => {
       if (l.changes.some((x2) => x2.kind === c.kind && x2.key === c.key && (c.on ? x2.on === c.on : x2.issue?.key === c.issue?.key))) return;
       const x = { id: `c${l.changes.length + 1}`, ...c, at: now() };
       l.changes.push(x);
@@ -9803,7 +9803,7 @@ function refreshPlan(ctx, opts) {
       if (!f) continue;
       if (taken.has(i.key)) {
         if (has(i.key).blockedBy) {
-          for (const b of f.blockedBy) if (!i.blockedBy.includes(b) && !l.depends.some((d) => d.key === i.key && d.on === b) && !isDone(fresh.get(b))) change({ kind: "link", key: i.key, on: b });
+          for (const b of f.blockedBy) if (!i.blockedBy.includes(b) && !l.depends.some((d) => d.key === i.key && d.on === b) && !isDone(fresh.get(b))) change2({ kind: "link", key: i.key, on: b });
           for (const b of i.blockedBy) if (!f.blockedBy.includes(b)) noted.push(`${i.key} is no longer blocked by ${b}`);
         }
         if (has(i.key).parent && i.parent && f.parent !== i.parent && taken.has(i.parent)) {
@@ -9819,7 +9819,7 @@ function refreshPlan(ctx, opts) {
     updateSpec(pc, s);
     const seen = new Set([...l.issues, ...l.known].map((i) => i.key));
     for (const f of [...doc.issues, ...doc.known])
-      if (f.parent && taken.has(f.parent) && !seen.has(f.key) && !isDone(f)) change({ kind: "sub-issue", key: f.parent, issue: f });
+      if (f.parent && taken.has(f.parent) && !seen.has(f.key) && !isDone(f)) change2({ kind: "sub-issue", key: f.parent, issue: f });
     const inPlan = new Set(l.issues.map((i) => i.key));
     l.known = [...new Map([...l.known, ...doc.known, ...doc.issues.filter((i) => !inPlan.has(i.key))].filter((i) => !inPlan.has(i.key)).map((i) => [i.key, fresh.get(i.key) ?? i])).values()];
     l.refreshedAt = now();
@@ -11226,9 +11226,9 @@ function cmdTrace(ctx, spec, opts) {
   if (!m) throw new Refusal("usage: cairn trace <path>:<start>[-<end>] [--base <branch>]");
   const [, path, start2, end = start2] = m;
   const root = ctx.top;
-  const base2 = typeof opts.base === "string" ? opts.base : ctx.plan?.dir ? loadState(ctx.plan.dir).base : "main";
-  if (!safeRef(root, base2)) throw new Refusal(`"${base2}" is not a valid branch name`);
-  const baseRef = branchExists(base2, root) ? base2 : `origin/${base2}`;
+  const base3 = typeof opts.base === "string" ? opts.base : ctx.plan?.dir ? loadState(ctx.plan.dir).base : "main";
+  if (!safeRef(root, base3)) throw new Refusal(`"${base3}" is not a valid branch name`);
+  const baseRef = branchExists(base3, root) ? base3 : `origin/${base3}`;
   const at = gitTry(["merge-base", baseRef, "HEAD"], root);
   const blame = gitTry(["blame", "--porcelain", "-L", `${start2},${end}`, at.ok ? at.out : baseRef, "--", path], root);
   if (!blame.ok) throw new Refusal(`git blame failed: ${blame.out}`);
@@ -11271,7 +11271,7 @@ function cmdTrace(ctx, spec, opts) {
   if (!traced.length) return { message: `No commit on ${baseRef} brought ${spec} in.`, data: { commits: [] } };
   const lines = traced.flatMap((t) => [
     `${t.sha} ${t.date} ${t.subject}`,
-    t.landed ? `  landed in ${base2} with ${t.landed}${t.pr ? ` (PR #${t.pr})` : ""}${t.plan ? `, plan ${t.plan}` : ""}${t.task ? `, task ${t.task}` : ""}` : `  not in ${baseRef} yet`,
+    t.landed ? `  landed in ${base3} with ${t.landed}${t.pr ? ` (PR #${t.pr})` : ""}${t.plan ? `, plan ${t.plan}` : ""}${t.task ? `, task ${t.task}` : ""}` : `  not in ${baseRef} yet`,
     ...t.record ? [`  record: ${t.record}`] : []
   ]);
   return { message: lines.join("\n"), data: { commits: traced, base: baseRef } };
@@ -11397,9 +11397,9 @@ function cmdRun(pc, ctx, pos, opts) {
   const green = runs.filter((x) => x.r.result === "pass").length;
   const lines = runs.map(({ p, r }) => {
     const waits = r.result === "fail" && !isDue(p, tasks) ? ` (expected for now: waits on ${tasksFor(p, tasks).filter((t) => t.status !== "done").map((t) => t.id).join(", ")})` : "";
-    const base2 = `  ${p.id}  ${r.result === "pass" ? "pass" : "FAIL"}  (${p.covers.join(", ")})`;
-    if (r.result === "fail") return `${base2}: ${r.tail}${waits}. Full output: ${r.log}`;
-    return p.shots?.length ? `${base2}. Screenshots: ${r.shotsDir}; judge them against: ${p.look}` : base2;
+    const base3 = `  ${p.id}  ${r.result === "pass" ? "pass" : "FAIL"}  (${p.covers.join(", ")})`;
+    if (r.result === "fail") return `${base3}: ${r.tail}${waits}. Full output: ${r.log}`;
+    return p.shots?.length ? `${base3}. Screenshots: ${r.shotsDir}; judge them against: ${p.look}` : base3;
   });
   const where = here ? ` in ${cwd} (not recorded)` : "";
   const retiredLines = retiredPicked.map((p) => `  ${p.id}  retired (replaced by ${p.retired?.by}): not run`);
@@ -11521,7 +11521,7 @@ import { tmpdir } from "node:os";
 import { join as join14 } from "node:path";
 var DEFAULT_REPRO_TIMEOUT_MINUTES = 10;
 var fastLane = (s) => s.track === "fix" && (s.stage === "repro" || !!s.repro);
-var changedFiles = (cwd, slug, base2, head) => git(["diff", "--name-only", "-z", "-M", base2, head, "--", ".", `:!${planRelIn(slug, cwd)}`], cwd).split("\0").filter(Boolean);
+var changedFiles = (cwd, slug, base3, head) => git(["diff", "--name-only", "-z", "-M", base3, head, "--", ".", `:!${planRelIn(slug, cwd)}`], cwd).split("\0").filter(Boolean);
 var GROUP_WRAPPER = 'if command -v setsid >/dev/null 2>&1; then setsid sh -c "$1" & else set -m; sh -c "$1" & set +m; fi; echo $! > "$2"; wait $!';
 var SETPGID_FAILURE = /child setpgid \(.*\): Operation not permitted/;
 function runRepro(cmd, cwd, cfg) {
@@ -12024,13 +12024,13 @@ function planEntries(ctx) {
   const found = /* @__PURE__ */ new Map();
   for (const r of listPlans(ctx)) found.set(r.state.slug, { state: r.state, dir: r.dir });
   const bases = plansDirsIn(main2);
-  for (const base2 of bases)
-    for (const name of readdirSync7(base2)) {
-      const raw = readText(join17(base2, name, "state.json"));
+  for (const base3 of bases)
+    for (const name of readdirSync7(base3)) {
+      const raw = readText(join17(base3, name, "state.json"));
       if (raw === void 0) continue;
       try {
         const state = parseState(raw);
-        if (!found.has(state.slug)) found.set(state.slug, { state, dir: join17(base2, name) });
+        if (!found.has(state.slug)) found.set(state.slug, { state, dir: join17(base3, name) });
       } catch {
       }
     }
@@ -12201,7 +12201,7 @@ function cmdNew(ctx, slug, opts) {
     const tip = gitTry(["rev-parse", "--verify", `refs/heads/${b.branch}`], ctx.top);
     stackedOn = { slug: b.slug, branch: b.branch, ...tip.ok ? { tip: tip.out } : {} };
   }
-  const base2 = stackedOn ? stackedOn.branch : typeof opts.from === "string" ? opts.from : ctx.plan ? mainBranch : ctx.branch;
+  const base3 = stackedOn ? stackedOn.branch : typeof opts.from === "string" ? opts.from : ctx.plan ? mainBranch : ctx.branch;
   const title = typeof opts.title === "string" ? opts.title : slug;
   const cfg = loadConfig(ctx.top, ctx.mainRoot);
   if (typeof opts.level === "string" && !isLevel(opts.level)) throw new Refusal(`"${opts.level}" is not a level: use ${LEVELS.join(", ")}`);
@@ -12222,13 +12222,13 @@ function cmdNew(ctx, slug, opts) {
   const proofs = opts.proofs === true;
   let wt;
   if (opts["no-worktree"]) {
-    git(["switch", "-q", "-c", branch, base2], ctx.top);
+    git(["switch", "-q", "-c", branch, base3], ctx.top);
     wt = ctx.top;
   } else {
     const root = worktreeRoot(cfg, ctx.mainRoot);
     if (!cfg.worktreeRoot) ensureExcluded(ctx.mainRoot, ".claude/worktrees/");
     wt = join20(root, worktreeName(branch));
-    git(["worktree", "add", "-q", "-b", branch, wt, base2], ctx.top);
+    git(["worktree", "add", "-q", "-b", branch, wt, base3], ctx.top);
   }
   ensureExcluded(ctx.mainRoot, `${CAIRN_DIR}/work/`);
   excludeScratch(ctx.mainRoot);
@@ -12238,7 +12238,7 @@ function cmdNew(ctx, slug, opts) {
 
 Append-only. Written by \`cairn decide\` as each decision is made.
 `);
-  const state = newState(slug, title, track, branch, base2, track === "fix" ? "repro" : "discover");
+  const state = newState(slug, title, track, branch, base3, track === "fix" ? "repro" : "discover");
   state.cairnVersion = pluginVersion();
   if (stackedOn) state.stackedOn = stackedOn;
   if (track === "feature") {
@@ -12252,12 +12252,12 @@ Append-only. Written by \`cairn decide\` as each decision is made.
   const setup = opts["no-worktree"] ? "" : runSetup(cfg, wt, ctx.mainRoot);
   return {
     message: [
-      `Started plan "${title}" on ${branch} (from ${base2}${stackedOn ? `, stacked on plan ${stackedOn.slug}` : ""}).${setup}`,
+      `Started plan "${title}" on ${branch} (from ${base3}${stackedOn ? `, stacked on plan ${stackedOn.slug}` : ""}).${setup}`,
       `Worktree: ${wt}`,
       ...track === "feature" ? [proofs ? "Proofs: on. The plan approval needs runnable proofs of the end state, seen failing." : "Proofs: off."] : [],
       `The plan is ready. Continue with /cairn:next from where you are.`
     ].join("\n"),
-    data: { slug, branch, base: base2, worktree: wt, dir, level: track === "feature" ? level : null, proofs: track === "feature" ? proofs : null, ...stackedOn ? { stackedOn } : {} }
+    data: { slug, branch, base: base3, worktree: wt, dir, level: track === "feature" ? level : null, proofs: track === "feature" ? proofs : null, ...stackedOn ? { stackedOn } : {} }
   };
 }
 function cmdProductInit(ctx) {
@@ -12769,13 +12769,13 @@ function taskStart(pc, id, opts) {
     const ready = readySet(s, cfg.maxParallel);
     const waiting = ready.waiting.find((w) => w.task.id === id);
     gate(ready.ready.some((x) => x.id === id), s, "task start", opts, waiting ? `task "${sl.name}" is waiting on ${waiting.on.join(", ")}` : `task "${sl.name}" is not in the current phase`, ["cairn ready"]);
-    const base2 = git(["rev-parse", pb], plan2.worktree);
+    const base3 = git(["rev-parse", pb], plan2.worktree);
     if (!existsSync15(path)) {
       if (branchExists(branch, plan2.worktree)) git(["worktree", "add", "-q", path, branch], plan2.worktree);
       else git(["worktree", "add", "-q", "-b", branch, path, pb], plan2.worktree);
       needsSetup = true;
     }
-    Object.assign(sl, { status: "in_progress", substep: "implementing", fixRound: 0, branch, worktree: path, base: sl.base ?? base2, startedAt: sl.startedAt ?? now(), level: sl.level ?? s.level, lean: sl.startedAt ? sl.lean : !fastLane(s) && levelOf(s) === "standard" || void 0 });
+    Object.assign(sl, { status: "in_progress", substep: "implementing", fixRound: 0, branch, worktree: path, base: sl.base ?? base3, startedAt: sl.startedAt ?? now(), level: sl.level ?? s.level, lean: sl.startedAt ? sl.lean : !fastLane(s) && levelOf(s) === "standard" || void 0 });
     const phase = s.phases.find((p) => p.tasks.includes(sl));
     if (phase.status === "pending") phase.status = "in_progress";
     log(s, "task started", sl.name);
@@ -14009,9 +14009,10 @@ function driftFor(file, cwd) {
 }
 
 // plugins/cairn/cli/src/commands/milestone.ts
-import { spawnSync as spawnSync6 } from "node:child_process";
-import { existsSync as existsSync19, mkdirSync as mkdirSync7, readdirSync as readdirSync9 } from "node:fs";
-import { join as join27 } from "node:path";
+import { spawn, spawnSync as spawnSync6 } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { closeSync as closeSync4, existsSync as existsSync20, mkdirSync as mkdirSync7, openSync as openSync4, readdirSync as readdirSync10 } from "node:fs";
+import { join as join28 } from "node:path";
 
 // plugins/cairn/cli/src/milestone.ts
 var briefHash = (r) => hashText(JSON.stringify([r.slug, r.milestone, r.branch, r.base, r.level, r.proofs, r.plans, r.out, r.issues, r.known, r.texts]));
@@ -14115,20 +14116,153 @@ function briefText(r, stageOf2 = () => void 0) {
   return lines.join("\n");
 }
 
+// plugins/cairn/cli/src/sessions.ts
+import { closeSync as closeSync3, existsSync as existsSync19, fstatSync as fstatSync2, openSync as openSync3, readdirSync as readdirSync9, readFileSync as readFileSync11, readSync as readSync2, statSync as statSync3 } from "node:fs";
+import { homedir } from "node:os";
+import { join as join27 } from "node:path";
+var TAIL_BYTES = 64 * 1024;
+function tailLines(file, bytes = TAIL_BYTES) {
+  let fd;
+  try {
+    fd = openSync3(file, "r");
+    const size = fstatSync2(fd).size;
+    const start2 = Math.max(0, size - bytes);
+    const buf = Buffer.alloc(size - start2);
+    readSync2(fd, buf, 0, buf.length, start2);
+    const lines = buf.toString("utf8").split("\n");
+    return start2 > 0 ? lines.slice(1) : lines;
+  } catch {
+    return [];
+  } finally {
+    if (fd !== void 0) closeSync3(fd);
+  }
+}
+var parse5 = (line) => {
+  try {
+    const v = JSON.parse(line);
+    return typeof v === "object" && v !== null ? v : void 0;
+  } catch {
+    return void 0;
+  }
+};
+var base2 = (p) => p.split("/").filter(Boolean).at(-1) ?? p;
+function toolPhrase(name, input) {
+  const i = typeof input === "object" && input !== null ? input : {};
+  const str2 = (k) => typeof i[k] === "string" ? i[k] : void 0;
+  const what = str2("file_path") !== void 0 ? base2(str2("file_path")) : str2("command") ?? str2("description") ?? str2("pattern") ?? str2("url") ?? "";
+  const short2 = what.replace(/\s+/g, " ").trim().slice(0, 40);
+  return short2 === "" ? name : `${name} ${short2}`;
+}
+function readLines(lines) {
+  let activity;
+  let openId;
+  let usd2;
+  for (const line of lines) {
+    const o = parse5(line);
+    if (o === void 0) continue;
+    if (o.type === "cost-state" && typeof o.totalCostUSD === "number") usd2 = o.totalCostUSD;
+    const content = o.message?.content;
+    if (!Array.isArray(content)) continue;
+    for (const b of content) {
+      if (o.type === "assistant" && b.type === "tool_use" && typeof b.name === "string") {
+        activity = toolPhrase(b.name, b.input);
+        openId = typeof b.id === "string" ? b.id : void 0;
+      }
+      if (o.type === "user" && b.type === "tool_result" && b.tool_use_id === openId) openId = void 0;
+    }
+  }
+  return { ...activity === void 0 ? {} : { activity }, isBusy: openId !== void 0, ...usd2 === void 0 ? {} : { usd: usd2 } };
+}
+var TAILS = [TAIL_BYTES, 512 * 1024, 2 * 1024 * 1024];
+function readTail(file) {
+  let read = { isBusy: false };
+  for (const bytes of TAILS) {
+    read = readLines(tailLines(file, bytes));
+    if (read.activity !== void 0) break;
+  }
+  return read;
+}
+var configDir = () => process.env.CLAUDE_CONFIG_DIR || join27(homedir(), ".claude");
+function transcriptOf(sessionId) {
+  const root = join27(configDir(), "projects");
+  let dirs = [];
+  try {
+    dirs = readdirSync9(root);
+  } catch {
+    return void 0;
+  }
+  for (const d of dirs) {
+    const f = join27(root, d, `${sessionId}.jsonl`);
+    if (existsSync19(f)) return f;
+  }
+  return void 0;
+}
+function isAlive(a) {
+  if (!Number.isInteger(a.pid) || a.pid <= 0) return false;
+  try {
+    process.kill(a.pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function agentsOf(transcript) {
+  const dir = join27(transcript.replace(/\.jsonl$/, ""), "subagents");
+  let names = [];
+  try {
+    names = readdirSync9(dir).filter((f) => f.endsWith(".meta.json")).sort();
+  } catch {
+    return [];
+  }
+  return names.flatMap((name) => {
+    const meta = parse5(readFileSync11(join27(dir, name), "utf8"));
+    if (meta === void 0) return [];
+    const finished = meta.finished === true;
+    const activity = finished ? void 0 : readTail(join27(dir, name.replace(/\.meta\.json$/, ".jsonl"))).activity;
+    const description = typeof meta.description === "string" ? meta.description : typeof meta.agentType === "string" ? meta.agentType : "agent";
+    return [{ description, ...typeof meta.model === "string" ? { model: meta.model } : {}, finished, ...activity === void 0 ? {} : { activity } }];
+  });
+}
+function readSession(a, nowMs = Date.now()) {
+  const alive = isAlive(a);
+  const transcript = transcriptOf(a.sessionId);
+  if (transcript === void 0) return { alive, isBusy: false, agents: [] };
+  let mtime;
+  try {
+    mtime = statSync3(transcript).mtimeMs;
+  } catch {
+  }
+  const read = readTail(transcript);
+  return {
+    alive,
+    ...mtime === void 0 ? {} : { lastSeenSec: Math.max(0, Math.round((nowMs - mtime) / 1e3)) },
+    ...read.activity === void 0 ? {} : { activity: read.activity },
+    isBusy: alive && read.isBusy,
+    agents: agentsOf(transcript),
+    ...read.usd === void 0 ? {} : { usd: read.usd }
+  };
+}
+
 // plugins/cairn/cli/src/commands/milestone.ts
 var USAGE5 = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished (--proofs | --no-proofs) [--slug <slug>]
-  | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | land <plan> [--run <slug>]
+  | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | launch <plan> [--run <slug>] [--call "\u2026"] | wait [<slug>] [--timeout <sec>] | land <plan> [--run <slug>]
   | hold <plan> --why "\u2026" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
-var dirOf = (ctx) => join27(commonDir(ctx.top), "cairn", "milestones");
-var fileOf = (ctx, slug) => join27(dirOf(ctx), `${slug}.json`);
+var dirOf = (ctx) => join28(commonDir(ctx.top), "cairn", "milestones");
+var fileOf = (ctx, slug) => join28(dirOf(ctx), `${slug}.json`);
 function save(ctx, r) {
   mkdirSync7(dirOf(ctx), { recursive: true });
   writeText(fileOf(ctx, r.slug), `${JSON.stringify(r, null, 2)}
 `);
 }
+function change(ctx, slug, fn) {
+  const fresh = load(ctx, slug);
+  fn(fresh);
+  save(ctx, fresh);
+  return fresh;
+}
 function load(ctx, slug) {
   const dir = dirOf(ctx);
-  const all = existsSync19(dir) ? readdirSync9(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")) : [];
+  const all = existsSync20(dir) ? readdirSync10(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")) : [];
   const pick = slug ?? (all.length === 1 ? all[0] : void 0);
   if (!pick) throw all.length ? new Refusal(`several milestone runs exist: ${all.join(", ")}`, ["name one: cairn milestone status <slug>"]) : new Refusal("no milestone run has been set up in this repo", ['/cairn:milestone "<milestone name>" writes the brief']);
   const text = readText(fileOf(ctx, pick));
@@ -14175,12 +14309,16 @@ function cmdMilestone(ctx, sub, arg, opts, io) {
     case void 0:
     case "status": {
       const r = load(ctx, arg);
-      return { message: briefText(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: void 0, lanes: lanesOf(r, rowsOf(ctx)) } };
+      return { message: briefText(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: void 0, ...statusView(ctx, r) } };
     }
     case "approve":
       return approve(ctx, arg, opts, io);
     case "next":
       return next(ctx, arg);
+    case "launch":
+      return launch(ctx, arg, run2, opts);
+    case "wait":
+      return wait(ctx, arg, opts);
     case "hold":
       return hold2(ctx, arg, run2, opts);
     case "start":
@@ -14223,14 +14361,14 @@ function create(ctx, opts) {
   const { plans, out, problems } = splitMilestone(doc.issues, doc.known, doc.descriptions, doc.team ?? cfg.team, owned);
   if (problems.length) throw new Refusal(`the milestone is not ready for a run: ${problems.join("; ")}`, ['make the tickets cairn-ready and shorten what waits on what: /cairn:spec milestone:"<name>"', "then read the milestone again"]);
   if (!plans.length) throw new Refusal(`"${doc.milestone}" has no open ticket to build`);
-  const base2 = ctx.worktrees[0]?.branch ?? ctx.branch;
+  const base3 = ctx.worktrees[0]?.branch ?? ctx.branch;
   const r = {
     slug,
     ...doc.team ?? cfg.team ? { team: doc.team ?? cfg.team } : {},
     ...doc.project ? { project: doc.project } : {},
     milestone: doc.milestone,
     branch: `milestone/${slug}`,
-    base: base2,
+    base: base3,
     level: opts.level,
     proofs: opts.proofs === true,
     plans,
@@ -14247,7 +14385,7 @@ function create(ctx, opts) {
 
 Show the user this brief. It is the one approval of the run: they approve it in their own terminal with
   ${pluginRoot()}/cli/bin/cairn milestone approve ${slug} --human`,
-    data: { slug, branch: r.branch, base: base2, plans, out }
+    data: { slug, branch: r.branch, base: base3, plans, out }
   };
 }
 function approve(ctx, arg, opts, io) {
@@ -14308,7 +14446,7 @@ Next, in a session of its own: cd ${wt} && cairn advance, then cairn next. It ru
   };
 }
 function land(ctx, arg, run2) {
-  const r = load(ctx, run2);
+  let r = load(ctx, run2);
   requireApproved(r);
   const plan2 = planOf(r, arg);
   if (r.landed.some((l) => l.slug === plan2.slug)) return { message: `${plan2.slug} has already landed on ${r.branch}.` };
@@ -14339,9 +14477,11 @@ function land(ctx, arg, run2) {
   if (!merged2.ok) throw new Refusal(`could not merge ${plan2.slug}'s pull request into ${r.branch}: ${merged2.out}`, ["check that gh is installed and signed in (gh auth status), then land it again"]);
   gitTry(["fetch", "-q", "origin", `${r.branch}:${r.branch}`], ctx.mainRoot);
   const sha = gitTry(["rev-parse", `refs/heads/${r.branch}`], ctx.mainRoot);
-  r.landed.push({ slug: plan2.slug, at: now(), sha: sha.ok ? sha.out : "", url: s.pullRequest.url });
-  r.held = (r.held ?? []).filter((h) => h.slug !== plan2.slug);
-  save(ctx, r);
+  const url = s.pullRequest.url;
+  r = change(ctx, r.slug, (fresh) => {
+    fresh.landed.push({ slug: plan2.slug, at: now(), sha: sha.ok ? sha.out : "", url });
+    fresh.held = (fresh.held ?? []).filter((h) => h.slug !== plan2.slug);
+  });
   const lpc = planCtx(context(row.worktree));
   const closed = s.stage === "learn" || s.stage === "closed";
   const queued = closed ? mutate(lpc, "Linear: landed on the milestone branch", (x) => queueDone(lpc, x)) : 0;
@@ -14355,26 +14495,27 @@ Landed ${plan2.slug} on ${r.branch}.${queued ? ` ${queued} Linear update${queued
     data: { slug: plan2.slug, worktree: row.worktree, landed: [...landed], canStart: next2, left, linearQueued: queued }
   };
 }
-function lanesOf(r, rows) {
+function lanesOf(r, rows, sessions = /* @__PURE__ */ new Map()) {
   const landedBy = new Map(r.landed.map((l) => [l.slug, l]));
   const heldBy = new Map((r.held ?? []).map((h) => [h.slug, h.why]));
   return r.plans.map((p) => {
     const key2 = p.epic ?? (p.issues.length === 1 ? p.issues[0] : void 0);
-    const base2 = { slug: p.slug, title: p.title, ...key2 ? { key: key2 } : {}, issues: p.issues.filter((k) => k !== p.epic) };
+    const base3 = { slug: p.slug, title: p.title, ...key2 ? { key: key2 } : {}, issues: p.issues.filter((k) => k !== p.epic) };
     const done = landedBy.get(p.slug);
-    if (done) return { ...base2, where: "landed", ...done.url ? { url: done.url } : {} };
+    if (done) return { ...base3, where: "landed", ...done.url ? { url: done.url } : {} };
     const row = rows.find((x) => x.state.slug === p.slug);
     const s = row?.state;
     const at = { ...s ? { stage: s.stage } : {}, ...row?.worktree ? { worktree: row.worktree } : {} };
-    if (heldBy.has(p.slug)) return { ...base2, ...at, where: "held", why: heldBy.get(p.slug) };
+    if (heldBy.has(p.slug)) return { ...base3, ...at, where: "held", why: heldBy.get(p.slug) };
     if (s?.pullRequest) {
       const pr = s.pullRequest;
-      return pr.draft ? { ...base2, ...at, where: "held", why: `its pull request is a draft with ${pr.notDone ?? "something"} not done (${pr.url})`, url: pr.url } : { ...base2, ...at, where: "toLand", url: pr.url };
+      return pr.draft ? { ...base3, ...at, where: "held", why: `its pull request is a draft with ${pr.notDone ?? "something"} not done (${pr.url})`, url: pr.url } : { ...base3, ...at, where: "toLand", url: pr.url };
     }
-    if (s && row?.worktree) return s.paused ? { ...base2, ...at, where: "held", why: "the plan is paused" } : { ...base2, ...at, where: "running" };
-    if (p.waitsOn.length) return { ...base2, where: "waiting", on: p.waitsOn };
+    const session = sessions.get(p.slug);
+    if (s && row?.worktree) return s.paused ? { ...base3, ...at, where: "held", why: "the plan is paused" } : { ...base3, ...at, where: "running", ...session ? { session } : {} };
+    if (p.waitsOn.length) return { ...base3, where: "waiting", on: p.waitsOn };
     const after = p.after.filter((a) => !landedBy.has(a));
-    return after.length ? { ...base2, where: "waiting", on: after } : { ...base2, where: "canStart" };
+    return after.length ? { ...base3, where: "waiting", on: after } : { ...base3, where: "canStart" };
   });
 }
 function rowsOf(ctx) {
@@ -14387,49 +14528,170 @@ function rowsOf(ctx) {
 function next(ctx, arg) {
   const r = load(ctx, arg);
   requireApproved(r);
+  const v = view(ctx, r);
+  const lines = [
+    `${r.milestone}: ${v.landed.length} of ${r.plans.length} plans landed${v.costUsd > 0 ? `, $${v.costUsd.toFixed(2)} spent of $${v.budgetTotalUsd}` : ""}.`,
+    ...v.toLand.length ? [`Land now: ${v.toLand.join(", ")} (cairn milestone land <plan>).`] : [],
+    ...v.toRelaunch.length ? [`Run again: ${v.toRelaunch.join(", ")}: the session ended with no pull request (cairn milestone launch <plan>).`] : [],
+    ...v.toStart.length ? [`Start now: ${v.toStart.join(", ")} (cairn milestone launch <plan>).`] : [],
+    ...v.running.length ? [`Building: ${v.running.map((x) => `${x.slug} (${x.stage})`).join(", ")}.`] : [],
+    ...v.needsYou.length ? [`Waiting on you: ${v.needsYou.join(", ")} (answer in that plan's own session).`] : [],
+    ...v.held.map((h) => `Held: ${h.slug}, ${h.why}.`),
+    ...v.waiting.map((w) => `Waiting: ${w.slug}, on ${w.on.join(", ")}.`),
+    ...v.done ? [v.landed.length ? `Nothing more can move: cairn milestone pr ${r.pullRequest ? "updates" : "opens"} the pull request to ${r.base}.` : "Nothing can move, and no plan has landed."] : []
+  ];
+  const { lanes: _lanes, ...data } = v;
+  return { message: lines.join("\n"), data: { slug: r.slug, branch: r.branch, ...data } };
+}
+function statusView(ctx, r) {
+  if (!approved(r)) return { lanes: lanesOf(r, rowsOf(ctx)) };
+  const v = view(ctx, r, false);
+  return { lanes: v.lanes, costUsd: v.costUsd, budgetTotalUsd: v.budgetTotalUsd };
+}
+function latest(r) {
+  const m = /* @__PURE__ */ new Map();
+  for (const a of r.attempts ?? []) m.set(a.plan, a);
+  return m;
+}
+function view(ctx, r, persist = true) {
   const cfg = loadConfig(ctx.top, ctx.mainRoot).milestone ?? {};
   const cap = Math.max(1, cfg.maxPlans ?? 2);
   const budget = cfg.budgetUsd ?? 15;
-  let rows = [];
-  try {
-    rows = listPlans(ctx);
-  } catch {
+  const rows = rowsOf(ctx);
+  const ends = [];
+  const sessions = /* @__PURE__ */ new Map();
+  for (const a of latest(r).values()) {
+    const seen = readSession(a);
+    if (!seen.alive && a.endedAt === void 0) {
+      a.endedAt = now();
+      if (seen.usd !== void 0) a.usd = seen.usd;
+      ends.push({ sessionId: a.sessionId, ...seen.usd !== void 0 ? { usd: seen.usd } : {} });
+    }
+    sessions.set(a.plan, { ...seen, attempt: a.n, log: a.log });
   }
-  const landed = new Set(r.landed.map((l) => l.slug));
-  const session = (slug, wt) => `cd ${wt} && claude -p "/cairn:resume ${slug}" --permission-mode auto --max-budget-usd ${budget}`;
-  const lanes = lanesOf(r, rows);
+  const holds = [];
+  for (const l of lanesOf(r, rows, sessions)) {
+    const se = l.session;
+    if (l.where !== "running" || !se || se.alive || se.attempt < 2) continue;
+    const h = { slug: l.slug, why: `its session ended twice with no pull request (log: ${se.log})`, at: now() };
+    (r.held ??= []).push(h);
+    holds.push(h);
+  }
+  if (persist && (ends.length || holds.length))
+    change(ctx, r.slug, (fresh) => {
+      for (const e of ends) {
+        const a = fresh.attempts?.find((x) => x.sessionId === e.sessionId);
+        if (a && a.endedAt === void 0) Object.assign(a, { endedAt: now() }, e.usd !== void 0 ? { usd: e.usd } : {});
+      }
+      for (const h of holds) if (!(fresh.held ?? []).some((x) => x.slug === h.slug)) (fresh.held ??= []).push(h);
+    });
+  const lanes = lanesOf(r, rows, sessions);
+  const ended = (l) => l.where === "running" && l.session !== void 0 && !l.session.alive;
   const toLand = lanes.filter((l) => l.where === "toLand").map((l) => l.slug);
-  const running = lanes.flatMap((l) => l.where === "running" && l.worktree ? [{ slug: l.slug, stage: l.stage ?? "", worktree: l.worktree, session: session(l.slug, l.worktree) }] : []);
+  const toRelaunch = lanes.filter(ended).map((l) => l.slug);
+  const running = lanes.flatMap((l) => l.where === "running" && l.worktree && !ended(l) ? [{ slug: l.slug, stage: l.stage ?? "", worktree: l.worktree, ...l.session ? { session: l.session } : {} }] : []);
   const held = lanes.flatMap((l) => l.where === "held" ? [{ slug: l.slug, why: l.why ?? "" }] : []);
   const canStart = lanes.filter((l) => l.where === "canStart").map((l) => l.slug);
   const waiting = lanes.flatMap((l) => l.where === "waiting" ? [{ slug: l.slug, on: l.on ?? [] }] : []);
-  const toStart = canStart.slice(0, Math.max(0, cap - running.length));
-  const done = !toLand.length && !toStart.length && !running.length;
-  const lines = [
-    `${r.milestone}: ${landed.size} of ${r.plans.length} plans landed.`,
-    ...toLand.length ? [`Land now: ${toLand.join(", ")} (cairn milestone land <plan>).`] : [],
-    ...toStart.length ? [`Start now: ${toStart.join(", ")} (cairn milestone start <plan>, then run its session).`] : [],
-    ...running.length ? [`Building: ${running.map((x) => `${x.slug} (${x.stage})`).join(", ")}.`] : [],
-    ...held.map((h) => `Held: ${h.slug}, ${h.why}.`),
-    ...waiting.map((w) => `Waiting: ${w.slug}, on ${w.on.join(", ")}.`),
-    ...done ? [landed.size ? `Nothing more can move: cairn milestone pr ${r.pullRequest ? "updates" : "opens"} the pull request to ${r.base}.` : "Nothing can move, and no plan has landed."] : []
-  ];
-  return { message: lines.join("\n"), data: { slug: r.slug, branch: r.branch, toLand, toStart, running, held, waiting, landed: [...landed], done, maxPlans: cap, budgetUsd: budget } };
+  const toStart = canStart.slice(0, Math.max(0, cap - running.length - toRelaunch.length));
+  const needsYou = rows.filter((x) => lanes.some((l) => l.slug === x.state.slug && l.where === "running") && asking(x.state)).map((x) => x.state.slug);
+  const last = latest(r);
+  const costUsd = (r.attempts ?? []).reduce((n, a) => n + (a.usd ?? (last.get(a.plan) === a ? sessions.get(a.plan)?.usd ?? 0 : 0)), 0);
+  const done = !toLand.length && !toStart.length && !running.length && !toRelaunch.length;
+  return { lanes, toLand, toRelaunch, toStart, running, held, waiting, needsYou, landed: r.landed.map((l) => l.slug), done, maxPlans: cap, budgetUsd: budget, budgetTotalUsd: budget * r.plans.length, costUsd: Math.round(costUsd * 100) / 100 };
+}
+var asking = (s) => s.step !== void 0 && s.step.stage === s.stage && (s.step.name === "approving" || s.step.name === "asking");
+var claudeBin = () => process.env.CAIRN_CLAUDE || "claude";
+function launch(ctx, arg, run2, opts) {
+  if (ctx.plan) throw new Refusal(`plans of a run are launched from the main checkout, not inside plan ${ctx.plan.slug}`, [`cd ${ctx.mainRoot}, then run this again`]);
+  let r = load(ctx, run2);
+  requireApproved(r);
+  const plan2 = planOf(r, arg);
+  if (r.landed.some((l) => l.slug === plan2.slug)) throw new Refusal(`${plan2.slug} has already landed on ${r.branch}`);
+  const held = r.held?.find((h) => h.slug === plan2.slug);
+  if (held) throw new Refusal(`${plan2.slug} is held: ${held.why}`, [`once it is fixed: cairn milestone hold ${plan2.slug} --clear`]);
+  let v = view(ctx, r);
+  r = load(ctx, r.slug);
+  if (v.running.some((x) => x.slug === plan2.slug && x.session?.alive)) throw new Refusal(`${plan2.slug}'s session is already running`, ["cairn milestone wait returns when it ends"]);
+  if (v.toLand.includes(plan2.slug)) throw new Refusal(`${plan2.slug} has its pull request ready`, [`land it: cairn milestone land ${plan2.slug}`]);
+  const isNew = !v.running.some((x) => x.slug === plan2.slug) && !v.toRelaunch.includes(plan2.slug);
+  const live = v.running.filter((x) => x.session?.alive).length;
+  if (live >= v.maxPlans) {
+    const why = typeof opts.call === "string" ? opts.call.trim() : "";
+    if (!why) throw new Refusal(`${live} plan sessions are already running, the most milestone.maxPlans allows (${v.maxPlans})`, ["wait for one to end: cairn milestone wait", 'or go past the limit, saying why: add --call "<why>"']);
+    change(ctx, r.slug, (fresh) => (fresh.calls ??= []).push({ at: now(), what: `launched ${plan2.slug} past maxPlans (${v.maxPlans})`, why }));
+  }
+  let started = "";
+  if (isNew && !rowsOf(ctx).some((x) => x.state.slug === plan2.slug && x.worktree)) {
+    started = `${start(ctx, plan2.slug, r.slug).message.split("\n")[0]}
+`;
+    r = load(ctx, r.slug);
+    v = view(ctx, r);
+  }
+  const wt = rowsOf(ctx).find((x) => x.state.slug === plan2.slug)?.worktree;
+  if (!wt) throw new Refusal(`${plan2.slug} has no worktree to run in`, [`cairn milestone start ${plan2.slug}`]);
+  const n = (r.attempts ?? []).filter((a) => a.plan === plan2.slug).length + 1;
+  const dir = join28(workDir(planCtx(context(wt))), "sessions");
+  mkdirSync7(dir, { recursive: true });
+  const log2 = join28(dir, `${n}.log`);
+  const sessionId = randomUUID();
+  const out = openSync4(log2, "a");
+  const args = ["-p", `/cairn:resume ${plan2.slug}`, "--session-id", sessionId, "--permission-mode", "auto", "--max-budget-usd", String(v.budgetUsd)];
+  const child = spawn(claudeBin(), args, { cwd: wt, detached: true, stdio: ["ignore", out, out] });
+  closeSync4(out);
+  if (child.pid === void 0) throw new CliError(`could not start ${claudeBin()} for ${plan2.slug} (see ${log2})`);
+  child.unref();
+  const pid = child.pid;
+  change(ctx, r.slug, (fresh) => (fresh.attempts ??= []).push({ plan: plan2.slug, n, sessionId, pid, startedAt: now(), log: log2 }));
+  return {
+    message: `${started}Launched ${plan2.slug}'s session${n > 1 ? ` (run ${n})` : ""} in ${wt}. Its output goes to ${log2}. cairn milestone wait returns when it needs you.`,
+    data: { slug: plan2.slug, worktree: wt, attempt: n, sessionId, pid: child.pid, log: log2 }
+  };
+}
+var sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function wait(ctx, arg, opts) {
+  const slug = load(ctx, arg).slug;
+  const timeoutSec = Number(opts.timeout ?? 1800);
+  const until = Date.now() + (Number.isFinite(timeoutSec) && timeoutSec >= 0 ? timeoutSec : 1800) * 1e3;
+  const heldAtStart = new Set((load(ctx, slug).held ?? []).map((h) => h.slug));
+  const askingAtStart = new Set(view(ctx, load(ctx, slug)).needsYou);
+  for (; ; ) {
+    const r = load(ctx, slug);
+    requireApproved(r);
+    const v = view(ctx, r);
+    const newlyHeld = v.held.filter((h) => !heldAtStart.has(h.slug));
+    const why = [
+      ...v.toLand.map((p) => `${p} is ready to land`),
+      ...v.toRelaunch.map((p) => `${p}'s session ended with no pull request`),
+      ...newlyHeld.map((h) => `${h.slug} is held: ${h.why}`),
+      ...v.needsYou.filter((p) => !askingAtStart.has(p)).map((p) => `${p} waits on the person`),
+      ...v.toStart.map((p) => `${p} can start`),
+      ...v.done ? ["nothing more can move"] : []
+    ];
+    if (why.length || Date.now() >= until) {
+      const { lanes: _lanes, ...data } = v;
+      return { message: why.length ? `${why.join(".\n")}.
+Run cairn milestone next.` : "Nothing changed; still building. Run cairn milestone wait again.", data: { slug, reasons: why, ...data } };
+    }
+    sleep(Math.min(1e4, Math.max(0, until - Date.now())));
+  }
 }
 function hold2(ctx, arg, run2, opts) {
   const r = load(ctx, run2);
   const plan2 = planOf(r, arg);
   const rest = (r.held ?? []).filter((h) => h.slug !== plan2.slug);
   if (opts.clear) {
-    r.held = rest;
-    save(ctx, r);
+    change(ctx, r.slug, (fresh) => {
+      fresh.held = (fresh.held ?? []).filter((h) => h.slug !== plan2.slug);
+    });
     return { message: `${plan2.slug} is no longer held.` };
   }
   const why = typeof opts.why === "string" ? opts.why.trim() : "";
   if (!why) throw new CliError('usage: cairn milestone hold <plan> --why "<what stopped it>" | cairn milestone hold <plan> --clear');
   if (r.landed.some((l) => l.slug === plan2.slug)) throw new Refusal(`${plan2.slug} has already landed on ${r.branch}`);
-  r.held = [...rest, { slug: plan2.slug, why, at: now() }];
-  save(ctx, r);
+  change(ctx, r.slug, (fresh) => {
+    fresh.held = [...(fresh.held ?? []).filter((h) => h.slug !== plan2.slug), { slug: plan2.slug, why, at: now() }];
+  });
   return { message: `Holding ${plan2.slug}: ${why}. Plans that do not start after it carry on.` };
 }
 function pullRequest(ctx, arg) {
@@ -14455,10 +14717,10 @@ function pullRequest(ctx, arg) {
   const title = `${r.milestone}${held.length ? ` (${r.landed.length} of ${r.plans.length} plans)` : ""}`;
   const draft = held.length > 0;
   const cwd = ctx.mainRoot;
-  const view = gh2(["pr", "view", r.branch, "--json", "url,isDraft,state", "-q", '[.url, (.isDraft|tostring), .state] | join(" ")'], cwd);
-  const [seenUrl, seenDraft, seenState] = view.ok ? view.out.split(" ") : [];
+  const view2 = gh2(["pr", "view", r.branch, "--json", "url,isDraft,state", "-q", '[.url, (.isDraft|tostring), .state] | join(" ")'], cwd);
+  const [seenUrl, seenDraft, seenState] = view2.ok ? view2.out.split(" ") : [];
   let url = seenUrl;
-  if (view.ok && seenState === "OPEN") {
+  if (view2.ok && seenState === "OPEN") {
     const edited = gh2(["pr", "edit", r.branch, "--title", title, "--body", body], cwd);
     if (!edited.ok) throw new Refusal(`could not update the pull request: ${edited.out}`);
     if (String(draft) !== seenDraft) gh2(["pr", "ready", r.branch, ...draft ? ["--undo"] : []], cwd);
@@ -14467,8 +14729,9 @@ function pullRequest(ctx, arg) {
     if (!made.ok) throw new Refusal(`could not open the pull request: ${made.out}`, ["check that gh is installed and signed in (gh auth status), then run cairn milestone pr again"]);
     url = made.out.split("\n").filter((l) => /^https?:\/\//.test(l)).pop() ?? made.out;
   }
-  r.pullRequest = { url, draft, at: now() };
-  save(ctx, r);
+  change(ctx, r.slug, (fresh) => {
+    fresh.pullRequest = { url, draft, at: now() };
+  });
   return { message: `Milestone pull request ${draft ? `opened as a draft (${held.length} plan${held.length === 1 ? "" : "s"} not landed)` : "opened, ready to merge"}: ${url}
 The user merging it is the sign-off for ${r.milestone}.`, data: { url, draft, title, body } };
 }
@@ -14498,7 +14761,7 @@ ${v}` : v;
   const noteFile = opts["note-file"];
   if (typeof noteFile === "string") {
     try {
-      opts.note = readFileSync11(resolve4(cwd, noteFile), "utf8");
+      opts.note = readFileSync12(resolve4(cwd, noteFile), "utf8");
     } catch (e) {
       throw new CliError(`cannot read --note-file ${noteFile}: ${e.message}`);
     }
@@ -14506,7 +14769,7 @@ ${v}` : v;
   const textFile = opts["text-file"];
   if (typeof textFile === "string") {
     try {
-      opts.text = readFileSync11(resolve4(cwd, textFile), "utf8");
+      opts.text = readFileSync12(resolve4(cwd, textFile), "utf8");
     } catch (e) {
       throw new CliError(`cannot read --text-file ${textFile}: ${e.message}`);
     }
@@ -14636,7 +14899,7 @@ ${USAGE6}`);
 }
 function readStdin() {
   try {
-    return JSON.parse(readFileSync11(0, "utf8") || "{}");
+    return JSON.parse(readFileSync12(0, "utf8") || "{}");
   } catch {
     return {};
   }
@@ -14665,7 +14928,7 @@ function main(argv) {
   try {
     const reads = argv[0] === "linear" && argv[1] === "import" || argv[0] === "milestone" && argv[1] === "new";
     const piped = reads && !argv.some((x) => x === "--file" || x.startsWith("--file=")) && !process.stdin.isTTY;
-    const r = run(argv, process.cwd(), piped ? readFileSync11(0, "utf8") : void 0);
+    const r = run(argv, process.cwd(), piped ? readFileSync12(0, "utf8") : void 0);
     if (json || r.message !== "") process.stdout.write((json ? JSON.stringify({ ok: true, message: r.message, ...r.data }, null, 2) : r.message) + "\n");
     return 0;
   } catch (e) {

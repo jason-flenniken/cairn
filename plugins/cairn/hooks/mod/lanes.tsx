@@ -1,7 +1,7 @@
 // Lanes: one row per plan of the milestone run a session drives, in the order the run moves them. A plan built
 // from Linear leads its row with its ticket key.
 import type { EngineInterface } from 'claude-code'
-import type { CairnLane, CairnMilestoneRun, CairnPlanRow } from '../../types/index.d.ts'
+import type { CairnLane, CairnLaneSession, CairnMilestoneRun, CairnPlanRow } from '../../types/index.d.ts'
 import { openDoc } from './doc.tsx'
 import { stageOf, tasksOf, type Ui } from './header.tsx'
 import { act, cells, clean } from './util.ts'
@@ -19,6 +19,35 @@ export type LaneLine = {
   tickets?: string
   /** The plan's own document to open on a press. */
   doc?: { file: string; title: string }
+  /** Docked only: one line per agent working in the plan's background session. */
+  agents?: string[]
+}
+
+/** A session quiet this long, with no tool call waiting on its result, reads as quiet. */
+const QUIET_SEC = 300
+const AGENTS_SHOWN = 3
+
+/** `4s`, `7m`, `2h`. */
+export function age(sec: number): string {
+  return sec < 60 ? `${Math.round(sec)}s` : sec < 3600 ? `${Math.floor(sec / 60)}m` : `${Math.floor(sec / 3600)}h`
+}
+
+/** What a running plan's session says on its lane, and in which colour; undefined with no session. */
+export function sessionText(se: CairnLaneSession | undefined): { text: string; color?: string } | undefined {
+  if (se === undefined) return undefined
+  if (!se.alive) return { text: 'session ended · runs again next', color: 'yellow' }
+  const sec = se.lastSeenSec
+  if (sec !== undefined && sec > QUIET_SEC && !se.isBusy) return { text: `quiet ${age(sec)}`, color: 'gray' }
+  const doing = se.activity === undefined ? '' : clean(se.activity)
+  return { text: [doing, sec === undefined ? '' : age(sec)].filter(Boolean).join(' · ') }
+}
+
+/** One line per agent still working in the session, at most three, then a count. */
+export function agentLines(se: CairnLaneSession | undefined): string[] | undefined {
+  const working = (se?.alive === true ? se.agents : []).filter(a => !a.finished)
+  if (working.length === 0) return undefined
+  const shown = working.slice(0, AGENTS_SHOWN).map(a => `● ${clean(a.description)}${a.activity === undefined ? '' : ` · ${clean(a.activity)}`}`)
+  return working.length > AGENTS_SHOWN ? [...shown, `+${working.length - AGENTS_SHOWN} more agents`] : shown
 }
 
 const planDir = (r: CairnPlanRow) => r.dir ?? `${r.worktree}/docs/cairn/plans/${r.state.slug}`
@@ -41,11 +70,16 @@ export function ticketMarks(r: CairnPlanRow | undefined, issues: readonly string
   }).join('  ')
 }
 
-/** Stage, task count and the step it is on: `Build 3/5 · fixing 2`. */
-export function progress(r: CairnPlanRow): string {
+/** Stage and task count: `Build 3/5`. */
+function taskCount(r: CairnPlanRow): string {
   const tasks = tasksOf(r.state)
   const done = tasks.filter(t => t.status === 'done').length
-  const head = tasks.length > 0 ? `${stageOf(r.state, r.prOpen)} ${done}/${tasks.length}` : stageOf(r.state, r.prOpen)
+  return tasks.length > 0 ? `${stageOf(r.state, r.prOpen)} ${done}/${tasks.length}` : stageOf(r.state, r.prOpen)
+}
+
+/** Stage, task count and the step it is on: `Build 3/5 · fixing 2`. */
+export function progress(r: CairnPlanRow): string {
+  const head = taskCount(r)
   const step = r.stepText === undefined ? '' : clean(r.stepText)
   return step === '' ? head : `${head} · ${step}`
 }
@@ -74,9 +108,19 @@ export function runLanes(run: CairnMilestoneRun, rows: readonly CairnPlanRow[]):
         return { ...base, ...extra, text: `held: ${clean(l.why ?? '')}`, color: 'red' }
       case 'toLand':
         return { ...base, ...extra, text: 'ready to land', color: 'green' }
-      case 'running':
+      case 'running': {
         if (r !== undefined && r.needsUser === true) return { ...base, ...extra, text: `${progress(r)} · needs you`, color: 'yellow' }
-        return { ...base, ...extra, text: r === undefined ? stageOf({ slug: l.slug, stage: l.stage }) : progress(r) }
+        const live = sessionText(l.session)
+        const agents = agentLines(l.session)
+        // With its session read, the lane says what the session does rather than the step it last recorded.
+        const head = r === undefined ? stageOf({ slug: l.slug, stage: l.stage }) : live === undefined ? progress(r) : taskCount(r)
+        return {
+          ...base, ...extra,
+          text: live === undefined || live.text === '' ? head : `${head} · ${live.text}`,
+          ...(live?.color === undefined ? {} : { color: live.color }),
+          ...(agents === undefined ? {} : { agents }),
+        }
+      }
       case 'waiting':
         return { ...base, text: `waits on ${(l.on ?? []).map(clean).join(', ')}`, color: 'gray' }
       default:
@@ -91,7 +135,8 @@ export const laneText = (l: LaneLine) => `${l.mark} ${l.key === undefined ? '' :
 /** The run's head line: its milestone and how many plans have landed. */
 export function runHead(run: CairnMilestoneRun): string {
   const landed = run.lanes.filter(l => l.where === 'landed').length
-  return `${clean(run.milestone)} · ${landed}/${run.lanes.length} landed${run.approved ? '' : ' · brief not approved'}`
+  const cost = run.costUsd === undefined || run.costUsd <= 0 ? '' : ` · $${run.costUsd.toFixed(2)}${run.budgetTotalUsd === undefined ? '' : ` of $${Math.round(run.budgetTotalUsd)}`}`
+  return `${clean(run.milestone)} · ${landed}/${run.lanes.length} landed${cost}${run.approved ? '' : ' · brief not approved'}`
 }
 
 /**
@@ -115,6 +160,7 @@ export function laneRows($: EngineInterface, ui: Ui, lanes: readonly LaneLine[],
     const lines: { key: string; text: string; color?: string; isDim?: boolean }[] = [
       { key: `lane:${l.slug}`, text: laneText(l), ...(l.color === undefined ? {} : { color: l.color }) },
       ...(l.tickets === undefined ? [] : [{ key: `lane:${l.slug}:tickets`, text: `   ${l.tickets}`, isDim: true }]),
+      ...(l.agents ?? []).map((a, i) => ({ key: `lane:${l.slug}:agent:${i}`, text: `   ${a}`, isDim: true })),
     ]
     return lines.map(x => {
       // Padded to the pane's width: a press lands only where the button's own text is drawn.
