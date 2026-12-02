@@ -230,6 +230,26 @@ describe('a run with sessions the CLI launched', () => {
     expect(await drawn(await mount($, 'terminal'))).toContain('Build 1/2 · session ended · runs again next')
   })
 
+  test('a session in an Orca terminal: the head says so, and docked, a press brings its terminal to the front', async ($, on) => {
+    const { w } = await live($, on, withSession({ host: 'orca' }))
+    const ui = await mount($, 'terminal')
+    const text = await drawn(ui)
+    expect(text).toContain('M1 Payments · 1/4 landed · $9.80 of $60 · in Orca')
+    expect(text).toContain('open in Orca')
+    await ui.press({ key: 'lane:sav-100-checkout:orca' })
+    expect(w.runs.some(a => a.join(' ') === 'milestone open sav-100-checkout --run m1')).toBe(true)
+  })
+
+  test('inline, there is no Orca line', async ($, on) => {
+    await live($, on, withSession({ host: 'orca' }))
+    expect(await drawn(await mountAs($, { placement: 'inline' }))).not.toContain('open in Orca')
+  })
+
+  test('an ended Orca session has no Orca line', async ($, on) => {
+    await live($, on, withSession({ host: 'orca', alive: false }))
+    expect(await drawn(await mount($, 'terminal'))).not.toContain('open in Orca')
+  })
+
   test('while a plan builds, the run is read again every 10 s with no file changing', async ($, on) => {
     const { w, clock } = await live($, on, withSession())
     const reads = () => w.runs.filter(a => a[0] === 'milestone' && a[1] === 'status').length

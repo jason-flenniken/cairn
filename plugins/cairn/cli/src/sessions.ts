@@ -17,6 +17,10 @@ export interface Attempt {
   endedAt?: string;
   /** What the session cost, kept once it ended. */
   usd?: number;
+  /** Where it runs: absent for a process cairn started detached itself; "orca" for one in an Orca terminal. */
+  host?: 'orca';
+  /** The Orca terminal it runs in. */
+  terminal?: string;
 }
 
 export interface SessionAgent {

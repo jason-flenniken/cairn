@@ -10,6 +10,7 @@ import { CliError, now, pluginVersion, readText, Refusal, SLUG, writeText } from
 import { removed } from './memory.ts';
 import { stackBase } from './status.ts';
 import { planBuilt } from '../board.ts';
+import { hostFor } from '../host.ts';
 import { ensureExcluded, excludeScratch, planCtx, planFile, runSetup, template, type Opts, type PlanCtx, type Result } from '../shared.ts';
 
 export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
@@ -56,14 +57,20 @@ export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
   const proofs = opts.proofs === true;
 
   let wt: string;
+  let made: string | undefined;
   if (opts['no-worktree']) {
     git(['switch', '-q', '-c', branch, base], ctx.top);
     wt = ctx.top;
   } else {
-    const root = worktreeRoot(cfg, ctx.mainRoot);
-    if (!cfg.worktreeRoot) ensureExcluded(ctx.mainRoot, '.claude/worktrees/');
-    wt = join(root, worktreeName(branch));
-    git(['worktree', 'add', '-q', '-b', branch, wt, base], ctx.top);
+    // In Orca, Orca makes the worktree, so the plan shows on its board; cairn finds it by git either way.
+    made = hostFor(cfg, ctx.mainRoot)?.makeWorktree({ name: worktreeName(branch), branch, base, cwd: ctx.top });
+    if (made !== undefined) wt = made;
+    else {
+      const root = worktreeRoot(cfg, ctx.mainRoot);
+      if (!cfg.worktreeRoot) ensureExcluded(ctx.mainRoot, '.claude/worktrees/');
+      wt = join(root, worktreeName(branch));
+      git(['worktree', 'add', '-q', '-b', branch, wt, base], ctx.top);
+    }
   }
   // Briefs and reports agents write before the first task starts never show as untracked files.
   ensureExcluded(ctx.mainRoot, `${CAIRN_DIR}/work/`);
@@ -87,7 +94,7 @@ export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
   return {
     message: [
       `Started plan "${title}" on ${branch} (from ${base}${stackedOn ? `, stacked on plan ${stackedOn.slug}` : ''}).${setup}`,
-      `Worktree: ${wt}`,
+      `Worktree: ${wt}${made !== undefined ? ' (made by Orca, so the plan shows on its board)' : ''}`,
       ...(track === 'feature' ? [proofs ? 'Proofs: on. The plan approval needs runnable proofs of the end state, seen failing.' : 'Proofs: off.'] : []),
       `The plan is ready. Continue with /cairn:next from where you are.`,
     ].join('\n'),

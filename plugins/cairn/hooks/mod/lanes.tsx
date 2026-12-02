@@ -5,6 +5,7 @@ import type { CairnLane, CairnLaneSession, CairnMilestoneRun, CairnPlanRow } fro
 import { openDoc } from './doc.tsx'
 import { stageOf, tasksOf, type Ui } from './header.tsx'
 import { act, cells, clean } from './util.ts'
+import { cairn } from './cli.ts'
 
 export type LaneLine = {
   slug: string
@@ -21,6 +22,8 @@ export type LaneLine = {
   doc?: { file: string; title: string }
   /** Docked only: one line per agent working in the plan's background session. */
   agents?: string[]
+  /** Docked only: the command that brings the plan's session terminal to the front in Orca. */
+  orca?: string[]
 }
 
 /** A session quiet this long, with no tool call waiting on its result, reads as quiet. */
@@ -114,11 +117,13 @@ export function runLanes(run: CairnMilestoneRun, rows: readonly CairnPlanRow[]):
         const agents = agentLines(l.session)
         // With its session read, the lane says what the session does rather than the step it last recorded.
         const head = r === undefined ? stageOf({ slug: l.slug, stage: l.stage }) : live === undefined ? progress(r) : taskCount(r)
+        const inOrca = l.session?.host === 'orca' && l.session.alive
         return {
           ...base, ...extra,
           text: live === undefined || live.text === '' ? head : `${head} · ${live.text}`,
           ...(live?.color === undefined ? {} : { color: live.color }),
           ...(agents === undefined ? {} : { agents }),
+          ...(inOrca ? { orca: ['milestone', 'open', l.slug, '--run', run.slug] } : {}),
         }
       }
       case 'waiting':
@@ -136,7 +141,8 @@ export const laneText = (l: LaneLine) => `${l.mark} ${l.key === undefined ? '' :
 export function runHead(run: CairnMilestoneRun): string {
   const landed = run.lanes.filter(l => l.where === 'landed').length
   const cost = run.costUsd === undefined || run.costUsd <= 0 ? '' : ` · $${run.costUsd.toFixed(2)}${run.budgetTotalUsd === undefined ? '' : ` of $${Math.round(run.budgetTotalUsd)}`}`
-  return `${clean(run.milestone)} · ${landed}/${run.lanes.length} landed${cost}${run.approved ? '' : ' · brief not approved'}`
+  const orca = run.lanes.some(l => l.where === 'running' && l.session?.host === 'orca') ? ' · in Orca' : ''
+  return `${clean(run.milestone)} · ${landed}/${run.lanes.length} landed${cost}${orca}${run.approved ? '' : ' · brief not approved'}`
 }
 
 /**
@@ -162,11 +168,16 @@ export function laneRows($: EngineInterface, ui: Ui, lanes: readonly LaneLine[],
       ...(l.tickets === undefined ? [] : [{ key: `lane:${l.slug}:tickets`, text: `   ${l.tickets}`, isDim: true }]),
       ...(l.agents ?? []).map((a, i) => ({ key: `lane:${l.slug}:agent:${i}`, text: `   ${a}`, isDim: true })),
     ]
-    return lines.map(x => {
-      // Padded to the pane's width: a press lands only where the button's own text is drawn.
-      const padded = `${x.text}${' '.repeat(Math.max(0, columns - cells(x.text)))}`
-      const text = <Text {...(x.color === undefined ? {} : { color: x.color })} dimColor={x.isDim === true} wrap="truncate-end">{padded}</Text>
-      return press === undefined ? <Box key={x.key}>{text}</Box> : <Button key={x.key} plain onPress={press}>{text}</Button>
-    })
+    const orca = l.orca
+    const show = orca === undefined ? undefined : () => act($, async () => { await cairn($, orca) })
+    return [
+      ...lines.map(x => {
+        // Padded to the pane's width: a press lands only where the button's own text is drawn.
+        const padded = `${x.text}${' '.repeat(Math.max(0, columns - cells(x.text)))}`
+        const text = <Text {...(x.color === undefined ? {} : { color: x.color })} dimColor={x.isDim === true} wrap="truncate-end">{padded}</Text>
+        return press === undefined ? <Box key={x.key}>{text}</Box> : <Button key={x.key} plain onPress={press}>{text}</Button>
+      }),
+      ...(show === undefined ? [] : [<Button key={`lane:${l.slug}:orca`} plain onPress={show}><Text color="cyan" wrap="truncate-end">{'   open in Orca'}</Text></Button>]),
+    ]
   })
 }

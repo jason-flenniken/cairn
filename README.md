@@ -578,6 +578,22 @@ Everything else must be specced: an epic or sub-issue missing the `cairn-spec` l
 
 **In the pane.** Once the milestone session runs a `cairn milestone` command or asks for the brief's approval, its pane follows the run instead of any one plan. Now shows the milestone with how many plans have landed and what the run has cost (`M1 Payments · 1/4 landed · $9.80 of $60`), then one line per plan in the order the run moves them, each led by its Linear key: `▸ SAV-100 Checkout  Build 3/5 · Bash npm test · 4s` while its session works, `quiet 7m` when it has done nothing for minutes, `session ended · runs again next`, `ready to land`, `held: <why>`, `waits on <plan>`, or `✓ landed #41`. Docked, each agent working in a plan's session gets a line under it (`● Build card form · Edit card.ts`), and a plan with several tickets shows each key with ◉ built, ◐ started or · not yet. The run is read again every 10 seconds while a plan builds. Pressing a plan's line opens its plan. Outside a run, the other active plans listed under a plan's cards lead with their Linear key too.
 
+<a id="in-orca"></a>**In Orca.** When [Orca](https://orca.dev) is running and holds this repository, cairn works through it. Nothing needs setting up, and `"host": "local"` in `.cairn/config.json` turns it off.
+- **Plan worktrees.** Orca makes every new plan's worktree, `/cairn:new` ones included. Each plan shows in Orca's sidebar as a child of the workspace that started it. Task worktrees stay plain git and stay hidden.
+- **Sessions.** A milestone plan's session runs in its own Orca terminal, titled with its Linear key. Orca shows it working, and the terminal prints one line per step (`▸ Bash npm test`), the same lines that go to the session's log. The session keeps cairn's flags: session id, auto mode and budget cap.
+- **Cards.** Each plan's card on Orca's board says where it stands and links its Linear key:
+  - `Build 3/5`;
+  - `Needs you`;
+  - `Ready to land`, in review, with its pull request;
+  - `Held: <why>`;
+  - `Landed on milestone/<slug>`.
+
+  Cards that need you get the unread dot. A card is only sent again when it changes.
+- **Closing a terminal.** A plan whose terminal you close in Orca is held, with "its terminal was closed in Orca". cairn doesn't run it again, because closing it is a stop, not a crash.
+- **In the pane.** The run's head says `in Orca`, and docked, a running plan has an `open in Orca` line that brings its terminal to the front.
+
+If Orca can't make the worktree exactly as asked, or doesn't start the session, cairn falls back to doing it itself.
+
 **Limits in this version.**
 - A session's cost reaches the run's total when the session ends: Claude Code writes it to the transcript then, including when the session is stopped. One killed outright (a crash, `kill -9`) may never write it, and adds nothing.
 - What a session is doing is read from Claude Code's transcript, whose format is Claude Code's own: if it changes, the pane loses that detail, not the run.
@@ -587,6 +603,13 @@ Everything else must be specced: an epic or sub-issue missing the `cairn-spec` l
 - The background sessions are Claude Code's. In Codex, run each plan's session yourself.
 - The earlier loop, with the milestone session starting each plan's session itself, was run end to end on a two-plan scratch milestone (about 5 minutes and $5 per plan at the MVP level). The `launch` and `wait` loop has been checked piece by piece against a real `claude -p` session, not yet on a whole run.
 - A plan's session counts as running while its process id is alive; a process id reused after a reboot could read as a running session.
+- **In Orca:** a real `cairn milestone launch` through Orca, and the whole launch, wait and land loop, have not been run end to end. What has been checked:
+  - each piece on its own against Orca 1.4.284: a worktree made by Orca, a session in an Orca terminal printing its steps, and a card on the board;
+  - the CLI against a stand-in for `orca`.
+- **In Orca:** cairn reads Orca's JSON fields that Orca does not document: a repository's `path`, a new worktree's `path`, and a closed terminal's `exitCause`. A change there means cairn falls back to working without Orca.
+- **In Orca:** a session still counts as running by its process id, which cairn finds by session id. Orca drops an ended `claude -p` from its agent list rather than marking it done.
+- **In Orca:** after Orca restarts, cairn cannot ask about a terminal it started before. A session that ended then counts as an ordinary end, so it runs again.
+- **In Orca:** each plan worktree may also get Orca's default first terminal, an idle shell beside the session's own.
 
 ## Configuration
 
@@ -626,6 +649,7 @@ Each repo has `.cairn/config.json`, which cairn creates the first time:
 | `testTimeoutMinutes` | How long one test run may take before it is stopped and reported as timed out (default 30). Proof runs use it too. |
 | `audit` | Optional. The dependency-audit command run at Check. When it is empty, cairn picks one from the lockfile. |
 | `worktreeRoot` | The folder for plan and task worktrees, relative to the repo root (default `.claude/worktrees`). |
+| `host` | `auto` (default) or `local`. With `auto`, cairn works through [Orca](#in-orca) when it runs and holds this repository; `local` never does. `CAIRN_HOST=local` does the same for one shell. |
 | `codex.models` | Codex only: a model name for each tier (`haiku`, `sonnet`, `opus`) for subagents. A tier left unset uses the session's model. |
 | `linear` | Turns on the [Linear](#linear) integration: `team`, and optional `statuses`, `foundationalLabel` (default `foundational`) and `fileFollowUps` (`ordinary` by default, `all` or `none`). |
 

@@ -407,6 +407,11 @@ export interface LinearLink {
 }
 
 export interface Config {
+  /**
+   * Where plan worktrees and milestone sessions run. "auto" (the default) works through Orca when it runs and holds
+   * this repository: plan worktrees on its board, sessions in its terminals. "local" never does.
+   */
+  host?: 'auto' | 'local';
   /** Run in every new plan and task worktree (e.g. install dependencies). CAIRN_MAIN_ROOT is set. */
   setup?: string;
   test?: string;

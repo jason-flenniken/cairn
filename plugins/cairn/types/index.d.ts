@@ -60,6 +60,8 @@ export type CairnLaneSession = {
   attempt: number
   log: string
   alive: boolean
+  /** "orca" when the session runs in an Orca terminal; absent for one cairn started in the background. */
+  host?: 'orca'
   /** Seconds since its transcript last changed. */
   lastSeenSec?: number
   /** Its last tool call, as `Bash npm test`. */

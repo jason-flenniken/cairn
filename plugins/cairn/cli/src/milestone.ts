@@ -47,6 +47,8 @@ export interface MilestoneRecord {
   held?: { slug: string; why: string; at: string }[];
   /** Each launch of a plan's background session, oldest first. Not part of what the approval covers. */
   attempts?: Attempt[];
+  /** What each plan's card on Orca's board last said, so it is only sent again when it changes. */
+  cards?: Record<string, string>;
   /** Choices the milestone session made past a limit (`--call`), each with why. Not part of what the approval covers. */
   calls?: { at: string; what: string; why: string }[];
 }
