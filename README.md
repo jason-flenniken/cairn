@@ -576,8 +576,11 @@ Everything else must be specced: an epic or sub-issue missing the `cairn-spec` l
 
 **The background sessions.** Each plan runs as `claude -p "/cairn:resume <plan>" --permission-mode auto --max-budget-usd <milestone.budgetUsd>` in its own worktree, started by the milestone session. cairn's guards hold there as in any session: the model still cannot approve anything or write plan state. A session is never started with `--bare`, which would skip the plugin's hooks and the guards with them. Closing the milestone session stops the starting and landing, not the plans already building; `/cairn:milestone` picks the run up. You can also run any plan's session yourself: open one in its worktree and run `/cairn:resume <plan>`.
 
+**In the pane.** Once the milestone session runs a `cairn milestone` command or asks for the brief's approval, its pane follows the run instead of any one plan. Now shows the milestone with how many plans have landed, then one line per plan in the order the run moves them, each led by its Linear key: `▸ SAV-100 Checkout  Build 3/5 · fixing 2`, `ready to land`, `held: <why>`, `waits on <plan>`, or `✓ landed #41`. A plan with several tickets shows each key underneath with ◉ built, ◐ started or · not yet. Pressing a plan's line opens its plan. Outside a run, the other active plans listed under a plan's cards lead with their Linear key too.
+
 **Limits in this version.**
-- The pane does not show a run or its brief yet: the brief is read and approved in the chat.
+- The pane shows each plan's stage and tasks, not the agents working in its background session, and cannot yet tell a session that stopped from one still running.
+- The brief is read and approved in the chat.
 - There are no proofs for the milestone as a whole: each plan runs its own, and each landing runs the tests on that plan merged with everything landed before it.
 - A plan's tickets move to Done in Linear when the plan lands on the milestone branch, before the milestone merges to main.
 - The background sessions are Claude Code's. In Codex, run each plan's session yourself.

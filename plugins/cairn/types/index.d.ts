@@ -32,7 +32,29 @@ export type CairnPlanState = {
   phases?: unknown
   drift?: unknown
   log?: unknown
+  /** The milestone run the plan belongs to; absent outside a run. */
+  milestone?: string
+  /** The branch the plan merges into: the run's branch for a plan of a run. */
+  base?: string
 }
+
+/** One plan of a milestone run in `cairn milestone status --json`'s `lanes`, in the order the run moves them. */
+export type CairnLane = {
+  slug: string
+  title: string
+  /** The Linear key the plan is known by: its epic's, else its one issue's. */
+  key?: string
+  issues: string[]
+  where: 'landed' | 'held' | 'toLand' | 'running' | 'waiting' | 'canStart'
+  stage?: string
+  worktree?: string
+  why?: string
+  on?: string[]
+  url?: string
+}
+
+/** The run a session drives, as the pane last read it from `cairn milestone status <slug> --json`. */
+export type CairnMilestoneRun = { slug: string; milestone: string; approved: boolean; lanes: CairnLane[] }
 
 /** The stop a plan waits on a human for, when the CLI says it is ready: the file to read and a short markdown summary. */
 export type CairnReady = { kind: 'prd'; file: string; summary: string }
@@ -272,6 +294,10 @@ declare module 'claude-code' {
       linearBoard: CairnBoard | null
       /** The CLI's refusal for the last board read (for example no project read yet); null after a good read. */
       linearNote: string | null
+      /** The milestone run this session drives, under the session id it was set for; null until one is. Kept in $.store too. */
+      ownRun: { key: string; slug: string } | null
+      /** The run's lanes as last read; null until read or while the session drives no run. */
+      run: CairnMilestoneRun | null
       /** The cairn version in the plugin's plugin.json, read once; null until read or when unreadable. */
       pluginVersion: string | null
     }

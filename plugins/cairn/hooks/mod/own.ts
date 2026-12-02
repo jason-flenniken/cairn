@@ -101,6 +101,42 @@ export async function lastOwnPlan($: EngineInterface): Promise<string | undefine
   return storedPlan($)
 }
 
+// The milestone run this session drives, if any: set by a `cairn milestone …` command or the brief's approval question.
+// A session that drives a run watches its plans from the main checkout and never takes one of them as its own.
+const boundRun = atom({ plugin: 'cairn', key: 'ownRun' } as const, null as { key: string; slug: string } | null)
+
+async function runKey($: EngineInterface): Promise<string> {
+  return `own-run:${await $.session.id().catch(() => 'session')}`
+}
+
+/** The milestone run this session drives; undefined when it drives none. */
+export async function ownRun($: EngineInterface): Promise<string | undefined> {
+  const key = await runKey($)
+  const held = await read($, boundRun)
+  if (held?.key === key) return held.slug
+  const v = await $.store.get(key).catch(() => undefined)
+  if (typeof v !== 'string' || v === '') return undefined
+  await update($, boundRun, () => ({ key, slug: v }))
+  return v
+}
+
+/** Makes `slug` the run this session drives, unless the session already works on a plan a command or question claimed. */
+export async function claimRun($: EngineInterface, slug: string): Promise<void> {
+  const b = await storedBinding($)
+  if (b !== undefined && !b.inferred) return
+  const key = await runKey($)
+  if ((await read($, boundRun))?.slug === slug) return
+  await update($, boundRun, () => ({ key, slug }))
+  await $.store.set(key, slug).catch(() => undefined)
+}
+
+/** Ends the session's drive of a run: it is about to take a plan outside the run as its own. */
+export async function releaseRun($: EngineInterface): Promise<void> {
+  if ((await ownRun($)) === undefined) return
+  await update($, boundRun, () => null)
+  await $.store.set(await runKey($), '').catch(() => undefined)
+}
+
 const isOpen = (r: OwnRow | undefined) => r !== undefined && r.state?.stage !== 'closed'
 
 /**
@@ -109,6 +145,8 @@ const isOpen = (r: OwnRow | undefined) => r !== undefined && r.state?.stage !== 
  * A stored plan wins over the folder, so a session that changes folder into another plan's worktree keeps its own.
  */
 export async function ownPlan($: EngineInterface, rows: readonly OwnRow[]): Promise<string | undefined> {
+  // Driving a run, the session's folder is the main checkout and every open plan is one of the run's: none is its own.
+  if ((await ownRun($)) !== undefined) return undefined
   const stored = await storedPlan($)
   if (stored !== undefined && isOpen(rows.find(r => r.state?.slug === stored))) return stored
   const here = hereSlug(rows, await $.session.cwd().catch(() => ''))
@@ -125,6 +163,7 @@ export async function ownPlan($: EngineInterface, rows: readonly OwnRow[]): Prom
  * and its folder in no plan's worktree. A session already on a live plan keeps it. Answers the session's plan after.
  */
 export async function claimPlan($: EngineInterface, slug: string, rows: readonly OwnRow[]): Promise<string | undefined> {
+  if ((await ownRun($)) !== undefined) return ownPlan($, rows)
   const here = hereSlug(rows, await $.session.cwd().catch(() => ''))
   const stored = await storedPlan($)
   const isHeld = here !== undefined || (stored !== undefined && isOpen(rows.find(r => r.state?.slug === stored)))

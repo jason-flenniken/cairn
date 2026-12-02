@@ -73,6 +73,8 @@ export function world(on: On, init: WorldInit = {}) {
     recordsFail: false,
     /** `cairn linear board --json` answer; unset, the CLI refuses as it does with no snapshot. */
     linearBoard: undefined as Record<string, unknown> | undefined,
+    /** `cairn milestone status [<slug>] --json` answer; unset, the CLI refuses as it does with no run. */
+    milestone: undefined as Record<string, unknown> | undefined,
     mtimes: new Map<string, number>([[STATE, 1]]),
     runs: [] as string[][],
     /** Every `mkdir -p` the mod ran (the folder paths). */
@@ -137,6 +139,12 @@ export function world(on: On, init: WorldInit = {}) {
       return w.linearBoard === undefined
         ? answer(2, JSON.stringify({ ok: false, refused: 'no Linear project has been read yet', fixes: ['/cairn:board <project> reads one from Linear'] }))
         : answer(0, JSON.stringify(w.linearBoard))
+    }
+    if (args[0] === 'milestone' && args[1] === 'status' && args.at(-1) === '--json') {
+      const named = args.length === 4 ? args[2] : undefined
+      return w.milestone === undefined || (named !== undefined && named !== w.milestone.slug)
+        ? answer(2, JSON.stringify({ ok: false, refused: 'no milestone run has been set up in this repo' }))
+        : answer(0, JSON.stringify({ ok: true, message: '', ...w.milestone }))
     }
     if (args.join(' ') === 'status --json') {
       const here = w.rows.find(r => r.worktree === w.cwd)

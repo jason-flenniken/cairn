@@ -87,7 +87,7 @@ export function cmdMilestone(ctx: Ctx, sub: string | undefined, arg: string | un
     case undefined:
     case 'status': {
       const r = load(ctx, arg);
-      return { message: briefText(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: undefined } };
+      return { message: briefText(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: undefined, lanes: lanesOf(r, rowsOf(ctx)) } };
     }
     case 'approve':
       return approve(ctx, arg, opts, io);
@@ -285,6 +285,54 @@ function land(ctx: Ctx, arg: string | undefined, run: string | undefined): Resul
   };
 }
 
+/** Where one plan of a run stands, in the order the run moves it: the pane draws one row per lane. */
+export type Lane = {
+  slug: string;
+  title: string;
+  /** The Linear key the plan is known by: its epic's, else its one issue's. */
+  key?: string;
+  issues: string[];
+  where: 'landed' | 'held' | 'toLand' | 'running' | 'waiting' | 'canStart';
+  stage?: string;
+  worktree?: string;
+  why?: string;
+  on?: string[];
+  url?: string;
+};
+
+/** Each plan of the run and where it stands: landed, held, ready to land, building, waiting, or free to start. */
+export function lanesOf(r: MilestoneRecord, rows: ReturnType<typeof listPlans>): Lane[] {
+  const landedBy = new Map(r.landed.map((l) => [l.slug, l]));
+  const heldBy = new Map((r.held ?? []).map((h) => [h.slug, h.why]));
+  return r.plans.map((p): Lane => {
+    const key = p.epic ?? (p.issues.length === 1 ? p.issues[0] : undefined);
+    // The tickets the plan builds: an epic's own key is the lane's key, not one of them.
+    const base = { slug: p.slug, title: p.title, ...(key ? { key } : {}), issues: p.issues.filter((k) => k !== p.epic) };
+    const done = landedBy.get(p.slug);
+    if (done) return { ...base, where: 'landed', ...(done.url ? { url: done.url } : {}) };
+    const row = rows.find((x) => x.state.slug === p.slug);
+    const s = row?.state;
+    const at = { ...(s ? { stage: s.stage } : {}), ...(row?.worktree ? { worktree: row.worktree } : {}) };
+    if (heldBy.has(p.slug)) return { ...base, ...at, where: 'held', why: heldBy.get(p.slug)! };
+    if (s?.pullRequest) {
+      const pr = s.pullRequest;
+      return pr.draft ? { ...base, ...at, where: 'held', why: `its pull request is a draft with ${pr.notDone ?? 'something'} not done (${pr.url})`, url: pr.url } : { ...base, ...at, where: 'toLand', url: pr.url };
+    }
+    if (s && row?.worktree) return s.paused ? { ...base, ...at, where: 'held', why: 'the plan is paused' } : { ...base, ...at, where: 'running' };
+    if (p.waitsOn.length) return { ...base, where: 'waiting', on: p.waitsOn };
+    const after = p.after.filter((a) => !landedBy.has(a));
+    return after.length ? { ...base, where: 'waiting', on: after } : { ...base, where: 'canStart' };
+  });
+}
+
+function rowsOf(ctx: Ctx): ReturnType<typeof listPlans> {
+  try {
+    return listPlans(ctx);
+  } catch {
+    return []; // No plans yet.
+  }
+}
+
 /**
  * What the run can do now: plans to land (pull request open and ready), plans to start (everything they start after
  * has landed, up to the cap of plans building at once), and where the rest stand. `session` is the command that runs
@@ -303,24 +351,13 @@ function next(ctx: Ctx, arg: string | undefined): Result {
     // No plans yet.
   }
   const landed = new Set(r.landed.map((l) => l.slug));
-  const heldBy = new Map((r.held ?? []).map((h) => [h.slug, h.why]));
   const session = (slug: string, wt: string) => `cd ${wt} && claude -p "/cairn:resume ${slug}" --permission-mode auto --max-budget-usd ${budget}`;
-  const toLand: string[] = [];
-  const running: { slug: string; stage: string; worktree: string; session: string }[] = [];
-  const held: { slug: string; why: string }[] = [];
-  const canStart: string[] = [];
-  const waiting: { slug: string; on: string[] }[] = [];
-  for (const p of r.plans) {
-    if (landed.has(p.slug)) continue;
-    const row = rows.find((x) => x.state.slug === p.slug);
-    const s = row?.state;
-    if (heldBy.has(p.slug)) held.push({ slug: p.slug, why: heldBy.get(p.slug)! });
-    else if (s?.pullRequest) s.pullRequest.draft ? held.push({ slug: p.slug, why: `its pull request is a draft with ${s.pullRequest.notDone ?? 'something'} not done (${s.pullRequest.url})` }) : toLand.push(p.slug);
-    else if (s && row?.worktree) s.paused ? held.push({ slug: p.slug, why: 'the plan is paused' }) : running.push({ slug: p.slug, stage: s.stage, worktree: row.worktree, session: session(p.slug, row.worktree) });
-    else if (p.waitsOn.length) waiting.push({ slug: p.slug, on: p.waitsOn });
-    else if (p.after.some((a) => !landed.has(a))) waiting.push({ slug: p.slug, on: p.after.filter((a) => !landed.has(a)) });
-    else canStart.push(p.slug);
-  }
+  const lanes = lanesOf(r, rows);
+  const toLand = lanes.filter((l) => l.where === 'toLand').map((l) => l.slug);
+  const running = lanes.flatMap((l) => (l.where === 'running' && l.worktree ? [{ slug: l.slug, stage: l.stage ?? '', worktree: l.worktree, session: session(l.slug, l.worktree) }] : []));
+  const held = lanes.flatMap((l) => (l.where === 'held' ? [{ slug: l.slug, why: l.why ?? '' }] : []));
+  const canStart = lanes.filter((l) => l.where === 'canStart').map((l) => l.slug);
+  const waiting = lanes.flatMap((l) => (l.where === 'waiting' ? [{ slug: l.slug, on: l.on ?? [] }] : []));
   const toStart = canStart.slice(0, Math.max(0, cap - running.length));
   // Nothing can move: every plan left is held, or waits on one that is, or on work outside the run.
   const done = !toLand.length && !toStart.length && !running.length;
