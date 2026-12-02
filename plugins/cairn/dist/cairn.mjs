@@ -7261,7 +7261,7 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse6(src, reviver, options) {
+    function parse7(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
@@ -7302,7 +7302,7 @@ var require_public_api = __commonJS({
         return value.toString(options);
       return new Document.Document(value, _replacer, options).toString(options);
     }
-    exports.parse = parse6;
+    exports.parse = parse7;
     exports.parseAllDocuments = parseAllDocuments;
     exports.parseDocument = parseDocument;
     exports.stringify = stringify;
@@ -8449,7 +8449,7 @@ function template(name) {
 }
 
 // plugins/cairn/cli/src/commands/plans.ts
-import { existsSync as existsSync13, readFileSync as readFileSync9 } from "node:fs";
+import { existsSync as existsSync14, readFileSync as readFileSync9 } from "node:fs";
 import { join as join20, resolve as resolve2 } from "node:path";
 
 // plugins/cairn/cli/src/commands/memory.ts
@@ -9116,10 +9116,10 @@ function buildBoard(input) {
     const view2 = open.map((k) => {
       if (k.status !== "blocked") return { k, status: k.status, after: k.after ?? [], real: [] };
       const outsideBlockers2 = k.blockedBy.map((b) => b.key).filter((b) => !inside.has(b));
-      const real = outsideBlockers2.filter((b) => !alongsideBlocker(b));
-      if (real.length) return { k, status: "blocked", after: [], real };
+      const real2 = outsideBlockers2.filter((b) => !alongsideBlocker(b));
+      if (real2.length) return { k, status: "blocked", after: [], real: real2 };
       const after2 = outsideBlockers2.map(alongsideBlocker).filter((a) => !!a);
-      return { k, status: after2.length ? "alongside" : "ready", after: after2, real };
+      return { k, status: after2.length ? "alongside" : "ready", after: after2, real: real2 };
     });
     const state = kids.some((k) => k.status === "in plan") ? "active" : !open.length ? "done" : view2.every((v) => v.status === "ready") ? "ready" : view2.every((v) => v.status === "ready" || v.status === "alongside") ? "alongside" : "waiting";
     const after = state === "alongside" ? uniqueAfter(view2.flatMap((v) => v.after)) : void 0;
@@ -12179,6 +12179,115 @@ function cmdIndex(ctx) {
   return { message: memoryIndex(ctx.top, () => planEntries(ctx)) };
 }
 
+// plugins/cairn/cli/src/host.ts
+import { spawnSync as spawnSync4 } from "node:child_process";
+import { existsSync as existsSync13, realpathSync } from "node:fs";
+var orcaBin = () => process.env.CAIRN_ORCA || "orca";
+var parse3 = (s) => {
+  try {
+    return JSON.parse(s);
+  } catch {
+    return JSON.parse(s.replace(/[\u0000-\u001f]/g, " "));
+  }
+};
+function orca(args, opts = {}) {
+  const r = spawnSync4(orcaBin(), [...args, "--json"], { encoding: "utf8", timeout: opts.timeoutMs ?? 2e4, ...opts.cwd ? { cwd: opts.cwd } : {} });
+  if (r.error || typeof r.stdout !== "string") return { ok: false, error: r.error?.message ?? "no output" };
+  try {
+    const v = parse3(r.stdout);
+    return v.ok === true ? { ok: true, result: v.result ?? {} } : { ok: false, error: v.error?.message ?? (r.stderr || "failed").trim() };
+  } catch {
+    return { ok: false, error: (r.stderr || r.stdout || "not JSON").trim().slice(0, 300) };
+  }
+}
+var real = (p) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+};
+var repos = /* @__PURE__ */ new Map();
+function orcaRepo(cfg, mainRoot) {
+  if (cfg.host === "local" || process.env.CAIRN_HOST === "local") return void 0;
+  if (repos.has(mainRoot)) return repos.get(mainRoot);
+  const list4 = orca(["repo", "list"], { timeoutMs: 5e3 });
+  const me = real(mainRoot);
+  const all = list4.ok && Array.isArray(list4.result.repos) ? list4.result.repos : [];
+  const hit = all.find((x) => typeof x.path === "string" && typeof x.id === "string" && real(x.path) === me);
+  const id = typeof hit?.id === "string" ? hit.id : void 0;
+  repos.set(mainRoot, id);
+  return id;
+}
+function orcaWorktree(repo, o) {
+  const want = gitTry(["rev-parse", "--verify", `${o.base}^{commit}`], o.cwd);
+  if (!want.ok) return void 0;
+  const r = orca(["worktree", "create", "--repo", `id:${repo}`, "--name", o.name, "--branch", o.branch, "--base-branch", o.base, "--setup", "skip"], { cwd: o.cwd, timeoutMs: 12e4 });
+  const path = r.ok ? r.result.worktree?.path : void 0;
+  if (typeof path !== "string") return void 0;
+  const head = gitTry(["rev-parse", "--abbrev-ref", "HEAD"], path);
+  const at = gitTry(["rev-parse", "HEAD"], path);
+  if (existsSync13(path) && head.out === o.branch && at.out === want.out) return path;
+  orca(["worktree", "rm", "--worktree", `path:${path}`, "--force"]);
+  gitTry(["worktree", "remove", "--force", path], o.cwd);
+  gitTry(["branch", "-D", o.branch], o.cwd);
+  return void 0;
+}
+function orcaCard(wt, c) {
+  const at = ["--worktree", `path:${wt}`];
+  const set = orca(["worktree", "set", ...at, "--workspace-status", c.status, "--comment", c.comment, ...c.pr ? ["--pr", String(c.pr)] : [], ...c.unread ? ["--unread"] : []]);
+  if (c.issue) orca(["worktree", "set", ...at, "--linear-issue", c.issue]);
+  return set.ok;
+}
+function orcaTerminal(wt, title, command) {
+  const r = orca(["terminal", "create", "--worktree", `path:${wt}`, "--title", title, "--command", command]);
+  const h = r.ok ? r.result.terminal?.handle : void 0;
+  return typeof h === "string" ? h : void 0;
+}
+function orcaClosed(handle) {
+  const r = orca(["terminal", "show", "--terminal", handle]);
+  if (!r.ok) return void 0;
+  const t = r.result.terminal;
+  if (t?.exitCause?.kind === "operator_close") return true;
+  return t?.connected === true ? false : void 0;
+}
+var orcaShow = (handle) => orca(["terminal", "switch", "--terminal", handle]).ok;
+var sh = (w) => /^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`;
+function pidOf(sessionId, waitMs = 15e3) {
+  const until = Date.now() + waitMs;
+  for (; ; ) {
+    const ps = spawnSync4("ps", ["-A", "-ww", "-o", "pid=,args="], { encoding: "utf8" });
+    for (const line of (ps.stdout ?? "").split("\n")) {
+      const m = /^\s*(\d+)\s+(.*)$/.exec(line);
+      if (m && m[2].includes(`--session-id ${sessionId}`) && !/^(\S*\/)?(sh|bash|zsh|dash)\s/.test(m[2])) return Number(m[1]);
+    }
+    if (Date.now() >= until) return void 0;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300);
+  }
+}
+function orcaHost(repo) {
+  return {
+    name: "orca",
+    makeWorktree: (o) => orcaWorktree(repo, o),
+    startSession: (o) => {
+      const handle = orcaTerminal(o.worktree, o.title, o.command);
+      if (handle === void 0) return void 0;
+      const pid = pidOf(o.sessionId);
+      if (pid !== void 0) return { handle, pid };
+      orca(["terminal", "close", "--terminal", handle]);
+      return void 0;
+    },
+    card: orcaCard,
+    stopped: orcaClosed,
+    show: orcaShow
+  };
+}
+function hostFor(cfg, mainRoot) {
+  const repo = orcaRepo(cfg, mainRoot);
+  return repo === void 0 ? void 0 : orcaHost(repo);
+}
+var hostNamed = (name) => ({ orca: orcaHost("") })[name];
+
 // plugins/cairn/cli/src/commands/plans.ts
 function cmdNew(ctx, slug, opts) {
   if (!slug || !SLUG.test(slug)) throw new CliError('usage: cairn new <kebab-case-slug> --title "\u2026"');
@@ -12221,14 +12330,19 @@ function cmdNew(ctx, slug, opts) {
   const level = opts.level;
   const proofs = opts.proofs === true;
   let wt;
+  let made;
   if (opts["no-worktree"]) {
     git(["switch", "-q", "-c", branch, base3], ctx.top);
     wt = ctx.top;
   } else {
-    const root = worktreeRoot(cfg, ctx.mainRoot);
-    if (!cfg.worktreeRoot) ensureExcluded(ctx.mainRoot, ".claude/worktrees/");
-    wt = join20(root, worktreeName(branch));
-    git(["worktree", "add", "-q", "-b", branch, wt, base3], ctx.top);
+    made = hostFor(cfg, ctx.mainRoot)?.makeWorktree({ name: worktreeName(branch), branch, base: base3, cwd: ctx.top });
+    if (made !== void 0) wt = made;
+    else {
+      const root = worktreeRoot(cfg, ctx.mainRoot);
+      if (!cfg.worktreeRoot) ensureExcluded(ctx.mainRoot, ".claude/worktrees/");
+      wt = join20(root, worktreeName(branch));
+      git(["worktree", "add", "-q", "-b", branch, wt, base3], ctx.top);
+    }
   }
   ensureExcluded(ctx.mainRoot, `${CAIRN_DIR}/work/`);
   excludeScratch(ctx.mainRoot);
@@ -12253,7 +12367,7 @@ Append-only. Written by \`cairn decide\` as each decision is made.
   return {
     message: [
       `Started plan "${title}" on ${branch} (from ${base3}${stackedOn ? `, stacked on plan ${stackedOn.slug}` : ""}).${setup}`,
-      `Worktree: ${wt}`,
+      `Worktree: ${wt}${made !== void 0 ? " (made by Orca, so the plan shows on its board)" : ""}`,
       ...track === "feature" ? [proofs ? "Proofs: on. The plan approval needs runnable proofs of the end state, seen failing." : "Proofs: off."] : [],
       `The plan is ready. Continue with /cairn:next from where you are.`
     ].join("\n"),
@@ -12263,7 +12377,7 @@ Append-only. Written by \`cairn decide\` as each decision is made.
 function cmdProductInit(ctx) {
   const dir = join20(ctx.top, `${DOCS_DIR}/product`);
   const prd = join20(dir, "PRD.md");
-  if (existsSync13(prd)) throw new Refusal(`${DOCS_DIR}/product/PRD.md already exists`, ["edit it with the product procedure instead"]);
+  if (existsSync14(prd)) throw new Refusal(`${DOCS_DIR}/product/PRD.md already exists`, ["edit it with the product procedure instead"]);
   writeText(prd, template("product-prd.md") ?? "# Product PRD\n\n## Vision\n\n## Users\n\n## Non-goals\n\n## Non-functional requirements\n\n## Must not trade off\n\n## Roadmap\n");
   writeText(join20(dir, "decisions", ".gitkeep"), "");
   return { message: `Created ${DOCS_DIR}/product/PRD.md and decisions/ on ${ctx.branch}. Fill it in, then commit.`, data: { path: prd } };
@@ -12583,7 +12697,7 @@ function mergeProofs(prev, next2, hash) {
 }
 
 // plugins/cairn/cli/src/commands/tasks.ts
-import { existsSync as existsSync15 } from "node:fs";
+import { existsSync as existsSync16 } from "node:fs";
 import { basename as basename5, join as join22 } from "node:path";
 
 // plugins/cairn/cli/src/commands/phase.ts
@@ -12687,8 +12801,8 @@ ${buildText.trim()}` : buildText}`, data: { ran: tests.ran, ok: tests.ok, comman
 }
 
 // plugins/cairn/cli/src/devstack.ts
-import { spawnSync as spawnSync4 } from "node:child_process";
-import { existsSync as existsSync14 } from "node:fs";
+import { spawnSync as spawnSync5 } from "node:child_process";
+import { existsSync as existsSync15 } from "node:fs";
 import { join as join21 } from "node:path";
 var STACKS = [
   // plat (Supabase-compatible local stack): `plat dev` writes .plat/; `plat dev --drop` removes its containers and database volume.
@@ -12697,9 +12811,9 @@ var STACKS = [
 function teardownDevStacks(worktree, bin) {
   const lines = [];
   for (const s of STACKS) {
-    if (!existsSync14(join21(worktree, s.marker))) continue;
+    if (!existsSync15(join21(worktree, s.marker))) continue;
     const [cmd, ...args] = s.cmd;
-    const r = spawnSync4(bin ? bin(cmd) : cmd, args, { cwd: worktree, encoding: "utf8", timeout: 18e4 });
+    const r = spawnSync5(bin ? bin(cmd) : cmd, args, { cwd: worktree, encoding: "utf8", timeout: 18e4 });
     if (r.error?.code === "ENOENT") continue;
     lines.push(r.status === 0 ? `Stopped the task's local ${s.label} stack.` : `Could not stop the task's local ${s.label} stack (\`${s.cmd.join(" ")}\` in ${worktree}): ${(r.stderr || r.error?.message || "").trim().split("\n").pop()}`);
   }
@@ -12770,7 +12884,7 @@ function taskStart(pc, id, opts) {
     const waiting = ready.waiting.find((w) => w.task.id === id);
     gate(ready.ready.some((x) => x.id === id), s, "task start", opts, waiting ? `task "${sl.name}" is waiting on ${waiting.on.join(", ")}` : `task "${sl.name}" is not in the current phase`, ["cairn ready"]);
     const base3 = git(["rev-parse", pb], plan2.worktree);
-    if (!existsSync15(path)) {
+    if (!existsSync16(path)) {
       if (branchExists(branch, plan2.worktree)) git(["worktree", "add", "-q", path, branch], plan2.worktree);
       else git(["worktree", "add", "-q", "-b", branch, path, pb], plan2.worktree);
       needsSetup = true;
@@ -12817,7 +12931,7 @@ function taskDone(pc, id, opts) {
   if (sl.status !== "in_progress" || !sl.branch) throw new Refusal(`task "${sl.name}" is not running`);
   const pb = pre.branch;
   const merged2 = branchExists(sl.branch, plan2.worktree) && gitOk(["merge-base", "--is-ancestor", sl.branch, pb], plan2.worktree);
-  const dirty = sl.worktree && existsSync15(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
+  const dirty = sl.worktree && existsSync16(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
   const tip = branchExists(sl.branch, plan2.worktree) ? git(["rev-parse", "--short", sl.branch], plan2.worktree) : void 0;
   const commits = tip && sl.base ? Number(git(["rev-list", "--count", `${sl.base}..${sl.branch}`], plan2.worktree)) : 0;
   const planDirty = git(["status", "--porcelain", "--", ".", `:!${planRelOf(plan2)}`], plan2.worktree);
@@ -12865,7 +12979,7 @@ function taskDone(pc, id, opts) {
       data: { phaseComplete: !left, stage: s.stage }
     };
   });
-  if (merged2 && sl.worktree && existsSync15(sl.worktree)) {
+  if (merged2 && sl.worktree && existsSync16(sl.worktree)) {
     for (const line of teardownDevStacks(sl.worktree)) r.message += `
 ${line}`;
     gitOk(["worktree", "remove", sl.worktree], plan2.worktree);
@@ -12895,7 +13009,7 @@ function preMergeChecks(pc, pre, sl, opts) {
     const other = owner.name;
     throw new Refusal(`the plan branch is red from task ${other}'s merge: fix that first`, [`finish "${other}" (its fix brief carries the failing run), then merge this task`, `Full output: ${pre.lastRed.log}`]);
   }
-  const dirty = sl.worktree && existsSync15(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
+  const dirty = sl.worktree && existsSync16(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
   if (dirty) throw new Refusal("the task worktree has uncommitted changes", [`commit or discard them in ${sl.worktree}`]);
   const commits = sl.base ? Number(git(["rev-list", "--count", `${sl.base}..${sl.branch}`], plan2.worktree)) : 0;
   if (commits <= 0) throw new Refusal(`${sl.branch} has no commits since the task started`, ["the implementer commits its work on the task branch, in the task worktree"]);
@@ -13019,7 +13133,7 @@ function cmdStep(ctx, name, opts) {
 }
 
 // plugins/cairn/cli/src/commands/pr.ts
-import { spawnSync as spawnSync5 } from "node:child_process";
+import { spawnSync as spawnSync6 } from "node:child_process";
 function assumed(decisions) {
   const out = [];
   const re = /^### \d+\. Assumed: (.+)\n\*\*Decision:\*\* (.+)$/gm;
@@ -13082,7 +13196,7 @@ function prBody(pc, s) {
   return { title: s.title, body, report: r };
 }
 var gh = (args, cwd) => {
-  const r = spawnSync5("gh", args, { cwd, encoding: "utf8", timeout: 6e4 });
+  const r = spawnSync6("gh", args, { cwd, encoding: "utf8", timeout: 6e4 });
   return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
 };
 function cmdPr(ctx, action, opts, what) {
@@ -13135,17 +13249,17 @@ The user merging it is the sign-off.${s.stage === "ship" ? " Next: cairn advance
 }
 
 // plugins/cairn/cli/src/commands/migrate.ts
-import { existsSync as existsSync16, lstatSync, mkdirSync as mkdirSync6, readdirSync as readdirSync8, renameSync as renameSync4, rmdirSync } from "node:fs";
+import { existsSync as existsSync17, lstatSync, mkdirSync as mkdirSync6, readdirSync as readdirSync8, renameSync as renameSync4, rmdirSync } from "node:fs";
 import { dirname as dirname5, join as join23 } from "node:path";
 var PAIRS = [
   [LEGACY_CAIRN_DIR, CAIRN_DIR],
   [LEGACY_DOCS_DIR, DOCS_DIR]
 ];
 function isCairns(root, old) {
-  if (old === LEGACY_CAIRN_DIR) return existsSync16(join23(root, old, "config.json"));
-  if (existsSync16(join23(root, old, "product"))) return true;
+  if (old === LEGACY_CAIRN_DIR) return existsSync17(join23(root, old, "config.json"));
+  if (existsSync17(join23(root, old, "product"))) return true;
   const plans = join23(root, old, "plans");
-  return existsSync16(plans) && readdirSync8(plans).some((n) => existsSync16(join23(plans, n, "state.json")));
+  return existsSync17(plans) && readdirSync8(plans).some((n) => existsSync17(join23(plans, n, "state.json")));
 }
 var legacyLayout = (root) => PAIRS.map(([old]) => old).filter((p) => isCairns(root, p));
 var tracked = (root, rel) => git(["ls-files", "--", rel], root) !== "";
@@ -13176,7 +13290,7 @@ function plan(root, old, next2, out) {
   for (const n of readdirSync8(join23(root, old))) plan(root, `${old}/${n}`, `${next2}/${n}`, out);
 }
 var prune = (root, dirs) => {
-  for (const d of [...dirs].reverse()) if (existsSync16(join23(root, d)) && !readdirSync8(join23(root, d)).length) rmdirSync(join23(root, d));
+  for (const d of [...dirs].reverse()) if (existsSync17(join23(root, d)) && !readdirSync8(join23(root, d)).length) rmdirSync(join23(root, d));
 };
 function cmdMigrate(ctx) {
   if (ctx.plan) throw new Refusal("run cairn migrate on the main branch, outside any plan");
@@ -13204,7 +13318,7 @@ function cmdMigrate(ctx) {
 }
 
 // plugins/cairn/cli/src/commands/system.ts
-import { existsSync as existsSync17 } from "node:fs";
+import { existsSync as existsSync18 } from "node:fs";
 import { basename as basename6, join as join24, relative as relative4 } from "node:path";
 var SYSTEM_REL = `${DOCS_DIR}/SYSTEM.md`;
 var OTHER_PATHS = ["--", ".", `:(exclude)${SYSTEM_REL}`];
@@ -13266,7 +13380,7 @@ function systemBrief(ctx, wantFull = false) {
   const files = git(["ls-files"], top).split("\n").filter(Boolean);
   const mentioned = text ?? "";
   const gaps = sourceDirs(files).filter((d) => !mentioned.includes(d));
-  const readme = ["README.md", "readme.md"].map((f) => join24(top, f)).find((p) => existsSync17(p));
+  const readme = ["README.md", "readme.md"].map((f) => join24(top, f)).find((p) => existsSync18(p));
   return {
     path: SYSTEM_REL,
     exists: !!text,
@@ -13470,7 +13584,7 @@ function cmdResume(ctx, slug, opts) {
 }
 
 // plugins/cairn/cli/src/commands/hooks.ts
-import { appendFileSync as appendFileSync2, existsSync as existsSync18, readFileSync as readFileSync10, realpathSync } from "node:fs";
+import { appendFileSync as appendFileSync2, existsSync as existsSync19, readFileSync as readFileSync10, realpathSync as realpathSync2 } from "node:fs";
 import { dirname as dirname6, isAbsolute as isAbsolute2, join as join26, relative as relative5, resolve as resolve3 } from "node:path";
 
 // plugins/cairn/hooks/mod/guard-rules.ts
@@ -13842,10 +13956,10 @@ function landing(path, cwd) {
   const parts = abs.split("/");
   for (let cut = parts.length; cut >= 1; cut--) {
     const head = parts.slice(0, cut).join("/") || "/";
-    if (!existsSync18(head)) continue;
+    if (!existsSync19(head)) continue;
     const rest = parts.slice(cut).filter((x) => x !== "" && x !== ".");
     if (rest.includes("..")) return void 0;
-    return [realpathSync(head).replace(/\/$/, ""), ...rest].join("/");
+    return [realpathSync2(head).replace(/\/$/, ""), ...rest].join("/");
   }
   return void 0;
 }
@@ -13854,9 +13968,9 @@ function hookPreTool(input) {
   const cmd = commandText(input);
   if (input.tool_name === "apply_patch") {
     for (const path of patchPaths(cmd ?? "")) {
-      const real = landing(path, input.cwd ?? process.cwd());
-      if (real === void 0) return denyOut(`cairn: cannot tell where ${path} lands, so the edit is refused.`);
-      if (pathProtected(real)) return denyOut(`cairn: ${path} is plan state or cairn's own folder; ${WHY}`);
+      const real2 = landing(path, input.cwd ?? process.cwd());
+      if (real2 === void 0) return denyOut(`cairn: cannot tell where ${path} lands, so the edit is refused.`);
+      if (pathProtected(real2)) return denyOut(`cairn: ${path} is plan state or cairn's own folder; ${WHY}`);
     }
     return "";
   }
@@ -13883,7 +13997,7 @@ function exportPath(envFile = process.env.CLAUDE_ENV_FILE) {
   try {
     const line = `export PATH='${join26(pluginRoot(), "cli", "bin").replaceAll("'", "'\\''")}':"$PATH"
 `;
-    if (existsSync18(envFile) && readFileSync10(envFile, "utf8").includes(line)) return;
+    if (existsSync19(envFile) && readFileSync10(envFile, "utf8").includes(line)) return;
     appendFileSync2(envFile, line);
   } catch {
   }
@@ -13893,7 +14007,7 @@ function mergedLines(ctx) {
     const line = (title) => `cairn: ${title}'s pull request is merged; run /cairn:next to mark its Linear issues Done.`;
     if (ctx.plan) {
       const dir = ctx.plan.dir;
-      const s = dir && existsSync18(join26(dir, "state.json")) ? loadState(dir) : void 0;
+      const s = dir && existsSync19(join26(dir, "state.json")) ? loadState(dir) : void 0;
       return s && awaitsDone(ctx, s, true) ? line(s.title) : "";
     }
     return listPlans(ctx).filter((r) => r.worktree && awaitsDone(ctx, r.state, true)).map((r) => line(r.state.title)).join("\n");
@@ -13905,7 +14019,7 @@ function hookSessionStart(input) {
   exportPath();
   const ctx = context(input.cwd ?? process.cwd());
   const owed = mergedLines(ctx);
-  if (ctx.plan?.dir && existsSync18(join26(ctx.plan.dir, "state.json"))) {
+  if (ctx.plan?.dir && existsSync19(join26(ctx.plan.dir, "state.json"))) {
     const pc = planCtx(ctx);
     const s = loadState(pc.plan.dir);
     if (s.stage === "closed") return startOut("", owed, indexFor(ctx), systemLine(ctx.top));
@@ -13934,7 +14048,7 @@ var ANNOUNCES = [
 ];
 function lastAssistantText(input) {
   if (typeof input.last_assistant_message === "string") return input.last_assistant_message;
-  if (!input.transcript_path || !existsSync18(input.transcript_path)) return "";
+  if (!input.transcript_path || !existsSync19(input.transcript_path)) return "";
   const lines = readFileSync10(input.transcript_path, "utf8").trimEnd().split("\n");
   for (let i = lines.length - 1; i >= 0 && i >= lines.length - 50; i--) {
     try {
@@ -13952,7 +14066,7 @@ function lastAssistantText(input) {
 function hookStop(input) {
   if (input.stop_hook_active) return "";
   const ctx = context(input.cwd ?? process.cwd());
-  if (!ctx.plan?.dir || !existsSync18(join26(ctx.plan.dir, "state.json"))) return "";
+  if (!ctx.plan?.dir || !existsSync19(join26(ctx.plan.dir, "state.json"))) return "";
   const s = loadState(ctx.plan.dir);
   if (s.stage === "closed" || s.paused) return "";
   const text = lastAssistantText(input).trim();
@@ -13972,9 +14086,9 @@ function hookPostEdit(input) {
 function driftFor(file, cwd) {
   const abs = isAbsolute2(file) ? file : resolve3(cwd ?? process.cwd(), file);
   let dir = dirname6(abs);
-  while (!existsSync18(dir) && dirname6(dir) !== dir) dir = dirname6(dir);
+  while (!existsSync19(dir) && dirname6(dir) !== dir) dir = dirname6(dir);
   const ctx = context(dir);
-  if (!ctx.plan?.dir || !existsSync18(join26(ctx.plan.dir, "state.json"))) return "";
+  if (!ctx.plan?.dir || !existsSync19(join26(ctx.plan.dir, "state.json"))) return "";
   const rel = relative5(ctx.top, abs);
   if (rel.startsWith("..") || isAbsolute2(rel)) return "";
   if (isCairnPath(rel) || rel === ".cairn/work" || rel.startsWith(".cairn/work/")) return "";
@@ -14009,10 +14123,11 @@ function driftFor(file, cwd) {
 }
 
 // plugins/cairn/cli/src/commands/milestone.ts
-import { spawn, spawnSync as spawnSync6 } from "node:child_process";
+import { spawn, spawnSync as spawnSync7 } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync as closeSync4, existsSync as existsSync20, mkdirSync as mkdirSync7, openSync as openSync4, readdirSync as readdirSync10 } from "node:fs";
+import { appendFileSync as appendFileSync3, closeSync as closeSync4, existsSync as existsSync21, mkdirSync as mkdirSync7, openSync as openSync4, readdirSync as readdirSync10, readSync as readSync3, writeSync as writeSync2 } from "node:fs";
 import { join as join28 } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 
 // plugins/cairn/cli/src/milestone.ts
 var briefHash = (r) => hashText(JSON.stringify([r.slug, r.milestone, r.branch, r.base, r.level, r.proofs, r.plans, r.out, r.issues, r.known, r.texts]));
@@ -14117,7 +14232,7 @@ function briefText(r, stageOf2 = () => void 0) {
 }
 
 // plugins/cairn/cli/src/sessions.ts
-import { closeSync as closeSync3, existsSync as existsSync19, fstatSync as fstatSync2, openSync as openSync3, readdirSync as readdirSync9, readFileSync as readFileSync11, readSync as readSync2, statSync as statSync3 } from "node:fs";
+import { closeSync as closeSync3, existsSync as existsSync20, fstatSync as fstatSync2, openSync as openSync3, readdirSync as readdirSync9, readFileSync as readFileSync11, readSync as readSync2, statSync as statSync3 } from "node:fs";
 import { homedir } from "node:os";
 import { join as join27 } from "node:path";
 var TAIL_BYTES = 64 * 1024;
@@ -14137,7 +14252,7 @@ function tailLines(file, bytes = TAIL_BYTES) {
     if (fd !== void 0) closeSync3(fd);
   }
 }
-var parse5 = (line) => {
+var parse6 = (line) => {
   try {
     const v = JSON.parse(line);
     return typeof v === "object" && v !== null ? v : void 0;
@@ -14158,7 +14273,7 @@ function readLines(lines) {
   let openId;
   let usd2;
   for (const line of lines) {
-    const o = parse5(line);
+    const o = parse6(line);
     if (o === void 0) continue;
     if (o.type === "cost-state" && typeof o.totalCostUSD === "number") usd2 = o.totalCostUSD;
     const content = o.message?.content;
@@ -14193,7 +14308,7 @@ function transcriptOf(sessionId) {
   }
   for (const d of dirs) {
     const f = join27(root, d, `${sessionId}.jsonl`);
-    if (existsSync19(f)) return f;
+    if (existsSync20(f)) return f;
   }
   return void 0;
 }
@@ -14215,7 +14330,7 @@ function agentsOf(transcript) {
     return [];
   }
   return names.flatMap((name) => {
-    const meta = parse5(readFileSync11(join27(dir, name), "utf8"));
+    const meta = parse6(readFileSync11(join27(dir, name), "utf8"));
     if (meta === void 0) return [];
     const finished = meta.finished === true;
     const activity = finished ? void 0 : readTail(join27(dir, name.replace(/\.meta\.json$/, ".jsonl"))).activity;
@@ -14246,6 +14361,7 @@ function readSession(a, nowMs = Date.now()) {
 // plugins/cairn/cli/src/commands/milestone.ts
 var USAGE5 = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished (--proofs | --no-proofs) [--slug <slug>]
   | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | launch <plan> [--run <slug>] [--call "\u2026"] | wait [<slug>] [--timeout <sec>] | land <plan> [--run <slug>]
+  | open <plan> [--run <slug>] | feed <log file> (stdin)
   | hold <plan> --why "\u2026" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
 var dirOf = (ctx) => join28(commonDir(ctx.top), "cairn", "milestones");
 var fileOf = (ctx, slug) => join28(dirOf(ctx), `${slug}.json`);
@@ -14262,7 +14378,7 @@ function change(ctx, slug, fn) {
 }
 function load(ctx, slug) {
   const dir = dirOf(ctx);
-  const all = existsSync20(dir) ? readdirSync10(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")) : [];
+  const all = existsSync21(dir) ? readdirSync10(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")) : [];
   const pick = slug ?? (all.length === 1 ? all[0] : void 0);
   if (!pick) throw all.length ? new Refusal(`several milestone runs exist: ${all.join(", ")}`, ["name one: cairn milestone status <slug>"]) : new Refusal("no milestone run has been set up in this repo", ['/cairn:milestone "<milestone name>" writes the brief']);
   const text = readText(fileOf(ctx, pick));
@@ -14282,7 +14398,7 @@ function planOf(r, slug) {
   return p;
 }
 var gh2 = (args, cwd) => {
-  const r = spawnSync6("gh", args, { cwd, encoding: "utf8", timeout: 6e4 });
+  const r = spawnSync7("gh", args, { cwd, encoding: "utf8", timeout: 6e4 });
   return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
 };
 function stageOf(ctx, r) {
@@ -14319,6 +14435,10 @@ function cmdMilestone(ctx, sub, arg, opts, io) {
       return launch(ctx, arg, run2, opts);
     case "wait":
       return wait(ctx, arg, opts);
+    case "open":
+      return openInOrca(ctx, arg, run2);
+    case "feed":
+      return feed(arg);
     case "hold":
       return hold2(ctx, arg, run2, opts);
     case "start":
@@ -14502,8 +14622,8 @@ function lanesOf(r, rows, sessions = /* @__PURE__ */ new Map()) {
     const key2 = p.epic ?? (p.issues.length === 1 ? p.issues[0] : void 0);
     const base3 = { slug: p.slug, title: p.title, ...key2 ? { key: key2 } : {}, issues: p.issues.filter((k) => k !== p.epic) };
     const done = landedBy.get(p.slug);
-    if (done) return { ...base3, where: "landed", ...done.url ? { url: done.url } : {} };
     const row = rows.find((x) => x.state.slug === p.slug);
+    if (done) return { ...base3, where: "landed", ...done.url ? { url: done.url } : {}, ...row?.worktree ? { worktree: row.worktree } : {} };
     const s = row?.state;
     const at = { ...s ? { stage: s.stage } : {}, ...row?.worktree ? { worktree: row.worktree } : {} };
     if (heldBy.has(p.slug)) return { ...base3, ...at, where: "held", why: heldBy.get(p.slug) };
@@ -14529,6 +14649,7 @@ function next(ctx, arg) {
   const r = load(ctx, arg);
   requireApproved(r);
   const v = view(ctx, r);
+  const host = hostFor(loadConfig(ctx.top, ctx.mainRoot), ctx.mainRoot)?.name;
   const lines = [
     `${r.milestone}: ${v.landed.length} of ${r.plans.length} plans landed${v.costUsd > 0 ? `, $${v.costUsd.toFixed(2)} spent of $${v.budgetTotalUsd}` : ""}.`,
     ...v.toLand.length ? [`Land now: ${v.toLand.join(", ")} (cairn milestone land <plan>).`] : [],
@@ -14538,10 +14659,11 @@ function next(ctx, arg) {
     ...v.needsYou.length ? [`Waiting on you: ${v.needsYou.join(", ")} (answer in that plan's own session).`] : [],
     ...v.held.map((h) => `Held: ${h.slug}, ${h.why}.`),
     ...v.waiting.map((w) => `Waiting: ${w.slug}, on ${w.on.join(", ")}.`),
+    ...host ? ["In Orca: each plan session runs in its own Orca terminal, and each plan's card on Orca's board says where it stands."] : [],
     ...v.done ? [v.landed.length ? `Nothing more can move: cairn milestone pr ${r.pullRequest ? "updates" : "opens"} the pull request to ${r.base}.` : "Nothing can move, and no plan has landed."] : []
   ];
   const { lanes: _lanes, ...data } = v;
-  return { message: lines.join("\n"), data: { slug: r.slug, branch: r.branch, ...data } };
+  return { message: lines.join("\n"), data: { slug: r.slug, branch: r.branch, ...data, ...host ? { host } : {} } };
 }
 function statusView(ctx, r) {
   if (!approved(r)) return { lanes: lanesOf(r, rowsOf(ctx)) };
@@ -14560,20 +14682,26 @@ function view(ctx, r, persist = true) {
   const rows = rowsOf(ctx);
   const ends = [];
   const sessions = /* @__PURE__ */ new Map();
+  const closed = /* @__PURE__ */ new Set();
+  const endedNow = /* @__PURE__ */ new Set();
   for (const a of latest(r).values()) {
     const seen = readSession(a);
     if (!seen.alive && a.endedAt === void 0) {
+      endedNow.add(a.plan);
       a.endedAt = now();
       if (seen.usd !== void 0) a.usd = seen.usd;
       ends.push({ sessionId: a.sessionId, ...seen.usd !== void 0 ? { usd: seen.usd } : {} });
+      if (persist && a.host && a.terminal && hostNamed(a.host).stopped(a.terminal) === true) closed.add(a.plan);
     }
-    sessions.set(a.plan, { ...seen, attempt: a.n, log: a.log });
+    sessions.set(a.plan, { ...seen, attempt: a.n, log: a.log, ...a.host ? { host: a.host } : {} });
   }
   const holds = [];
   for (const l of lanesOf(r, rows, sessions)) {
     const se = l.session;
-    if (l.where !== "running" || !se || se.alive || se.attempt < 2) continue;
-    const h = { slug: l.slug, why: `its session ended twice with no pull request (log: ${se.log})`, at: now() };
+    if (l.where !== "running" || !se || se.alive || !endedNow.has(l.slug)) continue;
+    const why = closed.has(l.slug) ? `its terminal was closed in Orca (log: ${se.log})` : se.attempt >= 2 ? `its session ended twice with no pull request (log: ${se.log})` : void 0;
+    if (why === void 0) continue;
+    const h = { slug: l.slug, why, at: now() };
     (r.held ??= []).push(h);
     holds.push(h);
   }
@@ -14595,10 +14723,48 @@ function view(ctx, r, persist = true) {
   const waiting = lanes.flatMap((l) => l.where === "waiting" ? [{ slug: l.slug, on: l.on ?? [] }] : []);
   const toStart = canStart.slice(0, Math.max(0, cap - running.length - toRelaunch.length));
   const needsYou = rows.filter((x) => lanes.some((l) => l.slug === x.state.slug && l.where === "running") && asking(x.state)).map((x) => x.state.slug);
+  if (persist) syncCards(ctx, r, lanes, needsYou, rows);
   const last = latest(r);
   const costUsd = (r.attempts ?? []).reduce((n, a) => n + (a.usd ?? (last.get(a.plan) === a ? sessions.get(a.plan)?.usd ?? 0 : 0)), 0);
   const done = !toLand.length && !toStart.length && !running.length && !toRelaunch.length;
   return { lanes, toLand, toRelaunch, toStart, running, held, waiting, needsYou, landed: r.landed.map((l) => l.slug), done, maxPlans: cap, budgetUsd: budget, budgetTotalUsd: budget * r.plans.length, costUsd: Math.round(costUsd * 100) / 100 };
+}
+function cardOf(l, needsYou, s, branch) {
+  const issue = l.key ? { issue: l.key } : {};
+  const n = Number(/\/pull\/(\d+)/.exec(l.url ?? "")?.[1]);
+  const pr = n > 0 ? { pr: n } : {};
+  switch (l.where) {
+    case "landed":
+      return { status: "completed", comment: `Landed on ${branch}`, ...issue, ...pr };
+    case "toLand":
+      return { status: "in-review", comment: "Ready to land", ...issue, ...pr, unread: true };
+    case "held":
+      return { status: "in-progress", comment: `Held: ${(l.why ?? "").replace(/ \(log: [^)]*\)$/, "")}`.slice(0, 200), ...issue, ...pr, unread: true };
+    case "running": {
+      if (needsYou) return { status: "in-progress", comment: "Needs you", ...issue, unread: true };
+      const tasks = (s?.phases ?? []).flatMap((p) => p.tasks);
+      const stage = (l.stage ?? "").replace(/^./, (c) => c.toUpperCase());
+      return { status: "in-progress", comment: tasks.length ? `${stage} ${tasks.filter((t) => t.status === "done").length}/${tasks.length}` : stage, ...issue };
+    }
+    default:
+      return void 0;
+  }
+}
+function syncCards(ctx, r, lanes, needsYou, rows) {
+  const host = hostFor(loadConfig(ctx.top, ctx.mainRoot), ctx.mainRoot);
+  if (host === void 0) return;
+  const said = {};
+  for (const l of lanes) {
+    if (!l.worktree) continue;
+    const c = cardOf(l, needsYou.includes(l.slug), rows.find((x) => x.state.slug === l.slug)?.state, r.branch);
+    if (!c) continue;
+    const sig = JSON.stringify(c);
+    if (r.cards?.[l.slug] !== sig && host.card(l.worktree, c)) said[l.slug] = sig;
+  }
+  if (Object.keys(said).length)
+    change(ctx, r.slug, (fresh) => {
+      fresh.cards = { ...fresh.cards, ...said };
+    });
 }
 var asking = (s) => s.step !== void 0 && s.step.stage === s.stage && (s.step.name === "approving" || s.step.name === "asking");
 var claudeBin = () => process.env.CAIRN_CLAUDE || "claude";
@@ -14635,18 +14801,102 @@ function launch(ctx, arg, run2, opts) {
   mkdirSync7(dir, { recursive: true });
   const log2 = join28(dir, `${n}.log`);
   const sessionId = randomUUID();
-  const out = openSync4(log2, "a");
   const args = ["-p", `/cairn:resume ${plan2.slug}`, "--session-id", sessionId, "--permission-mode", "auto", "--max-budget-usd", String(v.budgetUsd)];
-  const child = spawn(claudeBin(), args, { cwd: wt, detached: true, stdio: ["ignore", out, out] });
-  closeSync4(out);
-  if (child.pid === void 0) throw new CliError(`could not start ${claudeBin()} for ${plan2.slug} (see ${log2})`);
-  child.unref();
-  const pid = child.pid;
-  change(ctx, r.slug, (fresh) => (fresh.attempts ??= []).push({ plan: plan2.slug, n, sessionId, pid, startedAt: now(), log: log2 }));
+  const key2 = plan2.epic ?? (plan2.issues.length === 1 ? plan2.issues[0] : void 0);
+  const host = hostFor(loadConfig(ctx.top, ctx.mainRoot), ctx.mainRoot);
+  const inHost = host?.startSession({ worktree: wt, title: `${key2 ? `${key2} ` : ""}${plan2.slug}`, command: sessionCommand(args, log2), sessionId });
+  let pid;
+  if (inHost) pid = inHost.pid;
+  else {
+    const out = openSync4(log2, "a");
+    const child = spawn(claudeBin(), args, { cwd: wt, detached: true, stdio: ["ignore", out, out] });
+    closeSync4(out);
+    if (child.pid === void 0) throw new CliError(`could not start ${claudeBin()} for ${plan2.slug} (see ${log2})`);
+    child.unref();
+    pid = child.pid;
+  }
+  const where = host && inHost ? { host: host.name, terminal: inHost.handle } : {};
+  change(ctx, r.slug, (fresh) => (fresh.attempts ??= []).push({ plan: plan2.slug, n, sessionId, pid, startedAt: now(), log: log2, ...where }));
   return {
-    message: `${started}Launched ${plan2.slug}'s session${n > 1 ? ` (run ${n})` : ""} in ${wt}. Its output goes to ${log2}. cairn milestone wait returns when it needs you.`,
-    data: { slug: plan2.slug, worktree: wt, attempt: n, sessionId, pid: child.pid, log: log2 }
+    message: `${started}Launched ${plan2.slug}'s session${n > 1 ? ` (run ${n})` : ""} ${inHost ? "in an Orca terminal" : "in the background"}, in ${wt}. Its output goes to ${log2}. cairn milestone wait returns when it needs you.`,
+    data: { slug: plan2.slug, worktree: wt, attempt: n, sessionId, pid, log: log2, ...where }
   };
+}
+var self = () => [process.execPath, process.env.CAIRN_SELF || process.argv[1] || "cairn"];
+var sessionCommand = (args, log2) => `${[claudeBin(), ...args, "--verbose", "--output-format", "stream-json"].map(sh).join(" ")} 2>&1 | ${[...self(), "milestone", "feed", log2].map(sh).join(" ")}`;
+function feedLine(line) {
+  let o;
+  try {
+    o = JSON.parse(line);
+  } catch {
+    return line.trim() || void 0;
+  }
+  if (o === null || typeof o !== "object") return void 0;
+  const pad = typeof o.parent_tool_use_id === "string" ? "    " : "";
+  if (o.type === "system" && o.subtype === "init") return "Session started";
+  if (o.type === "assistant") {
+    const blocks = o.message?.content;
+    const out = (Array.isArray(blocks) ? blocks : []).flatMap((b) => {
+      if (b.type === "tool_use" && typeof b.name === "string") return [`${pad}\u25B8 ${toolPhrase(b.name, b.input)}`];
+      if (b.type === "text" && typeof b.text === "string" && b.text.trim()) return [`${pad}${b.text.trim().split("\n")[0].slice(0, 200)}`];
+      return [];
+    });
+    return out.length ? out.join("\n") : void 0;
+  }
+  if (o.type === "result") {
+    const usd2 = typeof o.total_cost_usd === "number" ? ` \xB7 $${o.total_cost_usd.toFixed(2)}` : "";
+    const said = typeof o.result === "string" && o.result.trim() ? `
+${o.result.trim()}` : "";
+    return `${o.is_error === true ? "Session stopped" : "Session done"}${usd2}${said}`;
+  }
+  return void 0;
+}
+function feed(log2) {
+  if (!log2) throw new CliError("usage: cairn milestone feed <log file> (reads a session stream on stdin)");
+  let last = "";
+  const say = (line) => {
+    const [head, ...said] = line.split("\n");
+    const t2 = said.join("\n") === last ? head : line;
+    last = t2.split("\n").at(-1);
+    writeSync2(1, `${t2}
+`);
+    appendFileSync3(log2, `${t2}
+`);
+  };
+  const dec = new StringDecoder("utf8");
+  const buf = Buffer.alloc(64 * 1024);
+  let rest = "";
+  for (; ; ) {
+    let n = 0;
+    try {
+      n = readSync3(0, buf, 0, buf.length, null);
+    } catch (e) {
+      if (e.code === "EAGAIN") {
+        sleep(50);
+        continue;
+      }
+      if (e.code === "EOF") break;
+      throw e;
+    }
+    if (n === 0) break;
+    rest += dec.write(buf.subarray(0, n));
+    for (let i = rest.indexOf("\n"); i >= 0; i = rest.indexOf("\n")) {
+      const t2 = feedLine(rest.slice(0, i));
+      rest = rest.slice(i + 1);
+      if (t2 !== void 0) say(t2);
+    }
+  }
+  const t = feedLine(rest + dec.end());
+  if (t !== void 0) say(t);
+  return { message: "" };
+}
+function openInOrca(ctx, arg, run2) {
+  const r = load(ctx, run2);
+  const plan2 = planOf(r, arg);
+  const a = latest(r).get(plan2.slug);
+  if (!a?.host || !a.terminal) throw new Refusal(`${plan2.slug} has no session in an Orca terminal`);
+  if (!hostNamed(a.host).show(a.terminal)) throw new Refusal(`Orca could not show ${plan2.slug}'s terminal`, ["it may have been closed, or Orca restarted: look for it in Orca's sidebar"]);
+  return { message: `Showing ${plan2.slug}'s session in Orca.` };
 }
 var sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 function wait(ctx, arg, opts) {

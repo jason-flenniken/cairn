@@ -10,9 +10,11 @@ import { run } from '../src/main.ts';
 import { briefHash, splitMilestone, type MilestoneRecord } from '../src/milestone.ts';
 import { loadState, saveState } from '../src/state.ts';
 import type { LinearIssue } from '../src/types.ts';
-import { Refusal } from '../src/util.ts';
+import { readText, Refusal } from '../src/util.ts';
 import { fakeGh } from './handsoff-helpers.ts';
 import { pd } from './plandir.ts';
+import { fakeOrca } from './fakeorca.ts';
+import { forgetOrca } from '../src/host.ts';
 
 const EPIC_TEXT = '## Goal\nPeople can pay.\n## In scope\n- a card form\n## Out of scope\n- refunds, because that is M2\n## Done when\n- a test card pays';
 const LEAF_TEXT = '## What\nOne behaviour.\n## Done when\n- it is seen to work';
@@ -314,6 +316,60 @@ test('milestone launch: the CLI starts the session, watches it, runs it once mor
     process.env.CLAUDE_CONFIG_DIR = prior.cfg;
     if (prior.bin === undefined) delete process.env.CAIRN_CLAUDE;
     if (prior.cfg === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    rmSync(tools, { recursive: true, force: true });
+  }
+});
+
+test('milestone launch in Orca: the session runs in an Orca terminal, its steps show there, and closing it holds the plan', async () => {
+  const tools = realpathSync(mkdtempSync(join(tmpdir(), 'cairn-orca-run-')));
+  const prior = { bin: process.env.CAIRN_CLAUDE, cfg: process.env.CLAUDE_CONFIG_DIR, orca: process.env.CAIRN_ORCA, self: process.env.CAIRN_SELF, host: process.env.CAIRN_HOST };
+  // A claude that also prints one step of its stream, so the terminal has something to show.
+  const claude = fakeClaude(tools);
+  writeFileSync(claude, readFileSync(claude, 'utf8').replace("setTimeout(() => {}, 60000);", "process.stdout.write(line({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'npm test' } }] } }));\nsetTimeout(() => {}, 60000);"));
+  const f = fakeOrca(tools, repo);
+  Object.assign(process.env, { CAIRN_CLAUDE: claude, CLAUDE_CONFIG_DIR: join(tools, 'config'), CAIRN_ORCA: f.bin, CAIRN_SELF: join(import.meta.dirname, '../src/main.ts') });
+  delete process.env.CAIRN_HOST;
+  forgetOrca();
+  try {
+    ok(repo, 'milestone', 'hold', 'sav-110-receipts', '--clear');
+    assert.deepEqual((ok(repo, 'milestone', 'next').data as { toRelaunch: string[] }).toRelaunch, ['sav-110-receipts'], 'a hold the user cleared stays cleared');
+    const a = ok(repo, 'milestone', 'launch', 'sav-110-receipts');
+    const d = a.data as { pid: number; host?: string; terminal?: string; log: string };
+    assert.deepEqual([d.host, d.terminal], ['orca', 'term_1'], a.message);
+    assert.match(a.message, /in an Orca terminal/);
+    const made = f.calls().find((c) => c[0] === 'terminal' && c[1] === 'create')!;
+    assert.match(made[made.indexOf('--title') + 1]!, /^SAV-110 sav-110-receipts$/);
+    assert.match(made[made.indexOf('--command') + 1]!, /--output-format stream-json 2>&1 \| .* milestone feed /);
+    await settle();
+    for (let i = 0; i < 30 && !readText(d.log)?.includes('▸ Bash npm test'); i++) await settle();
+    assert.match(readText(d.log) ?? '', /▸ Bash npm test/, 'the step reached the log');
+    const lane = (ok(repo, 'milestone', 'status').data as { lanes: { slug: string; session?: { alive: boolean; host?: string } }[] }).lanes.find((l) => l.slug === 'sav-110-receipts')!;
+    assert.deepEqual([lane.session?.alive, lane.session?.host], [true, 'orca'], JSON.stringify(lane));
+
+    // next reads the run and sends each plan's card to Orca's board, once.
+    assert.match(ok(repo, 'milestone', 'next').message, /In Orca: each plan session runs in its own Orca terminal/);
+    const cards = () => f.calls().filter((c) => c[0] === 'worktree' && c[1] === 'set' && c.includes('--comment'));
+    // The plan is still asking (the test before left it so): its card says so and gets the unread dot.
+    const mine = cards().find((c) => c[3]!.endsWith('feature-sav-110-receipts'))!;
+    assert.deepEqual([mine[mine.indexOf('--comment') + 1], mine.includes('--unread')], ['Needs you', true], JSON.stringify(cards()));
+    assert.ok(f.calls().some((c) => c[1] === 'set' && c.includes('--linear-issue') && c.includes('SAV-110')), 'the card links its Linear key');
+    assert.ok(cards().some((c) => c[c.indexOf('--comment') + 1] === 'Landed on milestone/m1-payments'), 'the landed plan shows as landed');
+    const sent = cards().length;
+    ok(repo, 'milestone', 'next');
+    assert.equal(cards().length, sent, 'an unchanged card is not sent again');
+
+    f.close();
+    process.kill(d.pid);
+    await settle();
+    const h = ok(repo, 'milestone', 'next');
+    assert.match(h.message, /Held: sav-110-receipts, its terminal was closed in Orca/);
+    assert.ok(cards().some((c) => c[c.indexOf('--comment') + 1] === 'Held: its terminal was closed in Orca'));
+  } finally {
+    for (const [k, v] of Object.entries({ CAIRN_CLAUDE: prior.bin, CLAUDE_CONFIG_DIR: prior.cfg, CAIRN_ORCA: prior.orca, CAIRN_SELF: prior.self, CAIRN_HOST: prior.host })) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    forgetOrca();
     rmSync(tools, { recursive: true, force: true });
   }
 });

@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { loadConfig } from '../config.ts';
 import { commonDir, git, gitOk, gitTry } from '../git.ts';
 import { isDone, linearConfig, outsideBlockers, parentKeys, parseJson, readPlanImport } from '../linear.ts';
@@ -15,13 +16,15 @@ import { mutate, planCtx, type Opts, type Result } from '../shared.ts';
 import { cmdLinear, inputText, queueDone } from './linear.ts';
 import { cmdMergeCheck } from './merge.ts';
 import { cmdDecide, cmdNew } from './plans.ts';
-import { readSession, type Attempt, type SessionView } from '../sessions.ts';
+import { readSession, toolPhrase, type Attempt, type SessionView } from '../sessions.ts';
+import { hostFor, hostNamed, sh, type Card } from '../host.ts';
 import { workDir } from './brief.ts';
 import { approvePrdByBrief, cmdAdvance } from './stages.ts';
 import { listPlans } from './status.ts';
 
 const USAGE = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished (--proofs | --no-proofs) [--slug <slug>]
   | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | launch <plan> [--run <slug>] [--call "…"] | wait [<slug>] [--timeout <sec>] | land <plan> [--run <slug>]
+  | open <plan> [--run <slug>] | feed <log file> (stdin)
   | hold <plan> --why "…" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
 
 const dirOf = (ctx: Ctx) => join(commonDir(ctx.top), 'cairn', 'milestones');
@@ -111,6 +114,10 @@ export function cmdMilestone(ctx: Ctx, sub: string | undefined, arg: string | un
       return launch(ctx, arg, run, opts);
     case 'wait':
       return wait(ctx, arg, opts);
+    case 'open':
+      return openInOrca(ctx, arg, run);
+    case 'feed':
+      return feed(arg);
     case 'hold':
       return hold(ctx, arg, run, opts);
     case 'start':
@@ -323,7 +330,7 @@ export type Lane = {
 };
 
 /** A plan's latest launch and what its session is doing. `alive` false with no pull request: it ended short. */
-export type LaneSession = SessionView & { attempt: number; log: string };
+export type LaneSession = SessionView & { attempt: number; log: string; /** Set when the session runs in an Orca terminal. */ host?: 'orca' };
 
 /** Each plan of the run and where it stands: landed, held, ready to land, building, waiting, or free to start. */
 export function lanesOf(r: MilestoneRecord, rows: ReturnType<typeof listPlans>, sessions: ReadonlyMap<string, LaneSession> = new Map()): Lane[] {
@@ -334,8 +341,8 @@ export function lanesOf(r: MilestoneRecord, rows: ReturnType<typeof listPlans>, 
     // The tickets the plan builds: an epic's own key is the lane's key, not one of them.
     const base = { slug: p.slug, title: p.title, ...(key ? { key } : {}), issues: p.issues.filter((k) => k !== p.epic) };
     const done = landedBy.get(p.slug);
-    if (done) return { ...base, where: 'landed', ...(done.url ? { url: done.url } : {}) };
     const row = rows.find((x) => x.state.slug === p.slug);
+    if (done) return { ...base, where: 'landed', ...(done.url ? { url: done.url } : {}), ...(row?.worktree ? { worktree: row.worktree } : {}) };
     const s = row?.state;
     const at = { ...(s ? { stage: s.stage } : {}), ...(row?.worktree ? { worktree: row.worktree } : {}) };
     if (heldBy.has(p.slug)) return { ...base, ...at, where: 'held', why: heldBy.get(p.slug)! };
@@ -368,6 +375,7 @@ function next(ctx: Ctx, arg: string | undefined): Result {
   const r = load(ctx, arg);
   requireApproved(r);
   const v = view(ctx, r);
+  const host = hostFor(loadConfig(ctx.top, ctx.mainRoot), ctx.mainRoot)?.name;
   const lines = [
     `${r.milestone}: ${v.landed.length} of ${r.plans.length} plans landed${v.costUsd > 0 ? `, $${v.costUsd.toFixed(2)} spent of $${v.budgetTotalUsd}` : ''}.`,
     ...(v.toLand.length ? [`Land now: ${v.toLand.join(', ')} (cairn milestone land <plan>).`] : []),
@@ -377,10 +385,11 @@ function next(ctx: Ctx, arg: string | undefined): Result {
     ...(v.needsYou.length ? [`Waiting on you: ${v.needsYou.join(', ')} (answer in that plan's own session).`] : []),
     ...v.held.map((h) => `Held: ${h.slug}, ${h.why}.`),
     ...v.waiting.map((w) => `Waiting: ${w.slug}, on ${w.on.join(', ')}.`),
+    ...(host ? ['In Orca: each plan session runs in its own Orca terminal, and each plan\'s card on Orca\'s board says where it stands.'] : []),
     ...(v.done ? [v.landed.length ? `Nothing more can move: cairn milestone pr ${r.pullRequest ? 'updates' : 'opens'} the pull request to ${r.base}.` : 'Nothing can move, and no plan has landed.'] : []),
   ];
   const { lanes: _lanes, ...data } = v;
-  return { message: lines.join('\n'), data: { slug: r.slug, branch: r.branch, ...data } };
+  return { message: lines.join('\n'), data: { slug: r.slug, branch: r.branch, ...data, ...(host ? { host } : {}) } };
 }
 
 /** The status view: the lanes with each session read, and the run's cost; without an approval, the lanes alone. */
@@ -409,21 +418,28 @@ function view(ctx: Ctx, r: MilestoneRecord, persist = true) {
   const rows = rowsOf(ctx);
   const ends: { sessionId: string; usd?: number }[] = [];
   const sessions = new Map<string, LaneSession>();
+  const closed = new Set<string>();
+  const endedNow = new Set<string>();
   for (const a of latest(r).values()) {
     const seen = readSession(a);
     if (!seen.alive && a.endedAt === undefined) {
+      endedNow.add(a.plan);
       a.endedAt = now();
       if (seen.usd !== undefined) a.usd = seen.usd;
       ends.push({ sessionId: a.sessionId, ...(seen.usd !== undefined ? { usd: seen.usd } : {}) });
+      // Someone closed its terminal in Orca: a stop, not a crash. Asked only when the answer is kept.
+      if (persist && a.host && a.terminal && hostNamed(a.host).stopped(a.terminal) === true) closed.add(a.plan);
     }
-    sessions.set(a.plan, { ...seen, attempt: a.n, log: a.log });
+    sessions.set(a.plan, { ...seen, attempt: a.n, log: a.log, ...(a.host ? { host: a.host } : {}) });
   }
-  // Ended short twice: held, so nothing starts it a third time.
+  // Ended short twice, or stopped in Orca: held, so nothing starts it again. Only as it ends: a hold the user cleared stays cleared.
   const holds: { slug: string; why: string; at: string }[] = [];
   for (const l of lanesOf(r, rows, sessions)) {
     const se = l.session;
-    if (l.where !== 'running' || !se || se.alive || se.attempt < 2) continue;
-    const h = { slug: l.slug, why: `its session ended twice with no pull request (log: ${se.log})`, at: now() };
+    if (l.where !== 'running' || !se || se.alive || !endedNow.has(l.slug)) continue;
+    const why = closed.has(l.slug) ? `its terminal was closed in Orca (log: ${se.log})` : se.attempt >= 2 ? `its session ended twice with no pull request (log: ${se.log})` : undefined;
+    if (why === undefined) continue;
+    const h = { slug: l.slug, why, at: now() };
     (r.held ??= []).push(h);
     holds.push(h);
   }
@@ -445,12 +461,55 @@ function view(ctx: Ctx, r: MilestoneRecord, persist = true) {
   const waiting = lanes.flatMap((l) => (l.where === 'waiting' ? [{ slug: l.slug, on: l.on ?? [] }] : []));
   const toStart = canStart.slice(0, Math.max(0, cap - running.length - toRelaunch.length));
   const needsYou = rows.filter((x) => lanes.some((l) => l.slug === x.state.slug && l.where === 'running') && asking(x.state)).map((x) => x.state.slug);
+  if (persist) syncCards(ctx, r, lanes, needsYou, rows);
   // Ended sessions keep their cost on their launch; a running one is read live.
   const last = latest(r);
   const costUsd = (r.attempts ?? []).reduce((n, a) => n + (a.usd ?? (last.get(a.plan) === a ? (sessions.get(a.plan)?.usd ?? 0) : 0)), 0);
   // Nothing can move: every plan left is held, or waits on one that is, or on work outside the run.
   const done = !toLand.length && !toStart.length && !running.length && !toRelaunch.length;
   return { lanes, toLand, toRelaunch, toStart, running, held, waiting, needsYou, landed: r.landed.map((l) => l.slug), done, maxPlans: cap, budgetUsd: budget, budgetTotalUsd: budget * r.plans.length, costUsd: Math.round(costUsd * 100) / 100 };
+}
+
+/** What a plan's card on Orca's board says where it stands; undefined for a plan with no worktree to show. */
+export function cardOf(l: Lane, needsYou: boolean, s: { phases?: { tasks: { status: string }[] }[] } | undefined, branch: string): Card | undefined {
+  const issue = l.key ? { issue: l.key } : {};
+  const n = Number(/\/pull\/(\d+)/.exec(l.url ?? '')?.[1]);
+  const pr = n > 0 ? { pr: n } : {};
+  switch (l.where) {
+    case 'landed':
+      return { status: 'completed', comment: `Landed on ${branch}`, ...issue, ...pr };
+    case 'toLand':
+      return { status: 'in-review', comment: 'Ready to land', ...issue, ...pr, unread: true };
+    case 'held':
+      // People read the board: the log's path stays in cairn's own messages.
+      return { status: 'in-progress', comment: `Held: ${(l.why ?? '').replace(/ \(log: [^)]*\)$/, '')}`.slice(0, 200), ...issue, ...pr, unread: true };
+    case 'running': {
+      if (needsYou) return { status: 'in-progress', comment: 'Needs you', ...issue, unread: true };
+      const tasks = (s?.phases ?? []).flatMap((p) => p.tasks);
+      const stage = (l.stage ?? '').replace(/^./, (c) => c.toUpperCase());
+      return { status: 'in-progress', comment: tasks.length ? `${stage} ${tasks.filter((t) => t.status === 'done').length}/${tasks.length}` : stage, ...issue };
+    }
+    default:
+      return undefined;
+  }
+}
+
+/** Each plan's card on Orca's board, when cairn works through Orca: sent only when what it says changed. */
+function syncCards(ctx: Ctx, r: MilestoneRecord, lanes: Lane[], needsYou: string[], rows: ReturnType<typeof listPlans>) {
+  const host = hostFor(loadConfig(ctx.top, ctx.mainRoot), ctx.mainRoot);
+  if (host === undefined) return;
+  const said: Record<string, string> = {};
+  for (const l of lanes) {
+    if (!l.worktree) continue;
+    const c = cardOf(l, needsYou.includes(l.slug), rows.find((x) => x.state.slug === l.slug)?.state, r.branch);
+    if (!c) continue;
+    const sig = JSON.stringify(c);
+    if (r.cards?.[l.slug] !== sig && host.card(l.worktree, c)) said[l.slug] = sig;
+  }
+  if (Object.keys(said).length)
+    change(ctx, r.slug, (fresh) => {
+      fresh.cards = { ...fresh.cards, ...said };
+    });
 }
 
 /** The plan's agent waits on the person: at its approval stop, or asking. */
@@ -495,19 +554,112 @@ function launch(ctx: Ctx, arg: string | undefined, run: string | undefined, opts
   mkdirSync(dir, { recursive: true });
   const log = join(dir, `${n}.log`);
   const sessionId = randomUUID();
-  const out = openSync(log, 'a');
   // Never --bare: it would skip the plugin's hooks, and the guards with them.
   const args = ['-p', `/cairn:resume ${plan.slug}`, '--session-id', sessionId, '--permission-mode', 'auto', '--max-budget-usd', String(v.budgetUsd)];
-  const child = spawn(claudeBin(), args, { cwd: wt, detached: true, stdio: ['ignore', out, out] });
-  closeSync(out);
-  if (child.pid === undefined) throw new CliError(`could not start ${claudeBin()} for ${plan.slug} (see ${log})`);
-  child.unref();
-  const pid = child.pid;
-  change(ctx, r.slug, (fresh) => (fresh.attempts ??= []).push({ plan: plan.slug, n, sessionId, pid, startedAt: now(), log }));
+  const key = plan.epic ?? (plan.issues.length === 1 ? plan.issues[0] : undefined);
+  const host = hostFor(loadConfig(ctx.top, ctx.mainRoot), ctx.mainRoot);
+  const inHost = host?.startSession({ worktree: wt, title: `${key ? `${key} ` : ''}${plan.slug}`, command: sessionCommand(args, log), sessionId });
+  let pid: number;
+  if (inHost) pid = inHost.pid;
+  else {
+    const out = openSync(log, 'a');
+    const child = spawn(claudeBin(), args, { cwd: wt, detached: true, stdio: ['ignore', out, out] });
+    closeSync(out);
+    if (child.pid === undefined) throw new CliError(`could not start ${claudeBin()} for ${plan.slug} (see ${log})`);
+    child.unref();
+    pid = child.pid;
+  }
+  const where = host && inHost ? { host: host.name, terminal: inHost.handle } : {};
+  change(ctx, r.slug, (fresh) => (fresh.attempts ??= []).push({ plan: plan.slug, n, sessionId, pid, startedAt: now(), log, ...where }));
   return {
-    message: `${started}Launched ${plan.slug}'s session${n > 1 ? ` (run ${n})` : ''} in ${wt}. Its output goes to ${log}. cairn milestone wait returns when it needs you.`,
-    data: { slug: plan.slug, worktree: wt, attempt: n, sessionId, pid: child.pid, log },
+    message: `${started}Launched ${plan.slug}'s session${n > 1 ? ` (run ${n})` : ''} ${inHost ? 'in an Orca terminal' : 'in the background'}, in ${wt}. Its output goes to ${log}. cairn milestone wait returns when it needs you.`,
+    data: { slug: plan.slug, worktree: wt, attempt: n, sessionId, pid, log, ...where },
   };
+}
+
+/** This CLI, as a command line: the bundle, or what CAIRN_SELF names (tests). */
+const self = () => [process.execPath, process.env.CAIRN_SELF || process.argv[1] || 'cairn'];
+
+/** A session's shell command line for a workspace terminal: its stream turned into one line per step, on screen and in the log. */
+const sessionCommand = (args: string[], log: string) =>
+  `${[claudeBin(), ...args, '--verbose', '--output-format', 'stream-json'].map(sh).join(' ')} 2>&1 | ${[...self(), 'milestone', 'feed', log].map(sh).join(' ')}`;
+
+/** One line a person reads, from one line of a session's stream; undefined for what says nothing. */
+export function feedLine(line: string): string | undefined {
+  let o: Record<string, unknown>;
+  try {
+    o = JSON.parse(line) as Record<string, unknown>;
+  } catch {
+    return line.trim() || undefined;
+  }
+  if (o === null || typeof o !== 'object') return undefined;
+  const pad = typeof o.parent_tool_use_id === 'string' ? '    ' : '';
+  if (o.type === 'system' && o.subtype === 'init') return 'Session started';
+  if (o.type === 'assistant') {
+    const blocks = (o.message as { content?: unknown } | undefined)?.content;
+    const out = (Array.isArray(blocks) ? (blocks as Record<string, unknown>[]) : []).flatMap((b) => {
+      if (b.type === 'tool_use' && typeof b.name === 'string') return [`${pad}▸ ${toolPhrase(b.name, b.input)}`];
+      if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) return [`${pad}${b.text.trim().split('\n')[0]!.slice(0, 200)}`];
+      return [];
+    });
+    return out.length ? out.join('\n') : undefined;
+  }
+  if (o.type === 'result') {
+    const usd = typeof o.total_cost_usd === 'number' ? ` · $${o.total_cost_usd.toFixed(2)}` : '';
+    const said = typeof o.result === 'string' && o.result.trim() ? `\n${o.result.trim()}` : '';
+    return `${o.is_error === true ? 'Session stopped' : 'Session done'}${usd}${said}`;
+  }
+  return undefined;
+}
+
+/** Read a session's stream on stdin to its end: each step as a line, on screen and in the log. */
+function feed(log: string | undefined): Result {
+  if (!log) throw new CliError('usage: cairn milestone feed <log file> (reads a session stream on stdin)');
+  let last = '';
+  const say = (line: string) => {
+    // The closing result repeats the last thing the session said: once is enough.
+    const [head, ...said] = line.split('\n');
+    const t = said.join('\n') === last ? head! : line;
+    last = t.split('\n').at(-1)!;
+    writeSync(1, `${t}\n`);
+    appendFileSync(log, `${t}\n`);
+  };
+  const dec = new StringDecoder('utf8');
+  const buf = Buffer.alloc(64 * 1024);
+  let rest = '';
+  for (;;) {
+    let n = 0;
+    try {
+      n = readSync(0, buf, 0, buf.length, null);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EAGAIN') {
+        sleep(50);
+        continue;
+      }
+      if ((e as NodeJS.ErrnoException).code === 'EOF') break;
+      throw e;
+    }
+    if (n === 0) break;
+    rest += dec.write(buf.subarray(0, n));
+    for (let i = rest.indexOf('\n'); i >= 0; i = rest.indexOf('\n')) {
+      const t = feedLine(rest.slice(0, i));
+      rest = rest.slice(i + 1);
+      if (t !== undefined) say(t);
+    }
+  }
+  const t = feedLine(rest + dec.end());
+  if (t !== undefined) say(t);
+  return { message: '' };
+}
+
+/** Bring a plan's session terminal to the front in Orca. */
+function openInOrca(ctx: Ctx, arg: string | undefined, run: string | undefined): Result {
+  const r = load(ctx, run);
+  const plan = planOf(r, arg);
+  const a = latest(r).get(plan.slug);
+  if (!a?.host || !a.terminal) throw new Refusal(`${plan.slug} has no session in an Orca terminal`);
+  if (!hostNamed(a.host).show(a.terminal)) throw new Refusal(`Orca could not show ${plan.slug}'s terminal`, ['it may have been closed, or Orca restarted: look for it in Orca\'s sidebar']);
+  return { message: `Showing ${plan.slug}'s session in Orca.` };
 }
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
