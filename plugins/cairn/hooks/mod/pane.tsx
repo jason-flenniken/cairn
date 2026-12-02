@@ -2,7 +2,7 @@
 // state files and stop documents and re-reads `cairn status --all --json` only when one changed (NFR-01).
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, ProcessRunInit, RenderChildren, SessionStartInput, Timer } from 'claude-code'
-import type { CairnBoard, CairnPlanRow, CairnPlanState, CairnRecord, CairnView } from '../../types/index.d.ts'
+import type { CairnBoard, CairnMilestoneRun, CairnPlanRow, CairnPlanState, CairnRecord, CairnView } from '../../types/index.d.ts'
 import { LINGER_MS, readAgents, readFeed, readMain, readMainIdleSince, readTick } from './activity.ts'
 import { approvalCard, approvePress, confirmAndApprove, confirmAndSetLevel, INLINE_WAITING, readBackCard, waitingBlock } from './approval.tsx'
 import { levelOrStandard, readReadBack } from './approve.ts'
@@ -17,7 +17,8 @@ import { handsOffRows, isActive, list, waitingOn, phaseAt, phasesOf, planHeader,
 import { commonDir } from './heartbeat.ts'
 import { act, cells, clean, message, pluginVersion, shownVersion } from './util.ts'
 import { flushWakes, hasWakes, pause, plan, resume, stopNow, turnRunning, wakeChat } from './pause.ts'
-import { lastOwnPlan, ownPlan } from './own.ts'
+import { lastOwnPlan, ownPlan, ownRun } from './own.ts'
+import { keyOfRow, laneRows, progress, runHead, runLanes } from './lanes.tsx'
 import { inlineUsage, install as installUsage, limitsLine, modelLine, modelName, planLine, readUsage } from './usage.ts'
 import { primeLedger, readPlanUsage, trackLedger } from './ledger.ts'
 
@@ -37,6 +38,8 @@ const linearBoard = atom({ plugin: 'cairn', key: 'linearBoard' } as const, null 
 const linearNote = atom({ plugin: 'cairn', key: 'linearNote' } as const, null as string | null)
 const TABS = [['now', 'Now'], ['history', 'History'], ['records', 'Records'], ['changelog', 'Changelog']] as const
 const LINEAR_TAB = ['linear', 'Linear'] as const
+// The milestone run this session drives, as last read; null while it drives none.
+const run = atom({ plugin: 'cairn', key: 'run' } as const, null as CairnMilestoneRun | null)
 
 const PANE = 'cairn'
 const PANE_PREF = 'pane'
@@ -133,7 +136,28 @@ function watched(plans: CairnPlanRow[]): string[] {
     ...plans.filter(r => r.worktree && isActive(r)).flatMap(r => STOP_DOCS.map(doc => `${planDir(r)}/${doc}`)),
     ...['sdlc', 'feature', 'fix'].map(prefix => `${common}/refs/heads/${prefix}`),
     `${common}/worktrees`,
+    ...(runFile === undefined ? [] : [runFile]),
   ]
+}
+
+// The run record of the milestone run this session drives, and the run last read; undefined while it drives none.
+let runFile: string | undefined
+let runAsked: string | undefined
+
+/** Reads the run this session drives into the view's lanes; a failed read keeps what was there, no run clears it. */
+async function fetchRun($: EngineInterface): Promise<void> {
+  const slug = await ownRun($)
+  runAsked = slug
+  runFile = slug === undefined || common === undefined ? undefined : `${common}/cairn/milestones/${slug}.json`
+  if (slug === undefined) {
+    if ((await read($, run)) !== null) await update($, run, () => null)
+    return
+  }
+  const r = await cairn($, ['milestone', 'status', slug, '--json'], quick).catch(() => undefined)
+  const body = r?.json as { slug?: unknown; milestone?: unknown; approved?: unknown; lanes?: unknown } | undefined
+  if (r?.exitCode !== 0 || body === undefined || !Array.isArray(body.lanes)) return
+  const next: CairnMilestoneRun = { slug, milestone: typeof body.milestone === 'string' ? body.milestone : slug, approved: body.approved === true, lanes: body.lanes as CairnMilestoneRun['lanes'] }
+  await update($, run, () => next)
 }
 
 async function signature($: EngineInterface, paths: string[]): Promise<string> {
@@ -186,6 +210,7 @@ async function refresh($: EngineInterface): Promise<boolean> {
   // The session's own plan only: with several plans running, a guess would show (and approve) another session's.
   const next: CairnView = { plans, here: await ownPlan($, plans) }
   await update($, view, () => next)
+  await fetchRun($).catch(() => undefined)
   await showStatus($, next)
   await wakeMerged($, next).catch(() => undefined)
   const isSetUp = await hasLinear($, plans.find(p => p.state.slug === next.here)?.worktree)
@@ -235,6 +260,8 @@ async function poll($: EngineInterface): Promise<void> {
     const slug = shown !== undefined && isActive(shown) ? shown.state.slug : undefined
     await trackActive($, common, slug, !!shown?.state.paused).catch(() => undefined)
     await trackGit($, common, await isWorking($)).catch(() => undefined)
+    // A run bound by a command that changed no file is read now.
+    if ((await ownRun($)) !== runAsked) seen = undefined
     const before = watched(current?.plans ?? [])
     const stamp = await signature($, before)
     if (stamp === seen && !isRetrying) return
@@ -269,6 +296,9 @@ async function findRepo($: EngineInterface): Promise<void> {
   const v = await read($, view)
   seen = await signature($, watched(v?.plans ?? []))
 }
+
+/** A plan's Linear key and a space; empty with none. */
+const keyLead = (r: CairnPlanRow) => { const k = keyOfRow(r); return k === undefined ? '' : `${k} ` }
 
 /** An UP NEXT task's first ticket key and a space; empty with no key. */
 const ticket = (keys?: string[]) => (keys?.[0] === undefined || clean(keys[0]) === '' ? '' : `${clean(keys[0])} `)
@@ -411,10 +441,13 @@ export function install(on: On): void {
     // The terminal draws text as a grid of cells; desktop, the editor and the phone draw it proportional, spaces collapsed.
     const isGrid = e.surface === 'terminal'
     const here = v?.plans.find(r => r.state.slug === v.here)
+    // Driving a run, the session has no plan of its own: the run's plans show as lanes, not as other plans.
+    const driven = here === undefined ? await read($, run) : null
+    const inRun = new Set(driven?.lanes.map(l => l.slug) ?? [])
     const accent = STAGE_COLOR[here?.state.stage ?? ''] ?? 'cyan'
-    const waiting = waitingOn(v?.plans ?? [], here?.state.slug)
+    const waiting = waitingOn(v?.plans ?? [], here?.state.slug).filter(r => !inRun.has(r.state.slug))
     // The waiting plans have their own block; the plain other-plans lines are for the rest.
-    const others = (v?.plans ?? []).filter(r => r !== here && isActive(r) && !waiting.includes(r))
+    const others = (v?.plans ?? []).filter(r => r !== here && isActive(r) && !waiting.includes(r) && !inRun.has(r.state.slug))
     // Inline, the block lists a few waiting plans a row each; those past that are counted with the other plans.
     const waitingRows = isInline ? Math.min(waiting.length, INLINE_WAITING) : 0
     const othersCount = others.length + (isInline ? waiting.length - waitingRows : 0)
@@ -653,7 +686,14 @@ export function install(on: On): void {
       // A closed plan still shows while it waits on a stop (the ship approved again after code changed).
       here !== undefined && (isActive(here) || here.ready !== undefined)
         ? await planLines(here)
-        : [
+        : driven !== null
+          ? [
+              // Inline, the head and the buttons row take two of the seven rows; the lanes get what is left.
+              <Text key="run:head" bold wrap="truncate-end">{runHead(driven)}</Text>,
+              ...laneRows($, ui, runLanes(driven, v?.plans ?? []), isInline, INLINE_ROWS - 2 - othersRows - waitingRows - barLines.length, e.props.bodyColumns - 2),
+              <Box key="buttons" flexDirection="row" gap={1}>{status}</Box>,
+            ]
+          : [
             <Box key="idle" flexDirection="column">
               <Text key="head" bold>cairn</Text>
               <Text key="none" dimColor wrap="truncate-end">{others.length + waiting.length > 0 ? 'This session is not in a plan.' : 'No plan in progress. Start one with /cairn:new.'}</Text>
@@ -670,7 +710,7 @@ export function install(on: On): void {
           <Text bold>Other active plans</Text>
           {others.map(r => (
             <Box key={`plan:${r.state.slug}`} flexDirection="row" gap={1}>
-              <Text wrap="truncate-end">{`${r.state.title ?? r.state.slug} · ${stageOf(r.state, r.prOpen)} · ${r.next?.text ?? ''}`}</Text>
+              <Text wrap="truncate-end">{`${keyLead(r)}${r.state.title ?? r.state.slug} · ${progress(r)} · ${r.next?.text ?? ''}`}</Text>
               <Button key={`resume:${r.state.slug}`} label="Resume" onPress={() => act($, () => resumeOther($, r.state.slug))} />
             </Box>
           ))}

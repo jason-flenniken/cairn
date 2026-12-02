@@ -5,7 +5,7 @@ import type { EngineInterface, On, ProcessRunInit } from 'claude-code'
 import type { CairnReadBack, CairnRun } from '../../types/index.d.ts'
 import { cairn } from './cli.ts'
 import { commonDir } from './heartbeat.ts'
-import { claimPlan, hereSlug, isInferred, namedPlan, ownPlan } from './own.ts'
+import { claimPlan, claimRun, hereSlug, isInferred, namedPlan, ownPlan, ownRun, releaseRun } from './own.ts'
 import { wakeChat } from './pause.ts'
 import { pluginVersion } from './util.ts'
 
@@ -131,7 +131,7 @@ function cairnWithSecret($: EngineInterface, args: string[], cwd: string): Promi
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
-export type PlanState = { slug?: string; stage?: string; approvals?: Record<string, unknown> }
+export type PlanState = { slug?: string; stage?: string; milestone?: string; approvals?: Record<string, unknown> }
 type PlanRow = { state?: PlanState; worktree?: string; ready?: { kind?: string }; readyError?: string }
 
 /** Every plan, from `cairn status --all --json` run where the session is. */
@@ -258,15 +258,45 @@ export const ALREADY_APPROVED = 'Already approved from the pane'
 // The cairn program as a command word (`cairn …`, `…/bin/cairn …`), not a folder named cairn in a path.
 const RUNS_CAIRN = /(^|[\s;&|(])(\S*\/)?cairn(\s|$)/
 
-/** Makes the one plan whose worktree a cairn command names the session's own, when it has none yet. */
+// `cairn milestone <sub> [<arg>]`: status, next, approve and pr name the run; start, land and hold name a plan and
+// the run only with --run.
+const MILESTONE_CMD = /(^|[\s;&|(])(\S*\/)?cairn\s+milestone(?:\s+(new|status|next|approve|start|land|hold|pr))?(?:\s+([a-z0-9][a-z0-9-]*))?/
+const RUN_FLAG = /--run[\s=]+([a-z0-9][a-z0-9-]*)/
+
+/** The run a `cairn milestone` command works on, as the CLI resolves it; undefined for any other command. */
+async function runOfCommand($: EngineInterface, command: string): Promise<string | undefined> {
+  const m = MILESTONE_CMD.exec(command)
+  if (m === null) return undefined
+  const sub = m[3] ?? 'status'
+  const named = ['status', 'next', 'approve', 'pr'].includes(sub) ? m[4] : RUN_FLAG.exec(command)?.[1]
+  const r = await cairn($, ['milestone', 'status', ...(named === undefined ? [] : [named]), '--json'], quick)
+  const slug = (r.json as { slug?: unknown } | undefined)?.slug
+  return r.exitCode === 0 && typeof slug === 'string' ? slug : undefined
+}
+
+/**
+ * A `cairn milestone` command makes its run the one the session drives; any other cairn command makes the one plan
+ * whose worktree it names the session's own, when it has none yet.
+ */
 async function bindFromCommand($: EngineInterface, command: string): Promise<void> {
+  if (MILESTONE_CMD.test(command)) {
+    // A session in a plan's worktree runs that plan, never the run: a plan's own session may look at its run.
+    if (hereSlug(await planRows($), await $.session.cwd().catch(() => '')) !== undefined) return
+    const run = await runOfCommand($, command)
+    if (run !== undefined) await claimRun($, run)
+    return
+  }
   // A command with no path names no worktree; it runs in the session's folder, which counts only while that is
   // how the session got its plan: no status read for it otherwise.
   const isHere = !command.includes('/')
-  if (isHere && !(await isInferred($))) return
+  if (isHere && !(await isInferred($)) && (await ownRun($)) === undefined) return
   const rows = await planRows($)
   const slug = isHere ? hereSlug(rows, await $.session.cwd().catch(() => '')) : namedPlan(rows, command)
-  if (slug !== undefined) await claimPlan($, slug, rows)
+  if (slug === undefined) return
+  // A plan outside the run the session drives ends that drive: the session has moved on to its own plan.
+  const run = await ownRun($)
+  if (run !== undefined && rows.find(r => r.state?.slug === slug)?.state?.milestone !== run) await releaseRun($)
+  await claimPlan($, slug, rows)
 }
 
 export function install(on: On): void {
@@ -291,7 +321,10 @@ export function install(on: On): void {
     const rows = asked.length > 0 ? await planRows($).catch(() => undefined) : undefined
     // A session with no plan of its own yet takes the plan its first tagged question names, before it shows,
     // so the pane shows that plan's stop while the question is open.
+    // A plan of a run is approved by its brief, never by a PRD question: asking one ends any drive of a run.
+    if (asked.some(t => t.kind === 'prd')) await releaseRun($)
     if (rows !== undefined) for (const tag of asked) if (!tag.milestone) await claimPlan($, tag.slug, rows)
+    for (const tag of asked) if (tag.milestone) await claimRun($, tag.slug)
     if (asked.length > 0 && asked.length === e.questions.length && asked.every(t => t.kind !== undefined)) {
       if (rows !== undefined && asked.every(t => isApproved(rows, t.slug, t.kind as Kind))) return answeredEarly()
       const waiting = new Set(asked.filter(t => rows === undefined || !isApproved(rows, t.slug, t.kind as Kind)).map(t => `${t.kind} ${t.slug}`))

@@ -14175,7 +14175,7 @@ function cmdMilestone(ctx, sub, arg, opts, io) {
     case void 0:
     case "status": {
       const r = load(ctx, arg);
-      return { message: briefText(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: void 0 } };
+      return { message: briefText(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: void 0, lanes: lanesOf(r, rowsOf(ctx)) } };
     }
     case "approve":
       return approve(ctx, arg, opts, io);
@@ -14355,6 +14355,35 @@ Landed ${plan2.slug} on ${r.branch}.${queued ? ` ${queued} Linear update${queued
     data: { slug: plan2.slug, worktree: row.worktree, landed: [...landed], canStart: next2, left, linearQueued: queued }
   };
 }
+function lanesOf(r, rows) {
+  const landedBy = new Map(r.landed.map((l) => [l.slug, l]));
+  const heldBy = new Map((r.held ?? []).map((h) => [h.slug, h.why]));
+  return r.plans.map((p) => {
+    const key2 = p.epic ?? (p.issues.length === 1 ? p.issues[0] : void 0);
+    const base2 = { slug: p.slug, title: p.title, ...key2 ? { key: key2 } : {}, issues: p.issues.filter((k) => k !== p.epic) };
+    const done = landedBy.get(p.slug);
+    if (done) return { ...base2, where: "landed", ...done.url ? { url: done.url } : {} };
+    const row = rows.find((x) => x.state.slug === p.slug);
+    const s = row?.state;
+    const at = { ...s ? { stage: s.stage } : {}, ...row?.worktree ? { worktree: row.worktree } : {} };
+    if (heldBy.has(p.slug)) return { ...base2, ...at, where: "held", why: heldBy.get(p.slug) };
+    if (s?.pullRequest) {
+      const pr = s.pullRequest;
+      return pr.draft ? { ...base2, ...at, where: "held", why: `its pull request is a draft with ${pr.notDone ?? "something"} not done (${pr.url})`, url: pr.url } : { ...base2, ...at, where: "toLand", url: pr.url };
+    }
+    if (s && row?.worktree) return s.paused ? { ...base2, ...at, where: "held", why: "the plan is paused" } : { ...base2, ...at, where: "running" };
+    if (p.waitsOn.length) return { ...base2, where: "waiting", on: p.waitsOn };
+    const after = p.after.filter((a) => !landedBy.has(a));
+    return after.length ? { ...base2, where: "waiting", on: after } : { ...base2, where: "canStart" };
+  });
+}
+function rowsOf(ctx) {
+  try {
+    return listPlans(ctx);
+  } catch {
+    return [];
+  }
+}
 function next(ctx, arg) {
   const r = load(ctx, arg);
   requireApproved(r);
@@ -14367,24 +14396,13 @@ function next(ctx, arg) {
   } catch {
   }
   const landed = new Set(r.landed.map((l) => l.slug));
-  const heldBy = new Map((r.held ?? []).map((h) => [h.slug, h.why]));
   const session = (slug, wt) => `cd ${wt} && claude -p "/cairn:resume ${slug}" --permission-mode auto --max-budget-usd ${budget}`;
-  const toLand = [];
-  const running = [];
-  const held = [];
-  const canStart = [];
-  const waiting = [];
-  for (const p of r.plans) {
-    if (landed.has(p.slug)) continue;
-    const row = rows.find((x) => x.state.slug === p.slug);
-    const s = row?.state;
-    if (heldBy.has(p.slug)) held.push({ slug: p.slug, why: heldBy.get(p.slug) });
-    else if (s?.pullRequest) s.pullRequest.draft ? held.push({ slug: p.slug, why: `its pull request is a draft with ${s.pullRequest.notDone ?? "something"} not done (${s.pullRequest.url})` }) : toLand.push(p.slug);
-    else if (s && row?.worktree) s.paused ? held.push({ slug: p.slug, why: "the plan is paused" }) : running.push({ slug: p.slug, stage: s.stage, worktree: row.worktree, session: session(p.slug, row.worktree) });
-    else if (p.waitsOn.length) waiting.push({ slug: p.slug, on: p.waitsOn });
-    else if (p.after.some((a) => !landed.has(a))) waiting.push({ slug: p.slug, on: p.after.filter((a) => !landed.has(a)) });
-    else canStart.push(p.slug);
-  }
+  const lanes = lanesOf(r, rows);
+  const toLand = lanes.filter((l) => l.where === "toLand").map((l) => l.slug);
+  const running = lanes.flatMap((l) => l.where === "running" && l.worktree ? [{ slug: l.slug, stage: l.stage ?? "", worktree: l.worktree, session: session(l.slug, l.worktree) }] : []);
+  const held = lanes.flatMap((l) => l.where === "held" ? [{ slug: l.slug, why: l.why ?? "" }] : []);
+  const canStart = lanes.filter((l) => l.where === "canStart").map((l) => l.slug);
+  const waiting = lanes.flatMap((l) => l.where === "waiting" ? [{ slug: l.slug, on: l.on ?? [] }] : []);
   const toStart = canStart.slice(0, Math.max(0, cap - running.length));
   const done = !toLand.length && !toStart.length && !running.length;
   const lines = [

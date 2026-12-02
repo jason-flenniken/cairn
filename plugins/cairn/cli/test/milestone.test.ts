@@ -178,6 +178,17 @@ test('milestone start: the plan begins from the milestone branch with its PRD bu
   const d = n.data as { toStart: string[]; running: { slug: string; worktree: string; session: string }[] };
   assert.match(n.message, /^Building: sav-100-checkout \(plan\)\.$/m);
   assert.deepEqual([d.toStart, d.running.map((x) => x.slug)], [[], ['sav-100-checkout']]);
+  type L = { slug: string; key?: string; issues: string[]; where: string; stage?: string; on?: string[] };
+  const lanes = (ok(repo, 'milestone', 'status').data as { lanes: L[] }).lanes;
+  assert.deepEqual(
+    lanes.map((l) => [l.slug, l.key, l.where, l.stage ?? l.on?.join(',')]),
+    [
+      ['sav-100-checkout', 'SAV-100', 'running', 'plan'],
+      ['sav-110-receipts', 'SAV-110', 'waiting', 'sav-100-checkout'],
+    ],
+    'each plan a lane, led by its epic key',
+  );
+  assert.deepEqual(lanes[0].issues, ['SAV-101', 'SAV-102'], 'the tickets under the epic, not the epic itself');
   assert.equal(d.running[0].session, `cd ${first} && claude -p "/cairn:resume sav-100-checkout" --permission-mode auto --max-budget-usd 15`);
   // A session that ended with no pull request is held with the reason, and released again.
   assert.match(ok(repo, 'milestone', 'hold', 'sav-100-checkout', '--why', 'its session ended twice with no pull request').message, /Holding sav-100-checkout/);
@@ -205,6 +216,8 @@ test('milestone land: a draft stays out, a ready plan lands, and the next plan c
   assert.match(readFileSync(gh.log, 'utf8'), /pr merge feature\/sav-100-checkout --merge --match-head-commit [0-9a-f]{40}/);
   assert.doesNotMatch(r.message, /gh pr merge/, 'no hint to merge by hand');
   assert.match(ok(repo, 'milestone', 'land', 'sav-100-checkout').message, /already landed/);
+  const landedLane = (ok(repo, 'milestone', 'status').data as { lanes: { slug: string; where: string }[] }).lanes[0];
+  assert.deepEqual([landedLane.slug, landedLane.where], ['sav-100-checkout', 'landed']);
 
   const second = (ok(repo, 'milestone', 'start', 'sav-110-receipts').data as { worktree: string }).worktree;
   const s = loadState(pd(second, 'sav-110-receipts'));
