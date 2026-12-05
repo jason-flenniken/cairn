@@ -687,6 +687,8 @@ export interface FollowupInfo {
   text: string;
   area: string;
   hardening: boolean;
+  /** Must be fixed before the plan's milestone closes: filed into that milestone. */
+  blocksMilestone?: boolean;
   linear?: string;
 }
 
@@ -695,36 +697,66 @@ export function followupsFor(pc: PlanCtx, slug: string): FollowupInfo[] {
   try {
     return collectSuggestions(pc.ctx)
       .filter((x) => x.open && x.slug === slug)
-      .map((x) => ({ key: x.key, text: x.text, area: x.area, hardening: x.hardening, ...(x.linear ? { linear: x.linear } : {}) }));
+      .map((x) => ({ key: x.key, text: x.text, area: x.area, hardening: x.hardening, ...(x.blocksMilestone ? { blocksMilestone: true } : {}), ...(x.linear ? { linear: x.linear } : {}) }));
   } catch {
     return [];
   }
 }
 
-/** Which open follow-ups a close files in Linear, and how many hardening items stay in cairn. */
+/**
+ * Which open follow-ups a close files in Linear, and how many hardening items stay in cairn. A follow-up marked
+ * blocks-milestone is filed even when it is a hardening item, unless filing is off.
+ */
 export function followupsToFile(mode: 'ordinary' | 'all' | 'none' | undefined, followups: FollowupInfo[]): { filed: FollowupInfo[]; keptHardening: number } {
   const m = mode ?? 'ordinary';
-  const filed = m === 'none' ? [] : m === 'all' ? followups : followups.filter((f) => !f.hardening);
-  return { filed, keptHardening: m === 'all' ? 0 : followups.filter((f) => f.hardening && !f.linear).length };
+  const filed = m === 'none' ? [] : m === 'all' ? followups : followups.filter((f) => !f.hardening || f.blocksMilestone);
+  return { filed, keptHardening: m === 'all' ? 0 : followups.filter((f) => f.hardening && !f.blocksMilestone && !f.linear).length };
 }
+
+/** The issue a follow-up links back to: the plan's epic, else the one parent its issues share, else its only issue. */
+export function followUpParent(l: Pick<LinearLink, 'epic' | 'issues' | 'known'>): string | undefined {
+  if (l.epic) return l.epic;
+  const taken = l.issues.filter((i) => !i.released);
+  const parents = [...new Set(taken.map((i) => i.parent).filter((p): p is string => !!p))];
+  if (parents.length === 1) return parents[0];
+  return taken.length === 1 ? taken[0].key : undefined;
+}
+
+/**
+ * Where one filed follow-up goes. With `linear.followUpProject` set, ordinary follow-ups go to that project with no
+ * milestone, so the plan's milestone counts planned work only. A blocks-milestone follow-up stays in the plan's
+ * project and milestone, with the blocks-milestone label. Without the setting, every follow-up goes where the plan is.
+ */
+export function followUpPlacement(cfg: LinearConfig | undefined, l: Pick<LinearLink, 'project' | 'milestone'>, f: Pick<FollowupInfo, 'blocksMilestone'>): { project?: string; milestone?: string; labels: string[] } {
+  const label = cfg?.blocksMilestoneLabel ?? BLOCKS_MILESTONE_LABEL;
+  if (f.blocksMilestone)
+    return { ...(l.project ? { project: l.project } : {}), ...(l.milestone ? { milestone: l.milestone } : {}), labels: [FOLLOW_UP_LABEL, label] };
+  if (cfg?.followUpProject) return { project: cfg.followUpProject, labels: [FOLLOW_UP_LABEL] };
+  return { ...(l.project ? { project: l.project } : {}), ...(l.milestone ? { milestone: l.milestone } : {}), labels: [FOLLOW_UP_LABEL] };
+}
+
+export const FOLLOW_UP_LABEL = 'cairn-follow-up';
+export const BLOCKS_MILESTONE_LABEL = 'blocks-milestone';
 
 function onClose(pc: PlanCtx, s: State, followups: FollowupInfo[]): void {
   const l = s.linear!;
   const taken = takenIssues(l);
   // Hardening items stay in cairn by default, where a later plan on the same files is offered them; Linear gets the ordinary ones.
-  const { filed, keptHardening } = followupsToFile(linearConfig(pc.cfg)?.fileFollowUps, followups);
+  const cfg = linearConfig(pc.cfg);
+  const { filed, keptHardening } = followupsToFile(cfg?.fileFollowUps, followups);
+  const parent = followUpParent(l);
   for (const f of filed) {
     if (f.linear) continue;
+    const place = followUpPlacement(cfg, l, f);
     queueWrite(l, {
       kind: 'createIssue',
       target: f.key,
       payload: {
         team: l.team,
         title: f.text.split('\n')[0].slice(0, 120),
-        description: `${f.text}\n\nFollow-up from cairn plan "${s.title}" (\`${s.branch}\`), ${f.hardening ? 'hardening' : f.area}.`,
-        ...(l.project ? { project: l.project } : {}),
-        ...(l.milestone ? { milestone: l.milestone } : {}),
-        labels: ['cairn-follow-up'],
+        description: `${f.text}\n\nFollow-up from cairn plan "${s.title}" (\`${s.branch}\`)${parent ? ` for ${parent}` : ''}, ${f.hardening ? 'hardening' : f.area}.${f.blocksMilestone ? `\n\nMust be fixed before${l.milestone ? ` ${l.milestone}` : ' the milestone'} closes.` : ''}`,
+        ...place,
+        ...(parent ? { relatedTo: [parent] } : {}),
       },
       why: `open follow-up ${f.key}`,
       dedupe: `create:${f.key}`,
@@ -736,7 +768,7 @@ function onClose(pc: PlanCtx, s: State, followups: FollowupInfo[]): void {
       `**${s.title}** is closed${l.pr ? ` (${l.pr})` : ''}.`,
       `Built: ${taken.map((i) => `${i.key} ${i.title}`).join('; ') || 'nothing from Linear'}.`,
       ...(left.length ? [`Left for later: ${left.map((i) => `${i.key} (${i.released!.reason})`).join('; ')}.`] : []),
-      ...(filed.filter((f) => !f.linear).length ? [`Follow-ups filed: ${filed.filter((f) => !f.linear).length}.`] : []),
+      ...(filed.filter((f) => !f.linear).length ? [`Follow-ups filed: ${filed.filter((f) => !f.linear).length}${filed.some((f) => !f.linear && f.blocksMilestone) ? `, ${filed.filter((f) => !f.linear && f.blocksMilestone).length} of them must be fixed before the milestone closes` : ''}.`] : []),
       ...(keptHardening ? [`${keptHardening} hardening item${keptHardening === 1 ? '' : 's'} left in cairn.`] : []),
     ].join('\n\n');
     queueWrite(l, { kind: 'statusUpdate', target: l.project, payload: { type: 'project', project: l.project, health: 'onTrack', body }, why: `project update for "${l.project}"`, dedupe: `update:${s.slug}`, needsApproval: true });

@@ -22,6 +22,7 @@ A plan closes with at most 5 open recommended follow-ups from itself. Run `cairn
 - Group related ones into a high-level item (for example many missing-test notes become "add more detailed tests for the pane"): `cairn suggest merge <key> <key>... --area <a> --text "<high-level item>"`. The merged ones show as merged; the new item is the one left open.
 - Duplicates: merge them too. Trivia: `cairn suggest resolve <key> --dismiss --note "<reason>"`.
 - Hardening items (marked `[hardening]`) are not counted toward the 5 and are merged only with each other.
+- On a plan with Linear issues: mark the few that must be fixed before the plan's milestone closes (a security or privacy hole, or behaviour that is broken for people) with `cairn suggest block <key>...`. They are filed into the milestone with the `blocks-milestone` label; every other follow-up goes to the follow-up project when `linear.followUpProject` is set. Mark sparingly: tests, tidy-ups, polish and docs never block.
 - Keep a list of what was dropped (merged away or dismissed) for the record.
 Follow-ups declined twice, or older than 60 days, expire on their own and need nothing.
 
