@@ -24,9 +24,11 @@ export interface ListedSuggestion extends Suggestion {
   status: FollowupStatus;
   declined: number;
   hardening: boolean;
+  /** Marked to be fixed before the plan's Linear milestone closes, when it was added or later (`suggest block`). */
+  blocksMilestone: boolean;
 }
 
-const isMarker = (x: Suggestion): boolean => !!x.resolves || !!x.declines;
+const isMarker = (x: Suggestion): boolean => !!x.resolves || !!x.declines || !!x.blocks;
 
 /** Every plan's state: branches and worktrees first, then closed plans in this checkout. Deduped by slug. */
 function allStates(ctx: Ctx): State[] {
@@ -54,6 +56,7 @@ export function collectSuggestions(ctx: Ctx, at: number = Date.now()): ListedSug
   const merged = new Set(all.flatMap((x) => x.merges ?? []));
   const declines = new Map<string, number>();
   for (const x of all) if (x.declines) declines.set(x.declines, (declines.get(x.declines) ?? 0) + 1);
+  const blocked = new Set(all.map((x) => x.blocks).filter((b): b is string => !!b));
   return states.flatMap((s) =>
     (s.suggestions ?? []).filter((x) => !isMarker(x)).map((x) => {
       const key = `${s.slug}:${x.id}`;
@@ -62,7 +65,7 @@ export function collectSuggestions(ctx: Ctx, at: number = Date.now()): ListedSug
       const old = at - Date.parse(x.at) > MAX_AGE_DAYS * 86_400_000;
       // Hardening items never expire: they wait until someone works them.
       const status: FollowupStatus = closed.has(key) ? 'closed' : merged.has(key) ? 'merged' : !hardening && (declined >= MAX_DECLINES || old) ? 'expired' : 'open';
-      return { ...x, slug: s.slug, key, open: status === 'open', status, declined, hardening };
+      return { ...x, slug: s.slug, key, open: status === 'open', status, declined, hardening, blocksMilestone: !!x.blocksMilestone || blocked.has(key) };
     }),
   );
 }
@@ -77,7 +80,7 @@ export function openSuggestionCount(ctx: Ctx): number {
 }
 
 const USAGE =
-  'usage: cairn suggest add --area <a> [--where <glob>]... (--text <t> | --text-file <f>) [--from <f>] [--kind hardening] | list [--open] [--for <glob>]... [--json] | resolve <slug>:<id> [--dismiss] [--note <t>] | merge <key> <key>... --area <a> [--where <glob>]... --text <t> | decline <key>...';
+  'usage: cairn suggest add --area <a> [--where <glob>]... (--text <t> | --text-file <f>) [--from <f>] [--kind hardening] [--blocks-milestone] | list [--open] [--for <glob>]... [--json] | resolve <slug>:<id> [--dismiss] [--note <t>] | merge <key> <key>... --area <a> [--where <glob>]... --text <t> [--blocks-milestone] | decline <key>... | block <key>...';
 
 export function cmdSuggest(ctx: Ctx, action: string | undefined, arg: string | undefined, opts: Opts, more: string[] = []): Result {
   if (action === 'add') return suggestAdd(ctx, opts);
@@ -85,6 +88,7 @@ export function cmdSuggest(ctx: Ctx, action: string | undefined, arg: string | u
   if (action === 'resolve') return suggestResolve(ctx, arg, opts);
   if (action === 'merge') return suggestMerge(ctx, [arg, ...more].filter((k): k is string => !!k), opts);
   if (action === 'decline') return suggestDecline(ctx, [arg, ...more].filter((k): k is string => !!k));
+  if (action === 'block') return suggestBlock(ctx, [arg, ...more].filter((k): k is string => !!k));
   throw new CliError(USAGE);
 }
 
@@ -92,7 +96,7 @@ export function cmdSuggest(ctx: Ctx, action: string | undefined, arg: string | u
  * Add one follow-up to a plan's state (inside `mutate`). `suggest add`, `task report` and `review record` all go through
  * here. With `dedupe`, returns undefined when the same text from the same source is already there, so recording a report twice adds nothing.
  */
-export function logFollowUp(s: State, item: { area: Suggestion['area']; text: string; where: string[]; from: Suggestion['from']; kind?: 'hardening' }, dedupe = false): Suggestion | undefined {
+export function logFollowUp(s: State, item: { area: Suggestion['area']; text: string; where: string[]; from: Suggestion['from']; kind?: 'hardening'; blocksMilestone?: boolean }, dedupe = false): Suggestion | undefined {
   if (dedupe && (s.suggestions ?? []).some((x) => !isMarker(x) && x.text === item.text && x.from === item.from)) return undefined;
   return pushSuggestion(s, item);
 }
@@ -109,7 +113,7 @@ function suggestAdd(ctx: Ctx, opts: Opts): Result {
   if (kind && !list(opts.where).length) throw new CliError('--kind hardening needs at least one --where glob: the item is found later by path');
   const pc = planCtx(ctx);
   return mutate(pc, undefined, (s) => {
-    const { id } = logFollowUp(s, { area: area as Suggestion['area'], text, where: list(opts.where), from: from as Suggestion['from'], ...(kind ? { kind: 'hardening' as const } : {}) })!;
+    const { id } = logFollowUp(s, { area: area as Suggestion['area'], text, where: list(opts.where), from: from as Suggestion['from'], ...(kind ? { kind: 'hardening' as const } : {}), ...(opts['blocks-milestone'] ? { blocksMilestone: true } : {}) })!;
     return { message: `${s.slug}:${id}`, data: { id, key: `${s.slug}:${id}` } };
   });
 }
@@ -120,7 +124,7 @@ function suggestList(ctx: Ctx, opts: Opts): Result {
   const lines: string[] = [];
   for (const area of SUGGESTION_AREAS)
     for (const x of rows.filter((r) => r.area === area))
-      lines.push(`- [${area}] ${x.text} (${x.key}, noted ${x.at.slice(0, 10)})${x.where.length ? ` — ${x.where.join(', ')}` : ''}${x.hardening ? ' [hardening]' : ''}${x.open ? '' : ` [${x.status}]`}`);
+      lines.push(`- [${area}] ${x.text} (${x.key}, noted ${x.at.slice(0, 10)})${x.where.length ? ` — ${x.where.join(', ')}` : ''}${x.hardening ? ' [hardening]' : ''}${x.blocksMilestone ? ' [blocks milestone]' : ''}${x.open ? '' : ` [${x.status}]`}`);
   return {
     message: lines.length ? lines.join('\n') : opts.open ? 'No open suggestions.' : 'No suggestions.',
     data: { suggestions: rows, open: rows.filter((x) => x.open).length },
@@ -172,7 +176,9 @@ function suggestMerge(ctx: Ctx, keys: string[], opts: Opts): Result {
   const where = list(opts.where).length ? list(opts.where) : [...new Set(targets.flatMap((t) => t.where))];
   const pc = planCtx(ctx);
   return mutate(pc, undefined, (s) => {
-    const { id } = pushSuggestion(s, { area: area as Suggestion['area'], text, where, from: 'plan', ...(hardening ? { kind: 'hardening' as const } : {}), merges: targets.map((t) => t.key) });
+    // A group keeps the mark when any item in it blocks the milestone.
+    const blocks = !!opts['blocks-milestone'] || targets.some((t) => t.blocksMilestone);
+    const { id } = pushSuggestion(s, { area: area as Suggestion['area'], text, where, from: 'plan', ...(hardening ? { kind: 'hardening' as const } : {}), ...(blocks ? { blocksMilestone: true } : {}), merges: targets.map((t) => t.key) });
     return { message: `Merged ${targets.length} into ${s.slug}:${id}.`, data: { id, key: `${s.slug}:${id}` } };
   });
 }
@@ -184,5 +190,20 @@ function suggestDecline(ctx: Ctx, keys: string[]): Result {
     for (const t of targets) pushSuggestion(s, { area: t.area, text: `Declined ${t.key}`, where: t.where, from: 'user', declines: t.key });
     const expired = targets.filter((t) => t.declined + 1 >= MAX_DECLINES);
     return { message: `Declined ${targets.length}.${expired.length ? ` Now expired: ${expired.map((t) => t.key).join(', ')}.` : ''}` };
+  });
+}
+
+/**
+ * Marks open follow-ups as blocking the plan's milestone: at close they are filed into that milestone with the
+ * blocks-milestone label instead of the follow-up project. Use it for the few that must be fixed before the milestone
+ * closes (security, privacy, broken behaviour).
+ */
+function suggestBlock(ctx: Ctx, keys: string[]): Result {
+  const targets = openTargets(ctx, [...new Set(keys)]).filter((t) => !t.blocksMilestone);
+  const pc = planCtx(ctx);
+  if (!targets.length) return { message: 'Already marked.' };
+  return mutate(pc, undefined, (s) => {
+    for (const t of targets) pushSuggestion(s, { area: t.area, text: `Blocks the milestone: ${t.key}`, where: t.where, from: 'user', blocks: t.key });
+    return { message: `Marked ${targets.length} as blocking the milestone: ${targets.map((t) => t.key).join(', ')}.` };
   });
 }

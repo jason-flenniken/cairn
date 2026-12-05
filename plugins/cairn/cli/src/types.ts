@@ -228,6 +228,10 @@ export interface Suggestion {
   resolves?: string;
   /** `<slug>:<id>` of a suggestion this entry records one decline of. */
   declines?: string;
+  /** `<slug>:<id>` of a suggestion this entry marks as blocking its milestone. */
+  blocks?: string;
+  /** This follow-up must be fixed before the plan's Linear milestone closes: filed into that milestone, not the follow-up project. */
+  blocksMilestone?: boolean;
   /** `<slug>:<id>` of the suggestions this entry groups into one; they count as merged. */
   merges?: string[];
   dismissed?: boolean;
@@ -461,6 +465,13 @@ export interface LinearConfig {
   foundationalLabel?: string;
   /** Which open follow-ups a close files as Linear issues: ordinary ones only (default), all (hardening too), or none. */
   fileFollowUps?: 'ordinary' | 'all' | 'none';
+  /**
+   * The Linear project filed follow-ups go to, with no milestone, so milestones hold planned work only. Unset: the plan's
+   * own project and milestone, as before. A follow-up marked blocks-milestone always stays in the plan's project and milestone.
+   */
+  followUpProject?: string;
+  /** The label a blocks-milestone follow-up carries in Linear. Default "blocks-milestone". */
+  blocksMilestoneLabel?: string;
 }
 
 /** One entry of `calls` or `notDone`: the command, the check it passed, and the reason given. */

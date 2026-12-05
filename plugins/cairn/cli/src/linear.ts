@@ -25,6 +25,10 @@ export function linearConfig(cfg: Config): LinearConfig | undefined {
     throw new Refusal('linear.foundationalLabel in .cairn/config.json must be a label name', ['set it to a label name such as "foundational", or remove it']);
   if (l.fileFollowUps !== undefined && !FILE_FOLLOW_UPS.includes(l.fileFollowUps as string))
     throw new Refusal(`linear.fileFollowUps in .cairn/config.json must be one of ${FILE_FOLLOW_UPS.join(', ')}`, ['fix the value, or remove it for "ordinary"']);
+  if (l.followUpProject !== undefined && (typeof l.followUpProject !== 'string' || !l.followUpProject.trim()))
+    throw new Refusal('linear.followUpProject in .cairn/config.json must be a Linear project name', ['set it to a project name such as "Acme Follow-ups", or remove it to file follow-ups in the plan\'s own project']);
+  if (l.blocksMilestoneLabel !== undefined && (typeof l.blocksMilestoneLabel !== 'string' || !l.blocksMilestoneLabel.trim()))
+    throw new Refusal('linear.blocksMilestoneLabel in .cairn/config.json must be a label name', ['set it to a label name such as "blocks-milestone", or remove it']);
   return l;
 }
 

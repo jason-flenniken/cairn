@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { context, hookSessionStart } from '../src/commands.ts';
-import { crossPlanBlockers, followupsToFile } from '../src/commands/linear.ts';
+import { crossPlanBlockers, followUpParent, followUpPlacement, followupsToFile } from '../src/commands/linear.ts';
 import {
   effectiveBlockers,
   findIssueCycle,
@@ -384,6 +384,8 @@ test('linear: an epic from import to merged, with every check and queued write',
   assert.equal(create.target, 'checkout:s1');
   assert.deepEqual((create.payload as { labels: string[] }).labels, ['cairn-follow-up']);
   assert.equal(create.payload.project, 'Checkout');
+  assert.deepEqual(create.payload.relatedTo, ['SAV-100'], 'linked back to the epic, not filed under it');
+  assert.match(create.payload.description as string, /for SAV-100/);
   assert.equal(outbox().filter((w) => w.kind === 'createIssue').length, 1, 'by default a hardening item stays in cairn');
   const update = outbox().find((w) => w.kind === 'statusUpdate')!;
   assert.equal(update.needsApproval, true);
@@ -512,6 +514,11 @@ test('linear pure: follow-up filing modes, foundational label, issue file cap, b
   assert.equal(followupsToFile('all', fs).filed.length, 3);
   assert.equal(followupsToFile('all', fs).keptHardening, 0);
   assert.deepEqual(followupsToFile('none', fs).filed, []);
+  // A hardening item that blocks the milestone is filed anyway (unless filing is off), and is not counted as kept.
+  const fb = [...fs, { ...f('a:s4', true), blocksMilestone: true }];
+  assert.deepEqual(followupsToFile(undefined, fb).filed.map((x) => x.key), ['a:s1', 'a:s4']);
+  assert.equal(followupsToFile(undefined, fb).keptHardening, 2);
+  assert.deepEqual(followupsToFile('none', fb).filed, []);
 
   const l = link([issue('SAV-1', { labels: ['Core', 'FOUNDATIONAL'] }), issue('SAV-2', { labels: ['arch'], released: { at: '', reason: 'later' } })]);
   assert.equal(isFoundational(l, { team: 'SAV' }), true, 'default label, any case');
@@ -757,4 +764,26 @@ test('linear publish: a plan without tickets files an epic, then one ticket per 
   assert.ok(!outbox().some((w) => w.dedupe === 'status:SAV-302:inProgress'));
   g(repo, 'worktree', 'remove', '--force', `${wt}--schema`);
   g(repo, 'worktree', 'remove', '--force', wt);
+});
+
+test('linear pure: where a filed follow-up goes, and the issue it links back to', () => {
+  const plan = { project: 'Acme MVP', milestone: 'M3 App shell' };
+  // No follow-up project: as before, the plan's project and milestone.
+  assert.deepEqual(followUpPlacement({ team: 'SAV' }, plan, {}), { project: 'Acme MVP', milestone: 'M3 App shell', labels: ['cairn-follow-up'] });
+  // A follow-up project: no milestone, so the plan's milestone holds planned work only.
+  const cfg = { team: 'SAV', followUpProject: 'Acme Follow-ups' };
+  assert.deepEqual(followUpPlacement(cfg, plan, {}), { project: 'Acme Follow-ups', labels: ['cairn-follow-up'] });
+  // Blocks the milestone: stays in the plan's milestone, with the label (default or configured).
+  assert.deepEqual(followUpPlacement(cfg, plan, { blocksMilestone: true }), { project: 'Acme MVP', milestone: 'M3 App shell', labels: ['cairn-follow-up', 'blocks-milestone'] });
+  assert.deepEqual(followUpPlacement({ ...cfg, blocksMilestoneLabel: 'must-fix' }, plan, { blocksMilestone: true }).labels, ['cairn-follow-up', 'must-fix']);
+  assert.deepEqual(followUpPlacement(cfg, {}, {}), { project: 'Acme Follow-ups', labels: ['cairn-follow-up'] });
+
+  const i = (key: string, parent?: string, released = false) => ({ key, title: key, ...(parent ? { parent } : {}), ...(released ? { released: { at: 'x', reason: 'r' } } : {}) }) as LinearIssue;
+  assert.equal(followUpParent({ epic: 'SAV-29', issues: [i('SAV-40', 'SAV-30')], known: [] }), 'SAV-29');
+  assert.equal(followUpParent({ issues: [i('SAV-40', 'SAV-30'), i('SAV-41', 'SAV-30'), i('SAV-50', 'SAV-31', true)], known: [] }), 'SAV-30');
+  assert.equal(followUpParent({ issues: [i('SAV-40', 'SAV-30'), i('SAV-41', 'SAV-31')], known: [] }), undefined);
+  assert.equal(followUpParent({ issues: [i('SAV-40')], known: [] }), 'SAV-40');
+
+  assert.throws(() => linearConfig({ maxParallel: 1, autoCommit: true, linear: { team: 'SAV', followUpProject: ' ' } }), (e: unknown) => e instanceof Refusal && /followUpProject/.test(e.message));
+  assert.throws(() => linearConfig({ maxParallel: 1, autoCommit: true, linear: { team: 'SAV', blocksMilestoneLabel: '' } }), (e: unknown) => e instanceof Refusal && /blocksMilestoneLabel/.test(e.message));
 });

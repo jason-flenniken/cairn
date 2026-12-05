@@ -16,7 +16,7 @@ Run `cd <plan worktree> && cairn linear pending --claim --json`: it hands you th
 **Done when:** you hold the list of unsent entries.
 
 ## 2. Prepare
-Follow-ups are filed per `linear.fileFollowUps`: by default only ordinary ones, and hardening items stay in cairn. Before the first `createIssue` entry with `labels`, make sure the `cairn-follow-up` label exists: look for it with `list_issue_labels` for the team, and create it with `create_issue_label` when it is missing. Skip this when no entry has labels.
+Follow-ups are filed per `linear.fileFollowUps`: by default only ordinary ones, and hardening items stay in cairn. Before the first `createIssue` entry with `labels`, make sure each label the entries name exists (`cairn-follow-up`, and `blocks-milestone` or the configured `linear.blocksMilestoneLabel` when an entry has it): look for it with `list_issue_labels` for the team, and create it with `create_issue_label` when it is missing. Skip this when no entry has labels.
 
 Before the first `status` entry, check the review status once: when `.cairn/config.json` sets `linear.statuses.inReview`, look it up with `list_issue_statuses` for the team. When that status's type is `completed`, tell the user in one line: Linear counts it as done, so a ticket in review looks finished on the board and a later refresh reads it as done; moving it to the Started category in Linear fixes that. Send the entries anyway.
 
@@ -26,7 +26,7 @@ Before the first `status` entry, check the review status once: when `.cairn/conf
 The `linear-sender` sends the entries that need no approval, one at a time, in the order listed. For each, call the tool its `tool` field names with `payload` as given, unchanged:
 - `status` and `relation`: `save_issue`. The payload already holds `id` and `state` (or `blockedBy`, which only adds links).
 - `comment`: `save_comment` with `issueId` and `body`.
-- `createIssue`: `save_issue` with `team`, `title`, `description`, and the `labels`, `parentId`, project and milestone when present. Entries that put a plan in Linear come in order: the epic first, then its tickets (queued once the epic has a key), then the links between them.
+- `createIssue`: `save_issue` with `team`, `title`, `description`, and the `labels`, `parentId`, `relatedTo`, project and milestone when present. A follow-up with no milestone in its payload goes in without one: never add the plan's milestone to it. Entries that put a plan in Linear come in order: the epic first, then its tickets (queued once the epic has a key), then the links between them.
 
 An entry with `retry: true` was handed out before and never marked sent, so the earlier send may have reached Linear. Before sending a `createIssue` or `comment` entry with `retry`, look for it: `list_issues` in the team with the payload's title, or `list_comments` on the target issue for the same body. When it is already there, run `cairn linear sent <id>` (with `--ref <its key>` for an issue) instead of sending it again. `status` and `relation` entries are safe to send again.
 

@@ -8593,6 +8593,10 @@ function linearConfig(cfg) {
     throw new Refusal("linear.foundationalLabel in .cairn/config.json must be a label name", ['set it to a label name such as "foundational", or remove it']);
   if (l.fileFollowUps !== void 0 && !FILE_FOLLOW_UPS.includes(l.fileFollowUps))
     throw new Refusal(`linear.fileFollowUps in .cairn/config.json must be one of ${FILE_FOLLOW_UPS.join(", ")}`, ['fix the value, or remove it for "ordinary"']);
+  if (l.followUpProject !== void 0 && (typeof l.followUpProject !== "string" || !l.followUpProject.trim()))
+    throw new Refusal("linear.followUpProject in .cairn/config.json must be a Linear project name", [`set it to a project name such as "Acme Follow-ups", or remove it to file follow-ups in the plan's own project`]);
+  if (l.blocksMilestoneLabel !== void 0 && (typeof l.blocksMilestoneLabel !== "string" || !l.blocksMilestoneLabel.trim()))
+    throw new Refusal("linear.blocksMilestoneLabel in .cairn/config.json must be a label name", ['set it to a label name such as "blocks-milestone", or remove it']);
   return l;
 }
 var isDone = (i) => !!i?.stateType && LINEAR_DONE_TYPES.includes(i.stateType);
@@ -9219,7 +9223,7 @@ var list = (v) => typeof v === "string" ? v.split("\n").filter(Boolean) : [];
 var MAX_DECLINES = 2;
 var MAX_AGE_DAYS = 60;
 var MAX_OPEN_PER_PLAN = 5;
-var isMarker = (x) => !!x.resolves || !!x.declines;
+var isMarker = (x) => !!x.resolves || !!x.declines || !!x.blocks;
 function allStates(ctx) {
   const out = /* @__PURE__ */ new Map();
   for (const r of listPlans(ctx)) out.set(r.state.slug, r.state);
@@ -9242,6 +9246,7 @@ function collectSuggestions(ctx, at = Date.now()) {
   const merged2 = new Set(all.flatMap((x) => x.merges ?? []));
   const declines = /* @__PURE__ */ new Map();
   for (const x of all) if (x.declines) declines.set(x.declines, (declines.get(x.declines) ?? 0) + 1);
+  const blocked = new Set(all.map((x) => x.blocks).filter((b) => !!b));
   return states.flatMap(
     (s) => (s.suggestions ?? []).filter((x) => !isMarker(x)).map((x) => {
       const key2 = `${s.slug}:${x.id}`;
@@ -9249,7 +9254,7 @@ function collectSuggestions(ctx, at = Date.now()) {
       const hardening = x.kind === "hardening";
       const old = at - Date.parse(x.at) > MAX_AGE_DAYS * 864e5;
       const status = closed.has(key2) ? "closed" : merged2.has(key2) ? "merged" : !hardening && (declined >= MAX_DECLINES || old) ? "expired" : "open";
-      return { ...x, slug: s.slug, key: key2, open: status === "open", status, declined, hardening };
+      return { ...x, slug: s.slug, key: key2, open: status === "open", status, declined, hardening, blocksMilestone: !!x.blocksMilestone || blocked.has(key2) };
     })
   );
 }
@@ -9260,13 +9265,14 @@ function openSuggestionCount(ctx) {
     return 0;
   }
 }
-var USAGE = "usage: cairn suggest add --area <a> [--where <glob>]... (--text <t> | --text-file <f>) [--from <f>] [--kind hardening] | list [--open] [--for <glob>]... [--json] | resolve <slug>:<id> [--dismiss] [--note <t>] | merge <key> <key>... --area <a> [--where <glob>]... --text <t> | decline <key>...";
+var USAGE = "usage: cairn suggest add --area <a> [--where <glob>]... (--text <t> | --text-file <f>) [--from <f>] [--kind hardening] [--blocks-milestone] | list [--open] [--for <glob>]... [--json] | resolve <slug>:<id> [--dismiss] [--note <t>] | merge <key> <key>... --area <a> [--where <glob>]... --text <t> [--blocks-milestone] | decline <key>... | block <key>...";
 function cmdSuggest(ctx, action, arg, opts, more = []) {
   if (action === "add") return suggestAdd(ctx, opts);
   if (action === "list") return suggestList(ctx, opts);
   if (action === "resolve") return suggestResolve(ctx, arg, opts);
   if (action === "merge") return suggestMerge(ctx, [arg, ...more].filter((k) => !!k), opts);
   if (action === "decline") return suggestDecline(ctx, [arg, ...more].filter((k) => !!k));
+  if (action === "block") return suggestBlock(ctx, [arg, ...more].filter((k) => !!k));
   throw new CliError(USAGE);
 }
 function logFollowUp(s, item, dedupe = false) {
@@ -9285,7 +9291,7 @@ function suggestAdd(ctx, opts) {
   if (kind && !list(opts.where).length) throw new CliError("--kind hardening needs at least one --where glob: the item is found later by path");
   const pc = planCtx(ctx);
   return mutate(pc, void 0, (s) => {
-    const { id } = logFollowUp(s, { area: area2, text, where: list(opts.where), from, ...kind ? { kind: "hardening" } : {} });
+    const { id } = logFollowUp(s, { area: area2, text, where: list(opts.where), from, ...kind ? { kind: "hardening" } : {}, ...opts["blocks-milestone"] ? { blocksMilestone: true } : {} });
     return { message: `${s.slug}:${id}`, data: { id, key: `${s.slug}:${id}` } };
   });
 }
@@ -9295,7 +9301,7 @@ function suggestList(ctx, opts) {
   const lines = [];
   for (const area2 of SUGGESTION_AREAS)
     for (const x of rows.filter((r) => r.area === area2))
-      lines.push(`- [${area2}] ${x.text} (${x.key}, noted ${x.at.slice(0, 10)})${x.where.length ? ` \u2014 ${x.where.join(", ")}` : ""}${x.hardening ? " [hardening]" : ""}${x.open ? "" : ` [${x.status}]`}`);
+      lines.push(`- [${area2}] ${x.text} (${x.key}, noted ${x.at.slice(0, 10)})${x.where.length ? ` \u2014 ${x.where.join(", ")}` : ""}${x.hardening ? " [hardening]" : ""}${x.blocksMilestone ? " [blocks milestone]" : ""}${x.open ? "" : ` [${x.status}]`}`);
   return {
     message: lines.length ? lines.join("\n") : opts.open ? "No open suggestions." : "No suggestions.",
     data: { suggestions: rows, open: rows.filter((x) => x.open).length }
@@ -9342,7 +9348,8 @@ function suggestMerge(ctx, keys, opts) {
   const where = list(opts.where).length ? list(opts.where) : [...new Set(targets.flatMap((t) => t.where))];
   const pc = planCtx(ctx);
   return mutate(pc, void 0, (s) => {
-    const { id } = pushSuggestion(s, { area: area2, text, where, from: "plan", ...hardening ? { kind: "hardening" } : {}, merges: targets.map((t) => t.key) });
+    const blocks = !!opts["blocks-milestone"] || targets.some((t) => t.blocksMilestone);
+    const { id } = pushSuggestion(s, { area: area2, text, where, from: "plan", ...hardening ? { kind: "hardening" } : {}, ...blocks ? { blocksMilestone: true } : {}, merges: targets.map((t) => t.key) });
     return { message: `Merged ${targets.length} into ${s.slug}:${id}.`, data: { id, key: `${s.slug}:${id}` } };
   });
 }
@@ -9353,6 +9360,15 @@ function suggestDecline(ctx, keys) {
     for (const t of targets) pushSuggestion(s, { area: t.area, text: `Declined ${t.key}`, where: t.where, from: "user", declines: t.key });
     const expired = targets.filter((t) => t.declined + 1 >= MAX_DECLINES);
     return { message: `Declined ${targets.length}.${expired.length ? ` Now expired: ${expired.map((t) => t.key).join(", ")}.` : ""}` };
+  });
+}
+function suggestBlock(ctx, keys) {
+  const targets = openTargets(ctx, [...new Set(keys)]).filter((t) => !t.blocksMilestone);
+  const pc = planCtx(ctx);
+  if (!targets.length) return { message: "Already marked." };
+  return mutate(pc, void 0, (s) => {
+    for (const t of targets) pushSuggestion(s, { area: t.area, text: `Blocks the milestone: ${t.key}`, where: t.where, from: "user", blocks: t.key });
+    return { message: `Marked ${targets.length} as blocking the milestone: ${targets.map((t) => t.key).join(", ")}.` };
   });
 }
 
@@ -10183,22 +10199,41 @@ function onAdvance(pc, s, from, to, opts, followups) {
 }
 function followupsFor(pc, slug) {
   try {
-    return collectSuggestions(pc.ctx).filter((x) => x.open && x.slug === slug).map((x) => ({ key: x.key, text: x.text, area: x.area, hardening: x.hardening, ...x.linear ? { linear: x.linear } : {} }));
+    return collectSuggestions(pc.ctx).filter((x) => x.open && x.slug === slug).map((x) => ({ key: x.key, text: x.text, area: x.area, hardening: x.hardening, ...x.blocksMilestone ? { blocksMilestone: true } : {}, ...x.linear ? { linear: x.linear } : {} }));
   } catch {
     return [];
   }
 }
 function followupsToFile(mode, followups) {
   const m = mode ?? "ordinary";
-  const filed = m === "none" ? [] : m === "all" ? followups : followups.filter((f) => !f.hardening);
-  return { filed, keptHardening: m === "all" ? 0 : followups.filter((f) => f.hardening && !f.linear).length };
+  const filed = m === "none" ? [] : m === "all" ? followups : followups.filter((f) => !f.hardening || f.blocksMilestone);
+  return { filed, keptHardening: m === "all" ? 0 : followups.filter((f) => f.hardening && !f.blocksMilestone && !f.linear).length };
 }
+function followUpParent(l) {
+  if (l.epic) return l.epic;
+  const taken = l.issues.filter((i) => !i.released);
+  const parents = [...new Set(taken.map((i) => i.parent).filter((p) => !!p))];
+  if (parents.length === 1) return parents[0];
+  return taken.length === 1 ? taken[0].key : void 0;
+}
+function followUpPlacement(cfg, l, f) {
+  const label = cfg?.blocksMilestoneLabel ?? BLOCKS_MILESTONE_LABEL;
+  if (f.blocksMilestone)
+    return { ...l.project ? { project: l.project } : {}, ...l.milestone ? { milestone: l.milestone } : {}, labels: [FOLLOW_UP_LABEL, label] };
+  if (cfg?.followUpProject) return { project: cfg.followUpProject, labels: [FOLLOW_UP_LABEL] };
+  return { ...l.project ? { project: l.project } : {}, ...l.milestone ? { milestone: l.milestone } : {}, labels: [FOLLOW_UP_LABEL] };
+}
+var FOLLOW_UP_LABEL = "cairn-follow-up";
+var BLOCKS_MILESTONE_LABEL = "blocks-milestone";
 function onClose(pc, s, followups) {
   const l = s.linear;
   const taken = takenIssues(l);
-  const { filed, keptHardening } = followupsToFile(linearConfig(pc.cfg)?.fileFollowUps, followups);
+  const cfg = linearConfig(pc.cfg);
+  const { filed, keptHardening } = followupsToFile(cfg?.fileFollowUps, followups);
+  const parent = followUpParent(l);
   for (const f of filed) {
     if (f.linear) continue;
+    const place = followUpPlacement(cfg, l, f);
     queueWrite(l, {
       kind: "createIssue",
       target: f.key,
@@ -10207,10 +10242,11 @@ function onClose(pc, s, followups) {
         title: f.text.split("\n")[0].slice(0, 120),
         description: `${f.text}
 
-Follow-up from cairn plan "${s.title}" (\`${s.branch}\`), ${f.hardening ? "hardening" : f.area}.`,
-        ...l.project ? { project: l.project } : {},
-        ...l.milestone ? { milestone: l.milestone } : {},
-        labels: ["cairn-follow-up"]
+Follow-up from cairn plan "${s.title}" (\`${s.branch}\`)${parent ? ` for ${parent}` : ""}, ${f.hardening ? "hardening" : f.area}.${f.blocksMilestone ? `
+
+Must be fixed before${l.milestone ? ` ${l.milestone}` : " the milestone"} closes.` : ""}`,
+        ...place,
+        ...parent ? { relatedTo: [parent] } : {}
       },
       why: `open follow-up ${f.key}`,
       dedupe: `create:${f.key}`
@@ -10222,7 +10258,7 @@ Follow-up from cairn plan "${s.title}" (\`${s.branch}\`), ${f.hardening ? "harde
       `**${s.title}** is closed${l.pr ? ` (${l.pr})` : ""}.`,
       `Built: ${taken.map((i) => `${i.key} ${i.title}`).join("; ") || "nothing from Linear"}.`,
       ...left.length ? [`Left for later: ${left.map((i) => `${i.key} (${i.released.reason})`).join("; ")}.`] : [],
-      ...filed.filter((f) => !f.linear).length ? [`Follow-ups filed: ${filed.filter((f) => !f.linear).length}.`] : [],
+      ...filed.filter((f) => !f.linear).length ? [`Follow-ups filed: ${filed.filter((f) => !f.linear).length}${filed.some((f) => !f.linear && f.blocksMilestone) ? `, ${filed.filter((f) => !f.linear && f.blocksMilestone).length} of them must be fixed before the milestone closes` : ""}.`] : [],
       ...keptHardening ? [`${keptHardening} hardening item${keptHardening === 1 ? "" : "s"} left in cairn.`] : []
     ].join("\n\n");
     queueWrite(l, { kind: "statusUpdate", target: l.project, payload: { type: "project", project: l.project, health: "onTrack", body }, why: `project update for "${l.project}"`, dedupe: `update:${s.slug}`, needsApproval: true });
@@ -12761,7 +12797,7 @@ import { basename as basename6, join as join22 } from "node:path";
 // plugins/cairn/cli/src/commands/phase.ts
 function newSuggestionsText(s) {
   const since = [...s.log].reverse().find((l) => l.event === "phase finished" || l.event === "advanced" && l.detail === "execute")?.at ?? s.created;
-  const fresh = (s.suggestions ?? []).filter((x) => !x.resolves && !x.declines && x.at > since);
+  const fresh = (s.suggestions ?? []).filter((x) => !x.resolves && !x.declines && !x.blocks && x.at > since);
   if (!fresh.length) return "0 new suggestions";
   const by = /* @__PURE__ */ new Map();
   for (const x of fresh) by.set(x.area, (by.get(x.area) ?? 0) + 1);
@@ -15045,7 +15081,7 @@ The user merging it is the sign-off for ${r.milestone}.`, data: { url, draft, ti
 }
 
 // plugins/cairn/cli/src/main.ts
-var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "ready", "clear", "unproven"]);
+var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "ready", "clear", "unproven", "blocks-milestone"]);
 var REPEATABLE = /* @__PURE__ */ new Set(["where", "for"]);
 function parseArgs(argv, cwd = process.cwd()) {
   const pos = [];

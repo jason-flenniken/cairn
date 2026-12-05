@@ -107,3 +107,21 @@ test('discovery flow: matching follow-ups found by path; picking one closes it a
   assert.equal(rowOf(wt, 'found:s2').declined, 1);
   assert.throws(() => run(['suggest', 'merge', 'found:s2', '--area', 'ux', '--text', 'x'], wt), /at least two/);
 });
+
+test('a follow-up can be marked as blocking its milestone: on add, by block, and kept through a merge', () => {
+  const wt = run(['new', 'blocking', '--level', 'standard', '--no-proofs', '--title', 'Blocking'], repo).data!.worktree as string;
+  run(['suggest', 'add', '--area', 'security', '--where', 'src/a/**', '--text', 'escape the name', '--blocks-milestone'], wt);
+  run(['suggest', 'add', '--area', 'tests', '--where', 'src/b/**', '--text', 'cover b'], wt);
+  run(['suggest', 'add', '--area', 'tests', '--where', 'src/c/**', '--text', 'cover c'], wt);
+  const blocks = (k: string) => (rowOf(wt, k) as Row & { blocksMilestone: boolean }).blocksMilestone;
+  assert.equal(blocks('blocking:s1'), true);
+  assert.equal(blocks('blocking:s2'), false);
+  assert.match(run(['suggest', 'block', 'blocking:s2'], wt).message, /Marked 1 .*blocking:s2/);
+  assert.equal(blocks('blocking:s2'), true);
+  assert.equal(statusOf(wt, 'blocking:s2'), 'open', 'the mark is not a close');
+  assert.equal(rows(wt).filter((r) => r.key.startsWith('blocking:')).length, 3, 'the mark is not listed as a follow-up');
+  assert.match(run(['suggest', 'block', 'blocking:s2'], wt).message, /Already marked/);
+  assert.match(run(['suggest', 'list', '--open'], wt).message, /escape the name .*\[blocks milestone\]/);
+  const m = run(['suggest', 'merge', 'blocking:s2', 'blocking:s3', '--area', 'tests', '--text', 'cover b and c'], wt);
+  assert.equal(blocks(m.data!.key as string), true, 'a group keeps the mark');
+});
