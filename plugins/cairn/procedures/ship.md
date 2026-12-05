@@ -13,7 +13,7 @@ Read `level` from `cairn status --json`; `references/levels.md` has the full tab
 ## 1. Check
 Run `cairn status --json`. The stage must be `ship`. Any other stage: say which and run `cairn next --json`. Stop this procedure.
 
-When the plan has proofs (`cairn prove list`), review fixes may have changed the code since they ran. If the list shows any proof that is not `green`, run `cd <plan worktree> && cairn prove`, and judge any screenshots again as in `procedures/verify.md` step 3a. A red proof here goes to one fix implementer, as in the review procedure, with two attempts. One that is still red stays red: `cairn pr open` lists it under Not done and opens the pull request as a draft. Never edit or retire a proof.
+When the plan has proofs (`cairn prove list`), review fixes may have changed the code since they ran. If the list shows any proof that is not `green`, run `cd <plan worktree> && cairn prove --unproven` once, with a long Bash timeout (600000 ms), and judge any screenshots again as in `procedures/verify.md` step 3a. When one proof fails, run that proof again by its id (`cairn prove <id>`) or `cairn prove --unproven`, never the whole set. A red proof here goes to one fix implementer, as in the review procedure, with two attempts. One that is still red stays red: `cairn pr open` lists it under Not done and opens the pull request as a draft. Never edit or retire a proof.
 
 **Done when:** the stage is `ship` and the verify and review evidence are recorded.
 

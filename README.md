@@ -228,7 +228,7 @@ cairn remembers what was done, not how the code works now, so nothing it keeps c
 
 ### Upgrading from 0.6
 
-0.7 removed `/cairn:map`, `cairn recall`, `cairn area skip`, area docs, and lasting decisions (`cairn decide --lasting`, `--promote`, `--replaces`). Those commands refuse with a pointer to the changelog. Existing `docs/cairn/system/` and `docs/cairn/decisions/` folders are no longer read and can be deleted. cairn never deletes them for you.
+0.7 removed `/cairn:map`, `cairn recall`, `cairn area skip`, area docs, and lasting decisions (`cairn decide --lasting`, `--promote`, `--corrects`). Those commands refuse with a pointer to the changelog. Existing `docs/cairn/system/` and `docs/cairn/decisions/` folders are no longer read and can be deleted. cairn never deletes them for you.
 
 ## Fresh eyes
 
@@ -281,7 +281,7 @@ proofs:
 |---|---|
 | Plan | After the PRD, a `proof-writer` agent writes the proofs and commits them. Each one must fail before the build, and for the right reason: the feature is missing, not the proof broken. A proof that passes before anything is built proves nothing. |
 | Lock | When every proof has been seen failing and the plan is loaded, the build starts and the proofs lock: a hash of each proof's files. No approval is needed. |
-| Build | Each task's brief lists the proofs it answers for. Builders run them in their own worktree (`cairn prove --here`) and build until they pass. Proofs are **add-only**: a merge that edits or deletes a locked proof file is refused, and `cairn prove retire` is always refused. A builder who finds an unchecked case, or a proof that is wrong, writes a new proof beside it, which is locked when it's added. |
+| Build | Each task's brief lists the proofs it answers for. Builders run them in their own worktree (`cairn prove --here`) once the work looks done, and build until they pass. Each worktree gets its own dev-server port (`CAIRN_PORT`) and proof runs take turns, so builders never share or stop each other's server. Proofs are **add-only**: a merge that edits or deletes a locked proof file is refused, and `cairn prove retire` is always refused. A builder who finds an unchecked case, or a proof that is wrong, writes a new proof beside it, which is locked when it's added. A corrected proof is added with `--corrects`: the wrong one stays red for you to retire, but later builders are pointed at the corrected one and later runs skip the wrong one. |
 | Check | Every proof must be green on the final code, with its screenshots judged pass. Red ones go straight to a fix. A proof that still can't pass is recorded as not done. |
 | Ship | The pull request's Done list shows how many proofs passed. Any proof that is red goes under Not done, and the pull request opens as a draft. |
 
@@ -646,7 +646,8 @@ Each repo has `.cairn/config.json`, which cairn creates the first time:
 | `milestone` | For milestone runs: `{ "maxPlans": 2, "budgetUsd": 15 }`. `maxPlans` is how many plans build at once (default 2); `budgetUsd` is the spending cap of each plan's background session (default 15). |
 | `fixMaxFiles` | How many files a bug fix may touch before cairn suggests a full plan (default 8). |
 | `reproTimeoutMinutes` | How long a bug repro may run (default 10). |
-| `testTimeoutMinutes` | How long one test run may take before it is stopped and reported as timed out (default 30). Proof runs use it too. |
+| `testTimeoutMinutes` | How long one test run may take before it is stopped and reported as timed out (default 30). |
+| `proofTimeoutMinutes` | How long one proof may run before it is stopped and recorded as timed out (default 10). A proof sets its own with `timeout:` in `proofs.md`. |
 | `audit` | Optional. The dependency-audit command run at Check. When it is empty, cairn picks one from the lockfile. |
 | `worktreeRoot` | The folder for plan and task worktrees, relative to the repo root (default `.claude/worktrees`). |
 | `host` | `auto` (default) or `local`. With `auto`, cairn works through [Orca](#in-orca) when it runs and holds this repository; `local` never does. `CAIRN_HOST=local` does the same for one shell. |

@@ -14,6 +14,8 @@ const BLOCK = /```ya?ml\s+cairn-proofs\s*\n([\s\S]*?)```/;
 const ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export interface ParsedProofs {
+  /** Worth a line at load, never a refusal. */
+  warnings: string[];
   list: EndProof[];
   notProvable: { id: string; reason: string }[];
   problems: string[];
@@ -34,18 +36,19 @@ export const prdIds = (prdMd: string): string[] => {
 export function parseProofs(md: string, prdMd: string, planMd: string, worktree: string): ParsedProofs {
   const problems: string[] = [];
   const block = md.match(BLOCK)?.[1];
-  if (!block) return { list: [], notProvable: [], problems: ['proofs.md has no ```yaml cairn-proofs block'] };
+  if (!block) return { warnings: [], list: [], notProvable: [], problems: ['proofs.md has no ```yaml cairn-proofs block'] };
   let doc: unknown;
   try {
     doc = parse(block);
   } catch (e) {
-    return { list: [], notProvable: [], problems: [`cairn-proofs YAML does not parse: ${(e as Error).message}`] };
+    return { warnings: [], list: [], notProvable: [], problems: [`cairn-proofs YAML does not parse: ${(e as Error).message}`] };
   }
   const raw = (doc as { proofs?: unknown })?.proofs;
-  if (!Array.isArray(raw)) return { list: [], notProvable: [], problems: ['cairn-proofs needs a `proofs:` list'] };
+  if (!Array.isArray(raw)) return { warnings: [], list: [], notProvable: [], problems: ['cairn-proofs needs a `proofs:` list'] };
   const reqs = new Set(prdIds(prdMd));
   const seen = new Set<string>();
   const list: EndProof[] = [];
+  const warnings: string[] = [];
   raw.forEach((r: any, i: number) => {
     const id = String(r?.id ?? '');
     const where = `proof "${id || `#${i + 1}`}"`;
@@ -68,11 +71,17 @@ export function parseProofs(md: string, prdMd: string, planMd: string, worktree:
     const look = typeof r?.look === 'string' ? r.look.trim() : '';
     if (shots?.length && !look) problems.push(`${where}: a proof with shots needs \`look\`: what the screenshots must show, or the path of the approved mockup`);
     if (r?.expect !== undefined && r.expect !== 'pass') problems.push(`${where}: \`expect\` can only be "pass" (a guard proof, green from the start)`);
+    const timeout = r?.timeout;
+    if (timeout !== undefined && !(typeof timeout === 'number' && timeout > 0)) problems.push(`${where}: \`timeout\` must be a number of minutes, like 5`);
+    // A runner that filters by a bare word matches it against the whole path, the worktree's folder name included.
+    if (run && files?.length && !files.some((f) => run.includes(f) || run.includes(f.split('/').pop() as string)))
+      warnings.push(`${where}: \`run\` names none of its files (${files.join(', ')}). A filter by a bare word can match other files, or the worktree's own path: run the file by its path`);
     list.push({
       id,
       covers: covers ?? [],
       run,
       files: files ?? [],
+      ...(typeof timeout === 'number' && timeout > 0 ? { timeout } : {}),
       ...(shots?.length ? { shots, look } : {}),
       ...(r?.expect === 'pass' ? { expect: 'pass' as const } : {}),
     });
@@ -88,7 +97,7 @@ export function parseProofs(md: string, prdMd: string, planMd: string, worktree:
   const deferred = new Set(ids(sections(planMd).get('deferred requirements')));
   const open = [...reqs].filter((r) => !covered.has(r) && !deferred.has(r));
   if (open.length) problems.push(`no proof covers ${open.join(', ')}: add a proof, or list it under ## Not provable with a reason`);
-  return { list, notProvable, problems };
+  return { warnings, list, notProvable, problems };
 }
 
 /** One hash over a proof's files (path and content); a missing file hashes as missing. */
@@ -109,6 +118,9 @@ export const proofsActive = (s: State): boolean => proofsRequired(s) || !!s.endP
 
 /** Every file a locked proof owns. */
 export const lockedFiles = (ep: EndProofs | undefined): string[] => [...new Set((ep?.list ?? []).filter((p) => p.lock).flatMap((p) => p.files))];
+
+/** The corrected proof that stands in for a locked proof found to be wrong (`cairn prove add --corrects`). */
+export const replacementOf = (list: readonly EndProof[], id: string): EndProof | undefined => list.find((p) => p.added?.corrects === id && !p.retired);
 
 /** The tasks that build what a proof covers. */
 export const tasksFor = (p: EndProof, tasks: Task[]): Task[] => tasks.filter((t) => t.covers.some((c) => p.covers.includes(c)));

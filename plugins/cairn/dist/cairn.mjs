@@ -7449,7 +7449,7 @@ function ownerAlive(lock) {
     return e.code === "EPERM";
   }
 }
-function withLock(dir, fn, waitMs = 1e4) {
+function withLock(dir, fn, waitMs = 1e4, held = "state is locked") {
   const lock = join(dir, ".lock");
   const token = randomBytes(8).toString("hex");
   const deadline = Date.now() + waitMs;
@@ -7463,7 +7463,7 @@ function withLock(dir, fn, waitMs = 1e4) {
         if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS && !ownerAlive(lock)) rmSync(lock, { recursive: true, force: true });
       } catch {
       }
-      if (Date.now() > deadline) throw new CliError(`state is locked (${lock}); remove it if no cairn command is running`);
+      if (Date.now() > deadline) throw new CliError(`${held} (${lock}); remove it if no cairn command is running`);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }
   }
@@ -8355,8 +8355,8 @@ function runQuickTests(cfg, cwd, files) {
   if (!cfg.testQuick || !files.length) return runTests(cfg, cwd);
   return { ...runSuite(cfg.testQuick, cfg, cwd, { CAIRN_CHANGED_FILES: files.join(" ") }), quick: true };
 }
-function runSuite(cmd, cfg, cwd, extraEnv = {}) {
-  const minutes = cfg.testTimeoutMinutes ?? DEFAULT_TEST_TIMEOUT_MINUTES;
+function runSuite(cmd, cfg, cwd, extraEnv = {}, timeoutMinutes) {
+  const minutes = timeoutMinutes ?? cfg.testTimeoutMinutes ?? DEFAULT_TEST_TIMEOUT_MINUTES;
   const before = testInput(cwd);
   const r = spawnSync2("sh", ["-c", cmd], { cwd, encoding: "utf8", env: { ...childEnv(), ...extraEnv }, maxBuffer: 64 * 1024 * 1024, timeout: minutes * 6e4, killSignal: "SIGKILL" });
   const lines = `${r.stdout ?? ""}
@@ -8457,11 +8457,11 @@ import { join as join19 } from "node:path";
 
 // plugins/cairn/cli/src/memory.ts
 import { existsSync as existsSync12 } from "node:fs";
-import { basename as basename4, join as join18, posix as posix2 } from "node:path";
+import { basename as basename5, join as join18, posix as posix2 } from "node:path";
 
 // plugins/cairn/cli/src/commands/records.ts
 import { existsSync as existsSync11, readdirSync as readdirSync7 } from "node:fs";
-import { basename as basename3, dirname as dirname4, join as join17 } from "node:path";
+import { basename as basename4, dirname as dirname4, join as join17 } from "node:path";
 
 // plugins/cairn/cli/src/commands/status.ts
 import { existsSync as existsSync10, readFileSync as readFileSync8 } from "node:fs";
@@ -10549,18 +10549,19 @@ var prdIds = (prdMd) => {
 function parseProofs(md, prdMd, planMd, worktree) {
   const problems = [];
   const block = md.match(BLOCK)?.[1];
-  if (!block) return { list: [], notProvable: [], problems: ["proofs.md has no ```yaml cairn-proofs block"] };
+  if (!block) return { warnings: [], list: [], notProvable: [], problems: ["proofs.md has no ```yaml cairn-proofs block"] };
   let doc;
   try {
     doc = (0, import_yaml.parse)(block);
   } catch (e) {
-    return { list: [], notProvable: [], problems: [`cairn-proofs YAML does not parse: ${e.message}`] };
+    return { warnings: [], list: [], notProvable: [], problems: [`cairn-proofs YAML does not parse: ${e.message}`] };
   }
   const raw = doc?.proofs;
-  if (!Array.isArray(raw)) return { list: [], notProvable: [], problems: ["cairn-proofs needs a `proofs:` list"] };
+  if (!Array.isArray(raw)) return { warnings: [], list: [], notProvable: [], problems: ["cairn-proofs needs a `proofs:` list"] };
   const reqs = new Set(prdIds(prdMd));
   const seen = /* @__PURE__ */ new Set();
   const list4 = [];
+  const warnings2 = [];
   raw.forEach((r, i) => {
     const id = String(r?.id ?? "");
     const where = `proof "${id || `#${i + 1}`}"`;
@@ -10583,11 +10584,16 @@ function parseProofs(md, prdMd, planMd, worktree) {
     const look = typeof r?.look === "string" ? r.look.trim() : "";
     if (shots?.length && !look) problems.push(`${where}: a proof with shots needs \`look\`: what the screenshots must show, or the path of the approved mockup`);
     if (r?.expect !== void 0 && r.expect !== "pass") problems.push(`${where}: \`expect\` can only be "pass" (a guard proof, green from the start)`);
+    const timeout = r?.timeout;
+    if (timeout !== void 0 && !(typeof timeout === "number" && timeout > 0)) problems.push(`${where}: \`timeout\` must be a number of minutes, like 5`);
+    if (run2 && files?.length && !files.some((f) => run2.includes(f) || run2.includes(f.split("/").pop())))
+      warnings2.push(`${where}: \`run\` names none of its files (${files.join(", ")}). A filter by a bare word can match other files, or the worktree's own path: run the file by its path`);
     list4.push({
       id,
       covers: covers ?? [],
       run: run2,
       files: files ?? [],
+      ...typeof timeout === "number" && timeout > 0 ? { timeout } : {},
       ...shots?.length ? { shots, look } : {},
       ...r?.expect === "pass" ? { expect: "pass" } : {}
     });
@@ -10603,7 +10609,7 @@ function parseProofs(md, prdMd, planMd, worktree) {
   const deferred = new Set(ids(sections(planMd).get("deferred requirements")));
   const open = [...reqs].filter((r) => !covered.has(r) && !deferred.has(r));
   if (open.length) problems.push(`no proof covers ${open.join(", ")}: add a proof, or list it under ## Not provable with a reason`);
-  return { list: list4, notProvable, problems };
+  return { warnings: warnings2, list: list4, notProvable, problems };
 }
 function filesHash(worktree, files) {
   const h = createHash3("sha256");
@@ -10618,6 +10624,7 @@ function filesHash(worktree, files) {
 var proofsRequired = (s) => !!s.endProofs?.required && s.track === "feature";
 var proofsActive = (s) => proofsRequired(s) || !!s.endProofs?.list.length;
 var lockedFiles = (ep) => [...new Set((ep?.list ?? []).filter((p) => p.lock).flatMap((p) => p.files))];
+var replacementOf = (list4, id) => list4.find((p) => p.added?.corrects === id && !p.retired);
 var tasksFor = (p, tasks) => tasks.filter((t) => t.covers.some((c) => p.covers.includes(c)));
 var isDue = (p, tasks) => tasksFor(p, tasks).every((t) => t.status === "done");
 function proofsOfTask(ep, t, tasks) {
@@ -10706,16 +10713,19 @@ var priorMustFix = (sl, report) => (sl.mustFix ?? []).filter((x) => x.report ===
 function proofsBlock(s, sl) {
   const mine = proofsOfTask(s.endProofs, sl, allTasks(s));
   if (!mine.length) return [];
+  const wrong = (p) => replacementOf(s.endProofs?.list ?? [], p.id);
   return [
     "## Proofs this task answers for",
     "",
     "These runnable checks define done. Their files are locked: never edit, move or delete them (a merge that touches one is refused). Build until they pass.",
-    `Run them in your worktree, without recording: \`cairn prove --here --task ${sl.id}\` (screenshots land in the folder it prints).`,
+    `Run them in your worktree, without recording, once the work looks done: \`cairn prove --here --task ${sl.id}\` (screenshots land in the folder it prints). Use the unit tests and the typecheck while you edit: a proof run is slow, and proof runs of this plan take turns.`,
     'If you find a case no proof checks, write the check in a new file and name it under Concerns as "Proposed proof: <id> covers <FR ids>, run <command>, files <paths>".',
+    'If a proof is itself wrong (the code is right and the check is not), do not chase it past two runs: write a corrected copy in a new file, run it green, and name it under Concerns as "Wrong proof: <old-id> \u2014 <what is wrong>. Corrected: <new-id> covers <FR ids>, run <command>, files <paths>".',
     "",
     ...mine.map(
       ({ proof: p, waitsOn }) => [
         `- **${p.id}** (${p.covers.join(", ")}): \`${p.run}\``,
+        ...wrong(p) ? [`  Known wrong: ${wrong(p)?.added?.note ?? "see the corrected proof"}. It stays red; **${wrong(p)?.id}** checks the same requirements correctly. Make that one pass and do not chase this one.`] : [],
         `  Files: ${p.files.join(", ")}`,
         ...p.shots?.length ? [`  Screenshots: ${p.shots.join(", ")}; they must show: ${p.look}`] : [],
         ...waitsOn.length ? [`  Also needs task${waitsOn.length === 1 ? "" : "s"} ${waitsOn.map((t) => t.id).join(", ")}: it may stay red until ${waitsOn.length === 1 ? "that one merges" : "they merge"}; make your part pass.`] : []
@@ -11283,9 +11293,13 @@ import { join as join15 } from "node:path";
 // plugins/cairn/cli/src/commands/prove.ts
 import { createHash as createHash4 } from "node:crypto";
 import { existsSync as existsSync8, mkdirSync as mkdirSync5, readFileSync as readFileSync7, rmSync as rmSync3, writeFileSync as writeFileSync4 } from "node:fs";
-import { join as join13 } from "node:path";
-var USAGE3 = 'usage: cairn prove [<id>...] [--task <id>] [--here] | prove list [--json] | prove judge <id> pass|fail [--note "\u2026"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "\u2026"] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
-var runDir = (pc, id, here = false) => join13(workDir(pc), "proofs", here ? `here-${id}` : id);
+import { basename as basename3, join as join13 } from "node:path";
+var USAGE3 = 'usage: cairn prove [<id>...] [--task <id>] [--here] [--unproven] | prove list [--json] | prove judge <id> pass|fail [--note "\u2026"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "\u2026"] [--corrects <wrong-id>] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
+var runDir = (pc, id, here) => join13(workDir(pc), "proofs", here ? `here-${basename3(here)}-${id}` : id);
+var DEFAULT_PROOF_TIMEOUT_MINUTES = 10;
+var PROOF_LOCK_WAIT_MS = 45 * 6e4;
+var proofPort = (cwd) => 41e3 + parseInt(createHash4("sha256").update(cwd).digest("hex").slice(0, 8), 16) % 8e3;
+var redCheck = (s, p) => s.stage === "plan" && !p.lock && p.expect !== "pass";
 var csv = (v) => typeof v === "string" ? v.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean) : [];
 function proofState(p, wt, planRel2, baseMerges) {
   const current2 = filesHash(wt, p.files);
@@ -11343,15 +11357,26 @@ function hashShots(dir, names) {
   return h.digest("hex").slice(0, 16);
 }
 function runOne(pc, s, p, cwd, here) {
-  const dir = runDir(pc, p.id, here);
-  rmSync3(dir, { recursive: true, force: true });
-  mkdirSync5(dir, { recursive: true });
-  const r = runSuite(p.run, pc.cfg, cwd, { CAIRN_SHOTS: dir, CAIRN_PROOF: p.id });
+  const dir = runDir(pc, p.id, here ? cwd : void 0);
+  const minutes = p.timeout ?? pc.cfg.proofTimeoutMinutes ?? DEFAULT_PROOF_TIMEOUT_MINUTES;
+  const env = { CAIRN_SHOTS: dir, CAIRN_PROOF: p.id, CAIRN_PORT: String(proofPort(cwd)), ...redCheck(s, p) ? { CAIRN_PROOF_RED: "1" } : {} };
+  const proofs = join13(workDir(pc), "proofs");
+  mkdirSync5(proofs, { recursive: true });
+  const r = withLock(
+    proofs,
+    () => {
+      rmSync3(dir, { recursive: true, force: true });
+      mkdirSync5(dir, { recursive: true });
+      return runSuite(p.run, pc.cfg, cwd, env, minutes);
+    },
+    PROOF_LOCK_WAIT_MS,
+    "another proof run of this plan is still going"
+  );
   const logPath = join13(dir, "run.log");
   writeFileSync4(logPath, r.output ?? "");
   const missing = (p.shots ?? []).filter((n) => !existsSync8(join13(dir, `${n}.png`)));
   const ok = r.ok && r.ran && !missing.length;
-  const tail = missing.length && r.ok ? `missing screenshots in $CAIRN_SHOTS: ${missing.map((n) => `${n}.png`).join(", ")}` : r.tail;
+  const tail = r.timedOut ? `timed out after ${minutes} min; the run was stopped (a proof sets its own limit with \`timeout: <minutes>\` in proofs.md)` : missing.length && r.ok ? `missing screenshots in $CAIRN_SHOTS: ${missing.map((n) => `${n}.png`).join(", ")}` : r.tail;
   return {
     result: ok ? "pass" : "fail",
     at: now(),
@@ -11383,6 +11408,25 @@ function cmdRun(pc, ctx, pos, opts) {
   }
   const here = !!opts.here;
   const cwd = here ? topLevel(ctx.cwd) : pc.plan.worktree;
+  const skipped = [];
+  const skip = (p, why) => (skipped.push(`  ${p.id}  ${why}`), false);
+  if (!pos.length) {
+    pick = pick.filter((p) => {
+      const by = replacementOf(list4, p.id);
+      return by ? skip(p, `known wrong, replaced by ${by.id}: not run`) : true;
+    });
+    if (!here && s0.stage === "plan")
+      pick = pick.filter((p) => {
+        if (p.lock) return true;
+        const h = filesHash(cwd, p.files);
+        if (p.expect === "pass") return p.last?.result === "pass" && p.last.files === h ? skip(p, "already seen passing, not re-run") : true;
+        return p.seenRed === h ? skip(p, "already seen failing, not re-run") : true;
+      });
+  }
+  if (opts.unproven) {
+    const rel = planRelOf(pc.plan);
+    pick = pick.filter((p) => here || proofState(p, pc.plan.worktree, rel, s0.baseMerges ?? []).state !== "green" ? true : skip(p, "green on this code, not re-run"));
+  }
   const runs = pick.map((p) => ({ p, r: runOne(pc, s0, p, cwd, here) }));
   if (!here)
     mutate(pc, "proofs ran", (s) => {
@@ -11404,8 +11448,8 @@ function cmdRun(pc, ctx, pos, opts) {
   const where = here ? ` in ${cwd} (not recorded)` : "";
   const retiredLines = retiredPicked.map((p) => `  ${p.id}  retired (replaced by ${p.retired?.by}): not run`);
   return {
-    message: [`Proofs${where}: ${green} of ${runs.length} pass.`, ...lines, ...retiredLines].join("\n"),
-    data: { here, results: runs.map(({ p, r }) => ({ id: p.id, covers: p.covers, result: r.result, tail: r.tail, log: r.log, shotsDir: r.shotsDir ?? null, look: p.look ?? null })) }
+    message: [runs.length || !skipped.length ? `Proofs${where}: ${green} of ${runs.length} pass.` : `Proofs${where}: nothing to run.`, ...lines, ...skipped, ...retiredLines].join("\n"),
+    data: { here, skipped: skipped.length, results: runs.map(({ p, r }) => ({ id: p.id, covers: p.covers, result: r.result, tail: r.tail, log: r.log, shotsDir: r.shotsDir ?? null, look: p.look ?? null })) }
   };
 }
 function cmdList(pc) {
@@ -11450,6 +11494,7 @@ function cmdAdd(pc, id, opts) {
   const run2 = typeof opts.run === "string" ? opts.run.trim() : "";
   if (!covers.length || !files.length || !run2) throw new CliError(USAGE3);
   const reqs = new Set(prdIds(readText(planFile(pc, "prd.md")) ?? ""));
+  const corrects = typeof opts.corrects === "string" ? opts.corrects.trim() : "";
   return mutate(pc, `proof ${id} added`, (s) => {
     if (!s.approvals.plan || !["execute", "verify", "review"].includes(s.stage)) throw new Refusal(`proofs are added during the build; the plan is in ${s.stage}`, ["before the plan approval, add it to proofs.md and run cairn plan load"]);
     const ep = s.endProofs ??= { list: [], notProvable: [] };
@@ -11460,17 +11505,30 @@ function cmdAdd(pc, id, opts) {
     const gone = files.filter((f) => !existsSync8(join13(pc.plan.worktree, f)));
     if (gone.length) throw new Refusal(`${gone.join(", ")} is not on the plan branch yet`, ["merge the task that wrote it first"]);
     if (shots.length && typeof opts.look !== "string") throw new Refusal('a proof with --shots needs --look "<what the screenshots must show>"');
+    if (corrects) {
+      const old = ep.list.find((p) => p.id === corrects);
+      if (!old) throw new Refusal(`no proof ${corrects} in this plan`, ["cairn prove list"]);
+      if (!old.lock) throw new Refusal(`proof ${corrects} is not locked, so it needs no replacement: fix it in proofs.md and run cairn plan load`);
+      if (old.retired) throw new Refusal(`proof ${corrects} is already retired (replaced by ${old.retired.by})`);
+      const other = replacementOf(ep.list, corrects);
+      if (other) throw new Refusal(`proof ${corrects} is already replaced by ${other.id}`);
+      const missing = old.covers.filter((c) => !covers.includes(c));
+      if (missing.length) throw new Refusal(`proof ${id} does not cover ${missing.join(", ")}, which ${corrects} covers`, ["add the corrected proof with every requirement the old one covered"]);
+      if (typeof opts.note !== "string" || !opts.note.trim()) throw new Refusal(`say what is wrong with ${corrects}: --note "<what was wrong>"`);
+    }
     ep.list.push({
       id,
       covers,
       run: run2,
       files,
       ...shots.length ? { shots, look: String(opts.look) } : {},
-      added: { at: now(), ...opts.note ? { note: String(opts.note) } : {} },
+      added: { at: now(), ...opts.note ? { note: String(opts.note) } : {}, ...corrects ? { corrects } : {} },
       lock: filesHash(pc.plan.worktree, files)
     });
-    log(s, "proof added", `${id} (${covers.join(", ")})${opts.note ? `: ${opts.note}` : ""}`);
-    return { message: `Added proof ${id}, locked. Run it: cairn prove ${id}. It is listed at ship.` };
+    log(s, "proof added", `${id} (${covers.join(", ")})${corrects ? `, in place of ${corrects}` : ""}${opts.note ? `: ${opts.note}` : ""}`);
+    return {
+      message: `Added proof ${id}, locked. Run it: cairn prove ${id}. It is listed at ship.${corrects ? ` ${corrects} stays as it is and stays red: runs that name no proof leave it out, later briefs point at ${id}, and it is passed with --not-done where it is checked.` : ""}`
+    };
   });
 }
 function retireRefusals(pc, s, id, by) {
@@ -12011,7 +12069,7 @@ function whyLine(md) {
   const para = body.split(/\n\s*\n/)[0]?.replace(/\s+/g, " ").trim() ?? "";
   return para.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? para;
 }
-var changelogIn = (root, e) => PLANS_DIRS.map((d) => join17(root, d, basename3(e.dir), "changelog.md")).find((p) => existsSync11(p));
+var changelogIn = (root, e) => PLANS_DIRS.map((d) => join17(root, d, basename4(e.dir), "changelog.md")).find((p) => existsSync11(p));
 function changelogEntry(e, root) {
   const path = (root === void 0 ? void 0 : changelogIn(root, e)) ?? e.changelog;
   return path ? stripControl(readText(path) ?? "").trim() : "";
@@ -12036,13 +12094,13 @@ function planEntries(ctx) {
     }
   return [...found.values()].map(({ state, dir }) => {
     let recordPath = join17(dir, "RECORD.md");
-    if (!existsSync11(recordPath)) recordPath = bases.map((b) => join17(b, basename3(dir), "RECORD.md")).find((p) => existsSync11(p)) ?? recordPath;
-    let changelogPath = PLANS_DIRS.map((d) => join17(ctx.top, d, basename3(dir), "changelog.md")).find((p) => existsSync11(p)) ?? join17(dir, "changelog.md");
-    if (!existsSync11(changelogPath)) changelogPath = bases.map((b) => join17(b, basename3(dir), "changelog.md")).find((p) => existsSync11(p)) ?? changelogPath;
+    if (!existsSync11(recordPath)) recordPath = bases.map((b) => join17(b, basename4(dir), "RECORD.md")).find((p) => existsSync11(p)) ?? recordPath;
+    let changelogPath = PLANS_DIRS.map((d) => join17(ctx.top, d, basename4(dir), "changelog.md")).find((p) => existsSync11(p)) ?? join17(dir, "changelog.md");
+    if (!existsSync11(changelogPath)) changelogPath = bases.map((b) => join17(b, basename4(dir), "changelog.md")).find((p) => existsSync11(p)) ?? changelogPath;
     return {
       state,
       dir,
-      date: basename3(dir).match(DATE_PREFIX)?.[1] ?? state.created.slice(0, 10),
+      date: basename4(dir).match(DATE_PREFIX)?.[1] ?? state.created.slice(0, 10),
       ...existsSync11(recordPath) ? { record: recordPath } : {},
       ...existsSync11(changelogPath) ? { changelog: changelogPath } : {}
     };
@@ -12091,7 +12149,7 @@ function cmdRecords(ctx) {
 var OVERVIEW_REL = `${DOCS_DIR}/OVERVIEW.md`;
 var CHANGELOG_MARK = "<!-- Generated by cairn from each plan's changelog entry and record. Edits here are overwritten. -->";
 var NONE = "None yet.";
-var recordRel = (root, e) => PLANS_DIRS.map((d) => `${d}/${basename4(e.dir)}/RECORD.md`).find((rel) => existsSync12(join18(root, rel)));
+var recordRel = (root, e) => PLANS_DIRS.map((d) => `${d}/${basename5(e.dir)}/RECORD.md`).find((rel) => existsSync12(join18(root, rel)));
 var byNewest = (a, b) => b.date.localeCompare(a.date) || a.state.slug.localeCompare(b.state.slug);
 function renderChangelog(root, plans) {
   const out = ["# Changelog", "", CHANGELOG_MARK, ""];
@@ -12679,10 +12737,10 @@ Longest chain: ${chain.count} of ${chain.total} tasks (${chainText(chain.tasks)}
     const opusLine = opus.length ? `
 Opus builds: ${opus.map((x) => `${x.name} (${x.modelReason})`).join(", ")}.` : "";
     return {
-      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? " The re-plan is recorded for the pull request (give the reason with --call)." : ""}${chainLine2}${opusLine}${clashes.map((c) => `
+      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? " The re-plan is recorded for the pull request (give the reason with --call)." : ""}${chainLine2}${opusLine}${[...clashes, ...proofs?.warnings ?? []].map((c) => `
 Warning: ${c}`).join("")}
 Next: see every proof fail (cairn prove), then cairn advance. No approval is needed.`,
-      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, warnings: clashes }
+      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, warnings: [...clashes, ...proofs?.warnings ?? []] }
     };
   });
 }
@@ -12698,7 +12756,7 @@ function mergeProofs(prev, next2, hash) {
 
 // plugins/cairn/cli/src/commands/tasks.ts
 import { existsSync as existsSync16 } from "node:fs";
-import { basename as basename5, join as join22 } from "node:path";
+import { basename as basename6, join as join22 } from "node:path";
 
 // plugins/cairn/cli/src/commands/phase.ts
 function newSuggestionsText(s) {
@@ -12866,7 +12924,7 @@ function taskStart(pc, id, opts) {
   let needsSetup = false;
   const r = mutate(pc, void 0, (s) => {
     const branch = taskBranch(plan2.slug, id);
-    const path = join22(worktreeRoot(cfg, ctx.mainRoot), `${basename5(plan2.worktree)}--${id}`);
+    const path = join22(worktreeRoot(cfg, ctx.mainRoot), `${basename6(plan2.worktree)}--${id}`);
     const pb = s.branch;
     const sl = findTask(s, id);
     if (!sl) throw new Refusal(`no task "${id}" in this plan`, ["cairn ready"]);
@@ -13319,7 +13377,7 @@ function cmdMigrate(ctx) {
 
 // plugins/cairn/cli/src/commands/system.ts
 import { existsSync as existsSync18 } from "node:fs";
-import { basename as basename6, join as join24, relative as relative4 } from "node:path";
+import { basename as basename7, join as join24, relative as relative4 } from "node:path";
 var SYSTEM_REL = `${DOCS_DIR}/SYSTEM.md`;
 var OTHER_PATHS = ["--", ".", `:(exclude)${SYSTEM_REL}`];
 var STAMP = /<!--\s*cairn-system:\s*([0-9a-f]{7,40})\s+(\d{4}-\d{2}-\d{2})\s*-->/;
@@ -13371,7 +13429,7 @@ function systemBrief(ctx, wantFull = false) {
   const behind = full ? 0 : Number(git(["rev-list", "--count", range, ...OTHER_PATHS], top));
   const allCommits = full ? [] : git(["log", "--no-merges", "--format=%h %s", range, ...OTHER_PATHS], top).split("\n").filter(Boolean);
   const allChanged = full ? [] : git(["diff", "--name-only", `${stamp.sha}`, "HEAD", ...OTHER_PATHS], top).split("\n").filter(Boolean);
-  const records = planEntries(ctx).filter((p) => p.state.stage === "closed" && (p.record || p.changelog)).filter((p) => full || allChanged.some((f) => f.includes(`/${basename6(p.dir)}/`))).sort((a, b) => b.date.localeCompare(a.date)).map((p) => ({
+  const records = planEntries(ctx).filter((p) => p.state.stage === "closed" && (p.record || p.changelog)).filter((p) => full || allChanged.some((f) => f.includes(`/${basename7(p.dir)}/`))).sort((a, b) => b.date.localeCompare(a.date)).map((p) => ({
     title: stripControl(p.state.title),
     date: p.date,
     ...p.record ? { record: shown(top, p.record) } : {},
@@ -14987,7 +15045,7 @@ The user merging it is the sign-off for ${r.milestone}.`, data: { url, draft, ti
 }
 
 // plugins/cairn/cli/src/main.ts
-var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "ready", "clear"]);
+var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "ready", "clear", "unproven"]);
 var REPEATABLE = /* @__PURE__ */ new Set(["where", "for"]);
 function parseArgs(argv, cwd = process.cwd()) {
   const pos = [];
@@ -15029,7 +15087,7 @@ ${v}` : v;
 var USAGE6 = `cairn: plan state for the agent-driven lifecycle. See references/cli.md.
   next | status [--all] [--json [--full]] | new <slug> --title "\u2026" [--level \u2026] [--proofs | --no-proofs] [--from <branch> | --after <plan>] | product init | decide "<q>" "<a>" [--why] | decide --file <path>
   approve prd | pr body|open|not-done | level mvp|standard|polished [--human] | advance [--to <stage>] | plan load [--replan] | ready
-  prove [<id>...] [--task <id>] [--here] | prove list | prove judge <id> pass|fail | prove add <id> --covers \u2026 --run "\u2026" --files \u2026
+  prove [<id>...] [--task <id>] [--here] [--unproven] | prove list | prove judge <id> pass|fail | prove add <id> --covers \u2026 --run "\u2026" --files \u2026 [--corrects <wrong-id>]
   task start|step|done|merge <id> | task brief <id> [--role build|review|security|fix] [--again] | task report <id> <path> | review record <task-id|branch> <path> | test | step <name> [--count N] | phase finish | evidence verify|review pass|fail | evidence phase | drift ack <path>|--all
   suggest add|list|resolve|merge|decline \u2026
   index | pause [--now] | resume [<slug>] | close | render | records | migrate | system [--full] (the system overview brief)

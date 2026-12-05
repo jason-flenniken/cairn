@@ -7,10 +7,10 @@ const REVIEW_FIX_ROUNDS = 1;
 import { commonDir } from '../git.ts';
 import { taskBranch, type Ctx } from '../locate.ts';
 import { allTasks, findTask } from '../ready.ts';
-import { proofsOfTask } from '../endproofs.ts';
+import { proofsOfTask, replacementOf } from '../endproofs.ts';
 import { sections } from '../sections.ts';
 import { levelOf, loadState, log } from '../state.ts';
-import { SUGGESTION_AREAS, type MustFix, type ReviewRole, type Suggestion, type State, type Task } from '../types.ts';
+import { SUGGESTION_AREAS, type EndProof, type MustFix, type ReviewRole, type Suggestion, type State, type Task } from '../types.ts';
 import { CliError, hashText, now, readText, Refusal } from '../util.ts';
 import { syncTickets } from './linear.ts';
 import { linearConfig } from '../linear.ts';
@@ -128,16 +128,19 @@ const priorMustFix = (sl: Task, report: string): MustFix[] => (sl.mustFix ?? [])
 function proofsBlock(s: State, sl: Task): string[] {
   const mine = proofsOfTask(s.endProofs, sl, allTasks(s));
   if (!mine.length) return [];
+  const wrong = (p: EndProof) => replacementOf(s.endProofs?.list ?? [], p.id);
   return [
     '## Proofs this task answers for',
     '',
     'These runnable checks define done. Their files are locked: never edit, move or delete them (a merge that touches one is refused). Build until they pass.',
-    `Run them in your worktree, without recording: \`cairn prove --here --task ${sl.id}\` (screenshots land in the folder it prints).`,
+    `Run them in your worktree, without recording, once the work looks done: \`cairn prove --here --task ${sl.id}\` (screenshots land in the folder it prints). Use the unit tests and the typecheck while you edit: a proof run is slow, and proof runs of this plan take turns.`,
     'If you find a case no proof checks, write the check in a new file and name it under Concerns as "Proposed proof: <id> covers <FR ids>, run <command>, files <paths>".',
+    'If a proof is itself wrong (the code is right and the check is not), do not chase it past two runs: write a corrected copy in a new file, run it green, and name it under Concerns as "Wrong proof: <old-id> — <what is wrong>. Corrected: <new-id> covers <FR ids>, run <command>, files <paths>".',
     '',
     ...mine.map(({ proof: p, waitsOn }) =>
       [
         `- **${p.id}** (${p.covers.join(', ')}): \`${p.run}\``,
+        ...(wrong(p) ? [`  Known wrong: ${wrong(p)?.added?.note ?? 'see the corrected proof'}. It stays red; **${wrong(p)?.id}** checks the same requirements correctly. Make that one pass and do not chase this one.`] : []),
         `  Files: ${p.files.join(', ')}`,
         ...(p.shots?.length ? [`  Screenshots: ${p.shots.join(', ')}; they must show: ${p.look}`] : []),
         ...(waitsOn.length ? [`  Also needs task${waitsOn.length === 1 ? '' : 's'} ${waitsOn.map((t) => t.id).join(', ')}: it may stay red until ${waitsOn.length === 1 ? 'that one merges' : 'they merge'}; make your part pass.`] : []),

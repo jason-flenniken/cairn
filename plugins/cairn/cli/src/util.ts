@@ -83,7 +83,7 @@ function ownerAlive(lock: string): boolean {
  * an owner file (`<pid> <token>`). A waiter takes over a lock only when it is older than LOCK_STALE_MS and its owner
  * has exited; a holder removes the lock on release only while the token is still its own.
  */
-export function withLock<T>(dir: string, fn: () => T, waitMs = 10_000): T {
+export function withLock<T>(dir: string, fn: () => T, waitMs = 10_000, held = 'state is locked'): T {
   const lock = join(dir, '.lock');
   const token = randomBytes(8).toString('hex');
   const deadline = Date.now() + waitMs;
@@ -96,7 +96,7 @@ export function withLock<T>(dir: string, fn: () => T, waitMs = 10_000): T {
       try {
         if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS && !ownerAlive(lock)) rmSync(lock, { recursive: true, force: true });
       } catch {}
-      if (Date.now() > deadline) throw new CliError(`state is locked (${lock}); remove it if no cairn command is running`);
+      if (Date.now() > deadline) throw new CliError(`${held} (${lock}); remove it if no cairn command is running`);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
     }
   }

@@ -78,8 +78,8 @@ export function cmdPlanLoad(ctx: Ctx, opts: Opts): Result {
     const opus = allTasks(s).filter((x) => x.model === 'opus');
     const opusLine = opus.length ? `\nOpus builds: ${opus.map((x) => `${x.name} (${x.modelReason})`).join(', ')}.` : '';
     return {
-      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? ' The re-plan is recorded for the pull request (give the reason with --call).' : ''}${chainLine}${opusLine}${clashes.map((c) => `\nWarning: ${c}`).join('')}\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed.`,
-      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, warnings: clashes },
+      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? ' The re-plan is recorded for the pull request (give the reason with --call).' : ''}${chainLine}${opusLine}${[...clashes, ...(proofs?.warnings ?? [])].map((c) => `\nWarning: ${c}`).join('')}\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed.`,
+      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, warnings: [...clashes, ...(proofs?.warnings ?? [])] },
     };
   });
 }

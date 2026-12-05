@@ -1,10 +1,12 @@
 import './no-auto-gc.ts';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { after, before, test } from 'node:test';
 import { bashVerdict } from '../../hooks/mod/guard-rules.ts';
 import { parseProofs } from '../src/endproofs.ts';
@@ -120,12 +122,16 @@ test('proofs: required before the build, seen red, locked at the advance, add-on
   // A proof has to be seen failing before the build, or it proves nothing.
   refused(wt, /total has not been seen failing/, 'advance');
   write(join(wt, 'proofs/cart.sh'), 'test -f src/cart.txt && cp src/cart.txt "$CAIRN_SHOTS/cart.png" # edited\n');
-  ok(wt, 'prove');
+  const red = ok(wt, 'prove');
   refused(wt, /proof files are not committed on the plan branch: proofs\/cart\.sh/, 'advance');
   commit(wt, 'proof edit');
-  const red = ok(wt, 'prove');
   assert.match(red.message, /0 of 2 pass/);
   assert.match(red.message, /total {2}FAIL/);
+  // A proof already seen failing on these files is not run again before the build; naming it runs it.
+  const again = ok(wt, 'prove');
+  assert.match(again.message, /nothing to run/);
+  assert.match(again.message, /total {2}already seen failing, not re-run/);
+  assert.match(ok(wt, 'prove', 'total').message, /0 of 1 pass/);
   // The log and screenshots land in the plan's work folder, which the guards let agents read (not .git/cairn).
   const total = (red.data!.results as { id: string; log: string }[]).find((r) => r.id === 'total')!;
   assert.equal(total.log, join(wt, '.cairn', 'work', 'shop', 'proofs', 'total', 'run.log'));
@@ -284,4 +290,201 @@ proofs:
   assert.match(state().notDone[0].what, /proofs do not show the end state: wrong is red/);
   assert.equal(state().endProofs.list.find((p: { id: string }) => p.id === 'wrong').retired, undefined, 'the wrong proof stays');
   assert.match(ok(wt, 'pr', 'body').message, /## Not done \(\d+\)[\s\S]*Proof: wrong is red/);
+});
+
+const SPEED_PRD = `# Speed PRD
+## Problem
+p
+## Solution
+s
+## Requirements
+- **FR-01** one. Check: one
+- **FR-02** two. Check: two
+## Non-goals
+- none
+## Open questions
+- [x] none
+`;
+const SPEED_PLAN = `## Goal
+g
+## Architecture
+a
+## Phases
+\`\`\`yaml cairn-tasks
+phases:
+  - id: core
+    name: Core
+    tasks:
+      - { id: one, name: One, covers: [FR-01], scope: ["src/one*"] }
+      - { id: two, name: Two, covers: [FR-02], scope: ["src/two*"] }
+\`\`\`
+`;
+
+/** A plan in the plan stage with two proofs written and committed, not yet loaded. `out` is a file the proofs append to. */
+function speedPlan(slug: string, extra = ''): { wt: string; dir: string; out: string; state: () => any } {
+  const wt = ok(repo, 'new', slug, '--level', 'standard', '--title', slug, '--proofs').data!.worktree as string;
+  const dir = pd(wt, slug);
+  const out = join(repo, `${slug}.out`);
+  ok(wt, 'decide', 'q', 'a');
+  ok(wt, 'advance');
+  write(join(dir, 'prd.md'), SPEED_PRD);
+  byUser(wt, 'approve', 'prd');
+  ok(wt, 'advance');
+  write(join(dir, 'plan.md'), SPEED_PLAN);
+  write(join(dir, 'proofs.md'), `# Proofs
+\`\`\`yaml cairn-proofs
+proofs:
+  - id: one
+    covers: [FR-01]
+    run: sh proofs/one.sh
+    files: [proofs/one.sh]
+${extra}  - id: two
+    covers: [FR-02]
+    run: sh proofs/two.sh
+    files: [proofs/two.sh]
+\`\`\`
+`);
+  for (const n of ['one', 'two']) write(join(wt, `proofs/${n}.sh`), `echo "${n} red=\${CAIRN_PROOF_RED:-0} port=$CAIRN_PORT" >> ${out}; test -f src/${n}.txt\n`);
+  commit(wt, 'proofs');
+  return { wt, dir, out, state: () => JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')) };
+}
+const lines = (f: string) => readFileSync(f, 'utf8').trim().split('\n');
+
+test("a proof run gets its worktree's own port, and short waits only while a new proof is being seen failing", () => {
+  const { wt, out } = speedPlan('ports');
+  ok(wt, 'plan', 'load');
+  ok(wt, 'prove');
+  const planRun = lines(out);
+  assert.equal(planRun.length, 2);
+  assert.ok(planRun.every((l) => / red=1 port=4\d{4}$/.test(l)), 'the red check runs with CAIRN_PROOF_RED and a port');
+  const planPort = planRun[0].split('port=')[1];
+  ok(wt, 'advance');
+
+  const taskWt = ok(wt, 'task', 'start', 'one').data!.worktree as string;
+  ok(taskWt, 'prove', '--here', '--task', 'one');
+  ok(taskWt, 'prove', '--here', '--task', 'one');
+  const [a, b] = lines(out).slice(2);
+  assert.match(a, /^one red=0 port=4\d{4}$/, "the build runs with the proof's real waits");
+  assert.equal(a, b, 'the port is the same on every run of one worktree');
+  assert.notEqual(a.split('port=')[1], planPort, "a task worktree does not share the plan worktree's port");
+  // Each worktree's unrecorded run has its own folder, so two builders never delete each other's log.
+  assert.match((ok(taskWt, 'prove', '--here', 'one').data!.results as { log: string }[])[0].log, /proofs\/here-[^/]+-one\/run\.log$/);
+});
+
+test('prove --unproven runs only the proofs that are not green', () => {
+  const { wt, out } = speedPlan('unproven');
+  ok(wt, 'plan', 'load');
+  ok(wt, 'prove');
+  ok(wt, 'advance');
+  for (const t of ['one', 'two']) {
+    const tw = ok(wt, 'task', 'start', t).data!.worktree as string;
+    write(join(tw, `src/${t}.txt`), 'x\n');
+    commit(tw, t);
+    ok(wt, 'task', 'merge', t);
+  }
+  ok(wt, 'phase', 'finish');
+  assert.match(ok(wt, 'prove').message, /2 of 2 pass/);
+  const before = lines(out).length;
+  const none = ok(wt, 'prove', '--unproven');
+  assert.match(none.message, /nothing to run/);
+  assert.match(none.message, /one {2}green on this code, not re-run/);
+  assert.equal(lines(out).length, before);
+  // One proof goes red: only that one runs again.
+  rmSync(join(wt, 'src/two.txt'));
+  commit(wt, 'break two');
+  ok(wt, 'prove');
+  write(join(wt, 'src/two.txt'), 'x\n');
+  commit(wt, 'mend two');
+  ok(wt, 'prove', 'one');
+  const mark = lines(out).length;
+  const retry = ok(wt, 'prove', '--unproven');
+  assert.match(retry.message, /1 of 1 pass/);
+  assert.deepEqual(lines(out).slice(mark).map((l) => l.split(' ')[0]), ['two']);
+});
+
+test('prove add --corrects marks a locked proof as known wrong: left out of runs, named in the brief, still red at the check', () => {
+  const { wt, out, state } = speedPlan('replaces');
+  // "one" is wrong: it looks for a file the build never writes.
+  write(join(wt, 'proofs/one.sh'), `echo "one" >> ${out}; test -f src/never.txt\n`);
+  commit(wt, 'a wrong proof');
+  ok(wt, 'plan', 'load');
+  ok(wt, 'prove');
+  ok(wt, 'advance');
+  write(join(wt, 'proofs/one-fixed.sh'), `echo "one-fixed" >> ${out}; test -f src/one.txt\n`);
+  commit(wt, 'a corrected proof');
+  const add = (...more: string[]) => ['prove', 'add', 'one-fixed', '--run', 'sh proofs/one-fixed.sh', '--files', 'proofs/one-fixed.sh', ...more];
+  refused(wt, /no proof nope/, ...add('--covers', 'FR-01', '--corrects', 'nope', '--note', 'n'));
+  refused(wt, /does not cover FR-01, which one covers/, ...add('--covers', 'FR-02', '--corrects', 'one', '--note', 'n'));
+  refused(wt, /say what is wrong with one/, ...add('--covers', 'FR-01', '--corrects', 'one'));
+  assert.match(ok(wt, ...add('--covers', 'FR-01', '--corrects', 'one', '--note', 'looks for a file the build never writes')).message, /one stays as it is and stays red/);
+  assert.equal(state().endProofs.list.find((p: { id: string }) => p.id === 'one-fixed').added.corrects, 'one');
+  assert.equal(state().endProofs.list.find((p: { id: string }) => p.id === 'one').retired, undefined);
+
+  // The builder's brief points at the corrected proof.
+  ok(wt, 'task', 'start', 'one');
+  const brief = readFileSync(ok(wt, 'task', 'brief', 'one').data!.path as string, 'utf8');
+  assert.match(brief, /\*\*one\*\*[^\n]*\n {2}Known wrong: looks for a file the build never writes\. It stays red; \*\*one-fixed\*\* checks the same requirements correctly/);
+  assert.match(brief, /once the work looks done/);
+  assert.match(brief, /Wrong proof: <old-id>/);
+
+  // A run that names no proof leaves the wrong one out; naming it still runs it.
+  const mark = lines(out).length;
+  const all = ok(wt, 'prove');
+  assert.match(all.message, /one {2}known wrong, replaced by one-fixed: not run/);
+  assert.deepEqual(lines(out).slice(mark).map((l) => l.split(' ')[0]).sort(), ['one-fixed', 'two']);
+  ok(wt, 'prove', 'one');
+  assert.equal(lines(out).pop(), 'one');
+  // It is still part of the goal: red, and listed.
+  assert.match(ok(wt, 'prove', 'list').message, /one {2}red/);
+});
+
+test('a proof is stopped at its time limit and recorded as timed out; a run that names none of its files is warned about at load', () => {
+  const { wt, state } = speedPlan('limits', `  - id: slow
+    covers: [FR-01]
+    run: sleep 20
+    files: [proofs/one.sh]
+    timeout: 0.02
+`);
+  const loaded = ok(wt, 'plan', 'load');
+  assert.match(loaded.message, /Warning: proof "slow": `run` names none of its files \(proofs\/one\.sh\)/);
+  assert.doesNotMatch(loaded.message, /Warning: proof "one"/);
+  const started = Date.now();
+  const r = ok(wt, 'prove', 'slow');
+  assert.ok(Date.now() - started < 15_000, 'the run was stopped');
+  assert.match(r.message, /slow {2}FAIL[^\n]*timed out after 0\.02 min/);
+  assert.equal(state().endProofs.list.find((p: { id: string }) => p.id === 'slow').last.result, 'fail');
+  // A timeout that is not a number of minutes does not load.
+  assert.ok(parseProofs('```yaml cairn-proofs\nproofs:\n  - { id: a, covers: [FR-01], run: sh a.sh, files: [README.md], timeout: soon }\n```\n', SPEED_PRD, SPEED_PLAN, repo).problems.some((x) => /`timeout` must be a number of minutes/.test(x)));
+});
+
+test('the proof-writer, the builder and the procedures carry the UI proof rules and the faster proof runs', () => {
+  const doc = (p: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', p), 'utf8');
+  const rules = doc('references/ui-proofs.md');
+  for (const want of [/CAIRN_PORT/, /CAIRN_PROOF_RED/, /reuseExistingServer: false/, /Never filter by a bare word/, /networkidle/, /goBack/, /fullPage/, /Never stop a server by name or port/, /click the named button/])
+    assert.match(rules, want);
+  assert.match(doc('agents/proof-writer.md'), /references\/ui-proofs\.md/);
+  const builder = doc('agents/implementer.md');
+  assert.match(builder, /Run them once the work looks done/);
+  assert.match(builder, /Wrong proof: <old-id>/);
+  assert.match(builder, /never stop a process by name or port/);
+  assert.match(doc('procedures/execute.md'), /cairn prove add <new-id>[^\n]*--corrects <old-id>/);
+  assert.match(doc('procedures/verify.md'), /cairn prove --unproven/);
+  assert.match(doc('procedures/ship.md'), /cairn prove --unproven/);
+  assert.match(doc('procedures/review.md'), /Do not run the proofs here/);
+  assert.match(doc('references/cli.md'), /proofTimeoutMinutes/);
+});
+
+test('proof runs of one plan take turns across its worktrees', async () => {
+  const { wt, out } = speedPlan('turns');
+  for (const n of ['one', 'two']) write(join(wt, `proofs/${n}.sh`), `echo "start ${n}" >> ${out}; sleep 1; echo "end ${n}" >> ${out}; false\n`);
+  commit(wt, 'slow proofs');
+  ok(wt, 'plan', 'load');
+  ok(wt, 'prove');
+  ok(wt, 'advance');
+  writeFileSync(out, '');
+  const wts = ['one', 'two'].map((t) => ok(wt, 'task', 'start', t).data!.worktree as string);
+  const main = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'main.ts');
+  const cli = (cwd: string, id: string) => promisify(execFile)(process.execPath, [main, 'prove', '--here', id], { cwd, env: { ...env, CAIRN_HOST: 'local' } }).catch((e) => e);
+  await Promise.all([cli(wts[0], 'one'), cli(wts[1], 'two')]);
+  assert.deepEqual(lines(out).map((l) => l.split(' ')[0]), ['start', 'end', 'start', 'end'], 'the second run waited for the first');
 });
