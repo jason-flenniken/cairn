@@ -1,18 +1,18 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { filesHash, isDue, prdIds, proofsActive, proofsRequired, tasksFor } from '../endproofs.ts';
+import { basename, join } from 'node:path';
+import { filesHash, isDue, prdIds, proofsActive, proofsRequired, replacementOf, tasksFor } from '../endproofs.ts';
 import { git, gitOk, topLevel } from '../git.ts';
 import { planRelOf, type Ctx } from '../locate.ts';
 import { allTasks, findTask } from '../ready.ts';
 import { loadState, log } from '../state.ts';
 import type { EndProof, ProofRun, State } from '../types.ts';
-import { CliError, hashText, now, readText, Refusal } from '../util.ts';
+import { CliError, hashText, now, readText, Refusal, withLock } from '../util.ts';
 import { gate, mutate, planCtx, planFile, runSuite, type Opts, type PlanCtx, type Result } from '../shared.ts';
 import { changesSince } from './merge.ts';
 import { workDir } from './brief.ts';
 
-const USAGE = 'usage: cairn prove [<id>...] [--task <id>] [--here] | prove list [--json] | prove judge <id> pass|fail [--note "…"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "…"] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
+const USAGE = 'usage: cairn prove [<id>...] [--task <id>] [--here] [--unproven] | prove list [--json] | prove judge <id> pass|fail [--note "…"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "…"] [--corrects <wrong-id>] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
 
 export type ProofState = 'green' | 'red' | 'not run' | 'stale' | 'changed' | 'unjudged' | 'judged fail';
 
@@ -21,7 +21,22 @@ export type ProofState = 'green' | 'red' | 'not run' | 'stale' | 'changed' | 'un
  * agents can read them. Not under <git common dir>/cairn/: the guards deny every read there, which hid red proofs'
  * logs from the session diagnosing them and screenshots from the visual checker.
  */
-const runDir = (pc: PlanCtx, id: string, here = false): string => join(workDir(pc), 'proofs', here ? `here-${id}` : id);
+const runDir = (pc: PlanCtx, id: string, here?: string): string => join(workDir(pc), 'proofs', here ? `here-${basename(here)}-${id}` : id);
+
+/** How long one proof may run before it is stopped, when neither the proof nor the config says. */
+export const DEFAULT_PROOF_TIMEOUT_MINUTES = 10;
+
+/** How long a proof run waits for another worktree's run of the same plan to finish. */
+const PROOF_LOCK_WAIT_MS = 45 * 60_000;
+
+/**
+ * The port a proof's dev server takes, as CAIRN_PORT: one per worktree, the same on every run, so the task worktrees
+ * of a plan never share a server or stop each other's.
+ */
+export const proofPort = (cwd: string): number => 41000 + (parseInt(createHash('sha256').update(cwd).digest('hex').slice(0, 8), 16) % 8000);
+
+/** A new proof still waiting to be seen failing: its red check runs with short waits (CAIRN_PROOF_RED). */
+const redCheck = (s: State, p: EndProof): boolean => s.stage === 'plan' && !p.lock && p.expect !== 'pass';
 
 const csv = (v: unknown): string[] => (typeof v === 'string' ? v.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean) : []);
 
@@ -107,15 +122,27 @@ function hashShots(dir: string, names: string[]): string | undefined {
 }
 
 function runOne(pc: PlanCtx, s: State, p: EndProof, cwd: string, here: boolean): ProofRun {
-  const dir = runDir(pc, p.id, here);
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(dir, { recursive: true });
-  const r = runSuite(p.run, pc.cfg, cwd, { CAIRN_SHOTS: dir, CAIRN_PROOF: p.id });
+  const dir = runDir(pc, p.id, here ? cwd : undefined);
+  const minutes = p.timeout ?? pc.cfg.proofTimeoutMinutes ?? DEFAULT_PROOF_TIMEOUT_MINUTES;
+  const env = { CAIRN_SHOTS: dir, CAIRN_PROOF: p.id, CAIRN_PORT: String(proofPort(cwd)), ...(redCheck(s, p) ? { CAIRN_PROOF_RED: '1' } : {}) };
+  // One proof at a time across the plan's worktrees: each run may start a dev server, and several at once starve each other.
+  const proofs = join(workDir(pc), 'proofs');
+  mkdirSync(proofs, { recursive: true });
+  const r = withLock(
+    proofs,
+    () => {
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir, { recursive: true });
+      return runSuite(p.run, pc.cfg, cwd, env, minutes);
+    },
+    PROOF_LOCK_WAIT_MS,
+    'another proof run of this plan is still going',
+  );
   const logPath = join(dir, 'run.log');
   writeFileSync(logPath, r.output ?? '');
   const missing = (p.shots ?? []).filter((n) => !existsSync(join(dir, `${n}.png`)));
   const ok = r.ok && r.ran && !missing.length;
-  const tail = missing.length && r.ok ? `missing screenshots in $CAIRN_SHOTS: ${missing.map((n) => `${n}.png`).join(', ')}` : r.tail;
+  const tail = r.timedOut ? `timed out after ${minutes} min; the run was stopped (a proof sets its own limit with \`timeout: <minutes>\` in proofs.md)` : missing.length && r.ok ? `missing screenshots in $CAIRN_SHOTS: ${missing.map((n) => `${n}.png`).join(', ')}` : r.tail;
   return {
     result: ok ? 'pass' : 'fail',
     at: now(),
@@ -148,6 +175,26 @@ function cmdRun(pc: PlanCtx, ctx: Ctx, pos: string[], opts: Opts): Result {
   }
   const here = !!opts.here;
   const cwd = here ? topLevel(ctx.cwd) : pc.plan.worktree;
+  // Left out of a run that names no proof: what the run could not change. Naming a proof always runs it.
+  const skipped: string[] = [];
+  const skip = (p: EndProof, why: string) => (skipped.push(`  ${p.id}  ${why}`), false);
+  if (!pos.length) {
+    pick = pick.filter((p) => {
+      const by = replacementOf(list, p.id);
+      return by ? skip(p, `known wrong, replaced by ${by.id}: not run`) : true;
+    });
+    if (!here && s0.stage === 'plan')
+      pick = pick.filter((p) => {
+        if (p.lock) return true;
+        const h = filesHash(cwd, p.files);
+        if (p.expect === 'pass') return p.last?.result === 'pass' && p.last.files === h ? skip(p, 'already seen passing, not re-run') : true;
+        return p.seenRed === h ? skip(p, 'already seen failing, not re-run') : true;
+      });
+  }
+  if (opts.unproven) {
+    const rel = planRelOf(pc.plan);
+    pick = pick.filter((p) => (here || proofState(p, pc.plan.worktree, rel, s0.baseMerges ?? []).state !== 'green' ? true : skip(p, 'green on this code, not re-run')));
+  }
   const runs = pick.map((p) => ({ p, r: runOne(pc, s0, p, cwd, here) }));
   if (!here)
     mutate(pc, 'proofs ran', (s) => {
@@ -169,8 +216,8 @@ function cmdRun(pc: PlanCtx, ctx: Ctx, pos: string[], opts: Opts): Result {
   const where = here ? ` in ${cwd} (not recorded)` : '';
   const retiredLines = retiredPicked.map((p) => `  ${p.id}  retired (replaced by ${p.retired?.by}): not run`);
   return {
-    message: [`Proofs${where}: ${green} of ${runs.length} pass.`, ...lines, ...retiredLines].join('\n'),
-    data: { here, results: runs.map(({ p, r }) => ({ id: p.id, covers: p.covers, result: r.result, tail: r.tail, log: r.log, shotsDir: r.shotsDir ?? null, look: p.look ?? null })) },
+    message: [runs.length || !skipped.length ? `Proofs${where}: ${green} of ${runs.length} pass.` : `Proofs${where}: nothing to run.`, ...lines, ...skipped, ...retiredLines].join('\n'),
+    data: { here, skipped: skipped.length, results: runs.map(({ p, r }) => ({ id: p.id, covers: p.covers, result: r.result, tail: r.tail, log: r.log, shotsDir: r.shotsDir ?? null, look: p.look ?? null })) },
   };
 }
 
@@ -218,6 +265,7 @@ function cmdAdd(pc: PlanCtx, id: string | undefined, opts: Opts): Result {
   const run = typeof opts.run === 'string' ? opts.run.trim() : '';
   if (!covers.length || !files.length || !run) throw new CliError(USAGE);
   const reqs = new Set(prdIds(readText(planFile(pc, 'prd.md')) ?? ''));
+  const corrects = typeof opts.corrects === 'string' ? opts.corrects.trim() : '';
   return mutate(pc, `proof ${id} added`, (s) => {
     if (!s.approvals.plan || !['execute', 'verify', 'review'].includes(s.stage)) throw new Refusal(`proofs are added during the build; the plan is in ${s.stage}`, ['before the plan approval, add it to proofs.md and run cairn plan load']);
     const ep = (s.endProofs ??= { list: [], notProvable: [] });
@@ -228,17 +276,30 @@ function cmdAdd(pc: PlanCtx, id: string | undefined, opts: Opts): Result {
     const gone = files.filter((f) => !existsSync(join(pc.plan.worktree, f)));
     if (gone.length) throw new Refusal(`${gone.join(', ')} is not on the plan branch yet`, ['merge the task that wrote it first']);
     if (shots.length && typeof opts.look !== 'string') throw new Refusal('a proof with --shots needs --look "<what the screenshots must show>"');
+    if (corrects) {
+      const old = ep.list.find((p) => p.id === corrects);
+      if (!old) throw new Refusal(`no proof ${corrects} in this plan`, ['cairn prove list']);
+      if (!old.lock) throw new Refusal(`proof ${corrects} is not locked, so it needs no replacement: fix it in proofs.md and run cairn plan load`);
+      if (old.retired) throw new Refusal(`proof ${corrects} is already retired (replaced by ${old.retired.by})`);
+      const other = replacementOf(ep.list, corrects);
+      if (other) throw new Refusal(`proof ${corrects} is already replaced by ${other.id}`);
+      const missing = old.covers.filter((c) => !covers.includes(c));
+      if (missing.length) throw new Refusal(`proof ${id} does not cover ${missing.join(', ')}, which ${corrects} covers`, ['add the corrected proof with every requirement the old one covered']);
+      if (typeof opts.note !== 'string' || !opts.note.trim()) throw new Refusal(`say what is wrong with ${corrects}: --note "<what was wrong>"`);
+    }
     ep.list.push({
       id,
       covers,
       run,
       files,
       ...(shots.length ? { shots, look: String(opts.look) } : {}),
-      added: { at: now(), ...(opts.note ? { note: String(opts.note) } : {}) },
+      added: { at: now(), ...(opts.note ? { note: String(opts.note) } : {}), ...(corrects ? { corrects } : {}) },
       lock: filesHash(pc.plan.worktree, files),
     });
-    log(s, 'proof added', `${id} (${covers.join(', ')})${opts.note ? `: ${opts.note}` : ''}`);
-    return { message: `Added proof ${id}, locked. Run it: cairn prove ${id}. It is listed at ship.` };
+    log(s, 'proof added', `${id} (${covers.join(', ')})${corrects ? `, in place of ${corrects}` : ''}${opts.note ? `: ${opts.note}` : ''}`);
+    return {
+      message: `Added proof ${id}, locked. Run it: cairn prove ${id}. It is listed at ship.${corrects ? ` ${corrects} stays as it is and stays red: runs that name no proof leave it out, later briefs point at ${id}, and it is passed with --not-done where it is checked.` : ''}`,
+    };
   });
 }
 

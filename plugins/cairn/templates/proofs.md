@@ -3,7 +3,7 @@
 > Plan: <slug>. The end state, as checks that run. Written before the build, seen failing, then locked when the plan loads: builders may add proofs but never edit or remove one. Every PRD requirement is covered by a proof, listed under Not provable, or deferred in plan.md.
 
 ## How they run
-<One or two lines: the runner, and anything a proof needs first (a seeded database, the dev server). Each `run` is a shell command run from the repo root. Screenshots go to `$CAIRN_SHOTS/<name>.png`.>
+<One or two lines: the runner, and anything a proof needs first (a seeded database, the dev server). Each `run` is a shell command run from the repo root and names the proof's file by its path. Screenshots go to `$CAIRN_SHOTS/<name>.png`; a dev server listens on `$CAIRN_PORT`.>
 
 ## Proofs
 
@@ -20,6 +20,8 @@ proofs:
     run: npx playwright test proofs/cart-layout.spec.ts
     files: [proofs/cart-layout.spec.ts]
     shots: [cart, confirm]
+    # Optional: minutes this proof may run before it is stopped (default 10).
+    # timeout: 15
     look: The cart lists each item with its price on one row and the total under them; the confirm screen shows the order number. (Or the path of an approved mockup.)
   # A guard: behavior that works today and must keep working. Green from the start.
   # - id: login-still-works

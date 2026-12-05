@@ -184,7 +184,9 @@ export interface EndProof {
   /** A guard proof pins behavior that already works: green from the start instead of red. */
   expect?: 'pass';
   /** Added during the build (`cairn prove add`); listed at ship. */
-  added?: { at: string; note?: string };
+  added?: { at: string; note?: string; /** The locked proof this one corrects: that one is known wrong, stays red, and is left out of runs that name no proof. */ corrects?: string };
+  /** Minutes this proof may run before it is stopped; else `proofTimeoutMinutes`, else 10. */
+  timeout?: number;
   /** Set when the user chose to retire this locked proof because the proof itself was wrong; `by` is the corrected proof that replaces it. A retired proof never runs and never blocks. */
   retired?: { at: string; by: string; reason: string };
   /** filesHash recorded when locked. */
@@ -432,6 +434,8 @@ export interface Config {
   reproTimeoutMinutes?: number;
   /** How long one test run may take before it is stopped and reported as timed out. Default 30. */
   testTimeoutMinutes?: number;
+  /** How long one proof may run before it is stopped and recorded as timed out; a proof's own `timeout` wins. Default 10. */
+  proofTimeoutMinutes?: number;
   /**
    * Whether new feature plans prove their end state when `cairn new` gets neither --proofs nor --no-proofs, and the
    * answer /cairn:new recommends: "on" or "off". A plan with proofs on needs proofs.md, seen failing, before the plan
