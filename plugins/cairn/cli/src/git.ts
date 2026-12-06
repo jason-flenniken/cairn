@@ -59,19 +59,38 @@ export const branchExists = (name: string, cwd: string): boolean =>
  */
 const scratch = (path: string): string[] => [`:(exclude)${path}/.lock`, `:(exclude,glob)${path}/*.tmp`];
 
+/** How many times, and how far apart, a commit retries while another git command in the worktree holds its index. */
+export const INDEX_LOCK_TRIES = 5;
+const INDEX_LOCK_PAUSE_MS = 250;
+
+/**
+ * `git`, retried while another command holds the worktree's index.lock. In the plan stage two writers work in one
+ * worktree (the proof-writer commits its proof code while cairn commits the plan folder), and their commits can meet.
+ */
+function gitIndexed(args: string[], cwd: string): string {
+  for (let i = 1; ; i++) {
+    try {
+      return git(args, cwd);
+    } catch (e) {
+      if (i >= INDEX_LOCK_TRIES || !/index\.lock/.test((e as Error).message)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, INDEX_LOCK_PAUSE_MS);
+    }
+  }
+}
+
 /** Commit only the given path, if it has changes. */
 export function commitPath(cwd: string, path: string, message: string): boolean {
-  git(['add', '-A', '--', path, ...scratch(path)], cwd);
+  gitIndexed(['add', '-A', '--', path, ...scratch(path)], cwd);
   if (gitOk(['diff', '--cached', '--quiet', '--', path], cwd)) return false;
-  git(['commit', '-q', '-m', message, '--', path], cwd);
+  gitIndexed(['commit', '-q', '-m', message, '--', path], cwd);
   return true;
 }
 
 /** Like `commitPath`, over several paths. */
 export function commitPaths(cwd: string, paths: string[], message: string): boolean {
-  git(['add', '-A', '--', ...paths], cwd);
+  gitIndexed(['add', '-A', '--', ...paths], cwd);
   if (gitOk(['diff', '--cached', '--quiet', '--', ...paths], cwd)) return false;
-  git(['commit', '-q', '-m', message, '--', ...paths], cwd);
+  gitIndexed(['commit', '-q', '-m', message, '--', ...paths], cwd);
   return true;
 }
 

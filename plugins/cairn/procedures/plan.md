@@ -8,7 +8,7 @@ Talk to the user per `references/reporting.md`. `cairn` is on PATH; if not, run 
 
 ## At this level
 Read `level` from `cairn status --json`; `references/levels.md` has the full table. 
-- Proofs: run step 2a whenever `cairn status --json` shows `state.endProofs.required` (the user chose proofs when the plan started). Otherwise skip it unless the user asks for proofs now; a plan that loads `proofs.md` enforces them from then on.
+- Proofs: write them in step 3 and load them in step 3a whenever `cairn status --json` shows `state.endProofs.required` (the user chose proofs when the plan started). Otherwise skip them unless the user asks for proofs now; a plan that loads `proofs.md` enforces them from then on.
 - MVP: few, large vertical tasks, usually one phase, no Test cases lists; risky tasks still get `risky: true`, and the writer files the areas it leaves untested with `cairn suggest add --kind hardening --area tests --from plan --where <glob> --text "<what to cover and why>"`. Tell the writer the level in the brief; it holds the rules.
 - Standard: as written below.
 - Polished: every task lists Test cases, each naming the failure mode it pins, and step 4 runs the `plan-reviewer` fresh read.
@@ -24,22 +24,22 @@ Dispatch `researcher` agents (`model: sonnet`, `description` "Check · <area> re
 
 **Done when:** every researcher returned and you hold the paths of their files.
 
-## 2a. Write the proofs
-Run `cd <plan worktree> && cairn step drafting`, sent in the same message as the dispatch of the `proof-writer` agent (`model: sonnet`, effort medium; `opus` and effort high at Polished; `description` "Build · proofs") with paths only: the plan folder, the plan worktree, the research files, `.cairn/config.json`, and the template `${CLAUDE_PLUGIN_ROOT}/templates/proofs.md`. It writes the proof code (committed on the plan branch) and `proofs.md`, and returns at most 8 lines. Decide its questions yourself and record each with `cairn decide "Assumed: …"`; send the answers back with SendMessage. UI proofs judge screenshots against a written look, or against a mockup when the PRD or the decisions point at one.
+## 3. Write the proofs and the plan, side by side
+The two writers work from the PRD and the research, not from each other's file: proofs and tasks both point at the PRD's requirement ids. Dispatch them in the same message, together with one `cd <plan worktree> && cairn step drafting` (so the pane shows the plan is being written). Without proofs (see "At this level"), dispatch only the plan-writer, and it loads with plain `cairn plan load`.
 
-**Done when:** the proof-writer returned, `proofs.md` exists, and its questions are decided.
+- **The `proof-writer` agent** (`model: sonnet`, effort medium; `opus` and effort high at Polished; `description` "Build · proofs"), with paths only: the plan folder, the plan worktree, the research files, `.cairn/config.json`, and the template `${CLAUDE_PLUGIN_ROOT}/templates/proofs.md`. It writes the proof code (committed on the plan branch) and `proofs.md`, loads them alone with `cairn prove load`, runs `cairn prove` to see each one fail for the right reason, fixes the ones that don't, and returns at most 8 lines. UI proofs judge screenshots against a written look, or against a mockup when the PRD or the decisions point at one.
+- **The `plan-writer` agent** (`model: opus`, `description` "Build · plan"), with a brief of paths, no pasted content: the plan folder, `prd.md`, `decisions.md`, the research files, `issues/` when `state.linear` is set, the level, `foundational` when the status shows it, and the template `${CLAUDE_PLUGIN_ROOT}/templates/plan.md`. With proofs, tell it to load with `cairn plan load --plan-only`: `proofs.md` may still be half written. The writer follows the slicing rules (its own prompt holds them), writes `plan.md`, loads it and fixes its refusals, and returns at most 10 lines: the phases and task count, the longest-chain line `plan load` printed, the `Opus builds:` line when it printed one, any warning about other plans, questions it needs decided, and the path.
 
-## 3. Brief the writer
-Run `cd <plan worktree> && cairn step drafting` (so the pane shows the plan is being written), sent in the same message as the dispatch of the `plan-writer` agent (`model: opus`, `description` "Build · plan") with a brief of paths, no pasted content: the plan folder, `prd.md`, `decisions.md`, the research files, `proofs.md` when it exists (tasks build toward its proofs; `cairn plan load` loads both files), `issues/` when `state.linear` is set, the level, `foundational` when the status shows it, and the template `${CLAUDE_PLUGIN_ROOT}/templates/plan.md`. The writer follows the slicing rules (its own prompt holds them), writes `plan.md`, runs `cairn plan load` and fixes its refusals, and returns at most 10 lines: the phases and task count, the longest-chain line `plan load` printed, the `Opus builds:` line when it printed one, any warning about other plans, questions it needs decided, and the path.
+You never edit `plan.md` yourself, nor `proofs.md`. When the longest chain is over half the tasks, send the plan-writer one line asking for a contract-first split, and let it reload. Decide each writer's questions yourself, record each with `cairn decide "Assumed: …"`, and send the answers back with SendMessage (or a fresh writer of the same role with the same paths, when it has ended).
 
-You never edit `plan.md` yourself. When the longest chain is over half the tasks, send the writer one line asking for a contract-first split, and let it reload. Decide its questions yourself, record each with `cairn decide "Assumed: …"`, and send the answers to the writer with SendMessage (or a fresh `plan-writer` with the same paths, when it has ended).
+On a host that runs one agent at a time (`references/hosts.md`), run the proof-writer first, then the plan-writer, with the same briefs.
 
-**Done when:** the writer returned, its `cairn plan load` exited 0, and every question it raised is decided.
+**Done when:** both writers returned, every question they raised is decided, and the plan-writer's load exited 0.
 
-## 3a. See the proofs fail
-Only when step 2a ran. Send the proof-writer one line with SendMessage (or dispatch a fresh one with the same paths): "The plan is loaded: run cairn prove and confirm each proof fails for the right reason." It fixes any proof that fails for the wrong reason, reloads, and returns. `cairn advance` refuses until each new proof has been seen failing (a guard, `expect: pass`, has been seen passing).
+## 3a. Load both, and see the proofs fail
+Only with proofs. Run `cd <plan worktree> && cairn plan load`. It loads `plan.md` and `proofs.md` together and keeps what each proof's runs showed. A refusal about `plan.md` goes to the plan-writer, and one about `proofs.md` or a proof file goes to the proof-writer (SendMessage, or a fresh one with the same paths); each fixes it and reloads. Then run `cairn prove` in the background (Bash `run_in_background: true`) and wait for it: a proof already seen failing on the same files is not run again, so it usually reports nothing to run. When it ran a proof that fails for the wrong reason, or passes, send that to the proof-writer to fix, then load and run again. `cairn advance` refuses until each new proof has been seen failing (a guard, `expect: pass`, has been seen passing).
 
-**Done when:** the proof-writer says every proof fails for the right reason, and `cairn prove list` shows no proof as `not run`.
+**Done when:** `cairn plan load` exited 0 with both files, and `cairn prove list` shows no proof as `not run`.
 
 ## 4. Fresh read (Polished)
 Standard and MVP skip this step. At Polished: run `cd <plan worktree> && cairn step checking`, sent in the same message as the dispatch of `plan-reviewer` (`model: sonnet`, `description` "Review · plan") with the paths to `prd.md` and `plan.md` and the report path `<work folder>/reports/plan-review.md`. It ends with the counts, the questions for the user and the report path. Send that report path to the writer with SendMessage: it applies the answered and minor items, reloads, and returns only what is for the user. Decide those yourself, record each as `Assumed:`, send the answers to the writer, and confirm its reload exited 0.
@@ -55,7 +55,7 @@ Only when `.cairn/config.json` has a `linear` block and `cairn status --json` sh
 **Done when:** the call is recorded, and when it was yes the epic and tickets are filed.
 
 ## 6. Advance
-Run `cairn status --json` and check there are no warnings about `plan.md`. If `plan.md` changed since loading, have the writer reload it (SendMessage) and check again.
+Run `cairn status --json` and check there are no warnings about `plan.md`. If `plan.md` or `proofs.md` changed since loading, run `cd <plan worktree> && cairn plan load` yourself (the full load: a writer's reload may be plan-only) and check again; send a refusal to the writer whose file it names.
 
 Then run `cairn advance`. It locks the plan and the proofs; there is no approval. Tell the user in one line that the plan is loaded (the phases and task count) and the build starts. Do not ask for anything and do not wait.
 

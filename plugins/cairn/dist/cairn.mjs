@@ -7510,16 +7510,28 @@ var topLevel = (cwd) => git(["rev-parse", "--show-toplevel"], cwd);
 var commonDir = (cwd) => git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd);
 var branchExists = (name, cwd) => gitOk(["show-ref", "--verify", "--quiet", `refs/heads/${name}`], cwd);
 var scratch = (path) => [`:(exclude)${path}/.lock`, `:(exclude,glob)${path}/*.tmp`];
+var INDEX_LOCK_TRIES = 5;
+var INDEX_LOCK_PAUSE_MS = 250;
+function gitIndexed(args, cwd) {
+  for (let i = 1; ; i++) {
+    try {
+      return git(args, cwd);
+    } catch (e) {
+      if (i >= INDEX_LOCK_TRIES || !/index\.lock/.test(e.message)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, INDEX_LOCK_PAUSE_MS);
+    }
+  }
+}
 function commitPath(cwd, path, message) {
-  git(["add", "-A", "--", path, ...scratch(path)], cwd);
+  gitIndexed(["add", "-A", "--", path, ...scratch(path)], cwd);
   if (gitOk(["diff", "--cached", "--quiet", "--", path], cwd)) return false;
-  git(["commit", "-q", "-m", message, "--", path], cwd);
+  gitIndexed(["commit", "-q", "-m", message, "--", path], cwd);
   return true;
 }
 function commitPaths(cwd, paths, message) {
-  git(["add", "-A", "--", ...paths], cwd);
+  gitIndexed(["add", "-A", "--", ...paths], cwd);
   if (gitOk(["diff", "--cached", "--quiet", "--", ...paths], cwd)) return false;
-  git(["commit", "-q", "-m", message, "--", ...paths], cwd);
+  gitIndexed(["commit", "-q", "-m", message, "--", ...paths], cwd);
   return true;
 }
 function directCommits(cwd, base3, head) {
@@ -10589,7 +10601,7 @@ var prdIds = (prdMd) => {
   const sec = sections(prdMd);
   return ids(sec.get("requirements") ?? sec.get("functional requirements"));
 };
-function parseProofs(md, prdMd, planMd, worktree) {
+function parseProofs(md, prdMd, planMd, worktree, alone = false) {
   const problems = [];
   const block = md.match(BLOCK)?.[1];
   if (!block) return { warnings: [], list: [], notProvable: [], problems: ["proofs.md has no ```yaml cairn-proofs block"] };
@@ -10653,8 +10665,20 @@ function parseProofs(md, prdMd, planMd, worktree) {
   const covered = /* @__PURE__ */ new Set([...list4.flatMap((p) => p.covers), ...notProvable.map((n) => n.id)]);
   const deferred = new Set(ids(sections(planMd).get("deferred requirements")));
   const open = [...reqs].filter((r) => !covered.has(r) && !deferred.has(r));
-  if (open.length) problems.push(`no proof covers ${open.join(", ")}: add a proof, or list it under ## Not provable with a reason`);
+  if (open.length) (alone ? warnings2 : problems).push(`no proof covers ${open.join(", ")}: add a proof, or list it under ## Not provable with a reason`);
+  for (const p of list4)
+    if (p.covers.length && p.expect !== "pass" && p.covers.every((c) => deferred.has(c)))
+      problems.push(`proof "${p.id}" covers only ${p.covers.join(", ")}, which plan.md defers: drop the proof, or build the requirement`);
   return { warnings: warnings2, list: list4, notProvable, problems, ...server === "shared" ? { sharedServer: true } : {} };
+}
+function mergeProofs(prev, next2, hash) {
+  const old = new Map((prev?.list ?? []).map((p) => [p.id, p]));
+  const list4 = next2.list.map((p) => {
+    const o = old.get(p.id);
+    return o ? { ...p, ...o.lock ? { lock: o.lock } : {}, ...o.seenRed ? { seenRed: o.seenRed } : {}, ...o.last ? { last: o.last } : {}, ...o.added ? { added: o.added } : {}, ...o.retired ? { retired: o.retired } : {} } : p;
+  });
+  for (const o of prev?.list ?? []) if (o.added && !list4.some((p) => p.id === o.id)) list4.push(o);
+  return { ...prev?.required ? { required: true } : {}, hash, list: list4, notProvable: next2.notProvable, ...next2.sharedServer ? { sharedServer: true } : {} };
 }
 function filesHash(worktree, files) {
   const h = createHash3("sha256");
@@ -11428,7 +11452,7 @@ function stopServer(pid, port, root) {
 }
 
 // plugins/cairn/cli/src/commands/prove.ts
-var USAGE3 = 'usage: cairn prove [<id>...] [--task <id>] [--here] [--unproven] | prove list [--json] | prove judge <id> pass|fail [--note "\u2026"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "\u2026"] [--corrects <wrong-id>] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
+var USAGE3 = 'usage: cairn prove [<id>...] [--task <id>] [--here] [--unproven] | prove load | prove list [--json] | prove judge <id> pass|fail [--note "\u2026"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "\u2026"] [--corrects <wrong-id>] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
 var runDir = (pc, id, here) => join13(workDir(pc), "proofs", here ? `here-${basename3(here)}-${id}` : id);
 var DEFAULT_PROOF_TIMEOUT_MINUTES = 10;
 var PROOF_LOCK_WAIT_MS = 90 * 6e4;
@@ -11629,6 +11653,24 @@ function cmdRun(pc, ctx, pos, opts) {
     data: { here, skipped: skipped.length, results: runs.map(({ p, r }) => ({ id: p.id, covers: p.covers, result: r.result, tail: r.tail, log: r.log, shotsDir: r.shotsDir ?? null, look: p.look ?? null })) }
   };
 }
+function cmdLoad(pc) {
+  const md = readText(planFile(pc, "proofs.md"));
+  if (!md) throw new Refusal("proofs.md does not exist", ["write it from templates/proofs.md"]);
+  const parsed = parseProofs(md, readText(planFile(pc, "prd.md")) ?? "", readText(planFile(pc, "plan.md")) ?? "", pc.plan.worktree, true);
+  if (parsed.problems.length) throw new Refusal(`proofs.md is not loadable:
+  - ${parsed.problems.join("\n  - ")}`, ["fix proofs.md, then cairn prove load"]);
+  return mutate(pc, "proofs loaded", (s) => {
+    if (s.stage !== "plan") throw new Refusal(`proofs.md is loaded alone only while the plan is written; the plan is in ${s.stage}`, ["cairn plan load (--replan once the build started)"]);
+    s.endProofs = mergeProofs(s.endProofs, parsed, hashText(md));
+    log(s, "proofs loaded", `${parsed.list.length} proofs`);
+    return {
+      message: `Loaded ${parsed.list.length} proofs.${parsed.warnings.map((w) => `
+Warning: ${w}`).join("")}
+Next: see each one fail (cairn prove). cairn plan load loads them again with the plan and keeps what they showed.`,
+      data: { proofs: parsed.list.map((p) => p.id), warnings: parsed.warnings }
+    };
+  });
+}
 function cmdList(pc) {
   const s = loadState(pc.plan.dir);
   const ep = s.endProofs;
@@ -11741,6 +11783,7 @@ function cmdRetire(pc, id, opts) {
 function cmdProve(ctx, pos, opts) {
   const pc = planCtx(ctx);
   const [sub, a, b] = pos;
+  if (sub === "load") return cmdLoad(pc);
   if (sub === "list") return cmdList(pc);
   if (sub === "judge") return cmdJudge(pc, a, b, opts);
   if (sub === "add") return cmdAdd(pc, a, opts);
@@ -12864,16 +12907,18 @@ function cmdPlanLoad(ctx, opts) {
   const approaches = (sections(planMd).get("approaches considered") ?? "").replace(/<!--[\s\S]*?-->/g, "").trim();
   if (isFoundational(link, linearConfig(pc.cfg)) && (!approaches || /<(approach|reason)>/.test(approaches)))
     parsed.problems.push("this plan is foundational (an issue carries the foundational label), and plan.md has no ## Approaches considered: name the approach chosen and each one rejected, with a reason");
-  const proofsMd = readText(planFile(pc, "proofs.md"));
+  const planOnly = !!opts["plan-only"];
+  const proofsMd = planOnly ? void 0 : readText(planFile(pc, "proofs.md"));
   const proofs = proofsMd ? parseProofs(proofsMd, prdMd, planMd, pc.plan.worktree) : void 0;
   if (proofs) parsed.problems.push(...proofs.problems);
-  else if (proofsRequired(loadState(pc.plan.dir))) parsed.problems.push("proofs.md does not exist: the proof-writer writes it (and the proof code) before the plan is loaded");
+  else if (!planOnly && proofsRequired(loadState(pc.plan.dir))) parsed.problems.push("proofs.md does not exist: the proof-writer writes it (and the proof code); load the plan alone meanwhile with cairn plan load --plan-only");
   if (proofs && pc.cfg.proofServer && !proofs.sharedServer && proofs.list.length)
     proofs.warnings.push("the config has proofServer, but proofs.md does not say `server: shared`, so each proof starts its own server: when the proof configs reuse a running one (CAIRN_SERVER), add `server: shared` to the cairn-proofs block");
   if (parsed.problems.length) throw new Refusal(`plan.md is not loadable:
   - ${parsed.problems.join("\n  - ")}`, ["fix plan.md, then cairn plan load"]);
   return mutate(pc, "plan loaded", (s) => {
     const replanning = s.stage !== "plan";
+    if (planOnly && replanning) throw new Refusal(`--plan-only is for the first load, while the proofs are still being written; the plan is in ${s.stage}`, ["cairn plan load --replan"]);
     if (replanning && !opts.replan) throw new Refusal(`the plan is in ${s.stage}; changing it mid-flight is a re-plan`, ["cairn plan load --replan"]);
     if (!["plan", "execute", "verify", "review"].includes(s.stage)) throw new Refusal(`a plan can't be loaded in ${s.stage}`);
     const dropsFix = s.log.some((l) => l.event === "escalated") && allTasks(s).some((x) => x.id === "fix") && !parsed.phases.some((p) => p.tasks.some((x) => x.id === "fix"));
@@ -12917,20 +12962,10 @@ Longest chain: ${chain.count} of ${chain.total} tasks (${chainText(chain.tasks)}
 Opus builds: ${opus.map((x) => `${x.name} (${x.modelReason})`).join(", ")}.` : "";
     return {
       message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? " The re-plan is recorded for the pull request (give the reason with --call)." : ""}${chainLine2}${opusLine}${[...clashes, ...proofs?.warnings ?? []].map((c) => `
-Warning: ${c}`).join("")}
-Next: see every proof fail (cairn prove), then cairn advance. No approval is needed.`,
+Warning: ${c}`).join("")}${planOnly ? "\nproofs.md was not read (--plan-only). Next: once the proofs are written and seen failing, cairn plan load loads both." : "\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed."}`,
       data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, warnings: [...clashes, ...proofs?.warnings ?? []] }
     };
   });
-}
-function mergeProofs(prev, next2, hash) {
-  const old = new Map((prev?.list ?? []).map((p) => [p.id, p]));
-  const list4 = next2.list.map((p) => {
-    const o = old.get(p.id);
-    return o ? { ...p, ...o.lock ? { lock: o.lock } : {}, ...o.seenRed ? { seenRed: o.seenRed } : {}, ...o.last ? { last: o.last } : {}, ...o.added ? { added: o.added } : {}, ...o.retired ? { retired: o.retired } : {} } : p;
-  });
-  for (const o of prev?.list ?? []) if (o.added && !list4.some((p) => p.id === o.id)) list4.push(o);
-  return { ...prev?.required ? { required: true } : {}, hash, list: list4, notProvable: next2.notProvable, ...next2.sharedServer ? { sharedServer: true } : {} };
 }
 
 // plugins/cairn/cli/src/commands/tasks.ts
@@ -15225,7 +15260,7 @@ The user merging it is the sign-off for ${r.milestone}.`, data: { url, draft, ti
 }
 
 // plugins/cairn/cli/src/main.ts
-var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "ready", "clear", "unproven", "blocks-milestone"]);
+var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "ready", "clear", "unproven", "blocks-milestone", "plan-only"]);
 var REPEATABLE = /* @__PURE__ */ new Set(["where", "for"]);
 function parseArgs(argv, cwd = process.cwd()) {
   const pos = [];
@@ -15266,8 +15301,8 @@ ${v}` : v;
 }
 var USAGE6 = `cairn: plan state for the agent-driven lifecycle. See references/cli.md.
   next | status [--all] [--json [--full]] | new <slug> --title "\u2026" [--level \u2026] [--proofs | --no-proofs] [--from <branch> | --after <plan>] | product init | decide "<q>" "<a>" [--why] | decide --file <path>
-  approve prd | pr body|open|not-done | level mvp|standard|polished [--human] | advance [--to <stage>] | plan load [--replan] | ready
-  prove [<id>...] [--task <id>] [--here] [--unproven] | prove list | prove judge <id> pass|fail | prove add <id> --covers \u2026 --run "\u2026" --files \u2026 [--corrects <wrong-id>]
+  approve prd | pr body|open|not-done | level mvp|standard|polished [--human] | advance [--to <stage>] | plan load [--replan] [--plan-only] | ready
+  prove [<id>...] [--task <id>] [--here] [--unproven] | prove load | prove list | prove judge <id> pass|fail | prove add <id> --covers \u2026 --run "\u2026" --files \u2026 [--corrects <wrong-id>]
   task start|step|done|merge <id> | task brief <id> [--role build|review|security|fix] [--again] | task report <id> <path> | review record <task-id|branch> <path> | test | step <name> [--count N] | phase finish | evidence verify|review pass|fail | evidence phase | drift ack <path>|--all
   suggest add|list|resolve|merge|decline \u2026
   index | pause [--now] | resume [<slug>] | close | render | records | migrate | system [--full] (the system overview brief)

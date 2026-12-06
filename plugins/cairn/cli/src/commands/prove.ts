@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { filesHash, isDue, prdIds, proofsActive, proofsRequired, replacementOf, tasksFor } from '../endproofs.ts';
+import { filesHash, isDue, mergeProofs, parseProofs, prdIds, proofsActive, proofsRequired, replacementOf, tasksFor } from '../endproofs.ts';
 import { git, gitOk, topLevel } from '../git.ts';
 import { planRelOf, type Ctx } from '../locate.ts';
 import { allTasks, findTask } from '../ready.ts';
@@ -13,7 +13,7 @@ import { freePort, runSetup, startServer, stopServer } from '../proofenv.ts';
 import { changesSince } from './merge.ts';
 import { workDir } from './brief.ts';
 
-const USAGE = 'usage: cairn prove [<id>...] [--task <id>] [--here] [--unproven] | prove list [--json] | prove judge <id> pass|fail [--note "…"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "…"] [--corrects <wrong-id>] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
+const USAGE = 'usage: cairn prove [<id>...] [--task <id>] [--here] [--unproven] | prove load | prove list [--json] | prove judge <id> pass|fail [--note "…"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "…"] [--corrects <wrong-id>] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
 
 export type ProofState = 'green' | 'red' | 'not run' | 'stale' | 'changed' | 'unjudged' | 'judged fail';
 
@@ -277,6 +277,27 @@ function cmdRun(pc: PlanCtx, ctx: Ctx, pos: string[], opts: Opts): Result {
   };
 }
 
+/**
+ * Load proofs.md alone, before plan.md is written or loaded, so the proof-writer can see its proofs fail while the
+ * plan-writer writes the plan. Plan stage only. The full `cairn plan load` loads it again and keeps each proof's runs
+ * (by id; a run counts while the proof's files hash the same), so nothing seen here is run twice.
+ */
+function cmdLoad(pc: PlanCtx): Result {
+  const md = readText(planFile(pc, 'proofs.md'));
+  if (!md) throw new Refusal('proofs.md does not exist', ['write it from templates/proofs.md']);
+  const parsed = parseProofs(md, readText(planFile(pc, 'prd.md')) ?? '', readText(planFile(pc, 'plan.md')) ?? '', pc.plan.worktree, true);
+  if (parsed.problems.length) throw new Refusal(`proofs.md is not loadable:\n  - ${parsed.problems.join('\n  - ')}`, ['fix proofs.md, then cairn prove load']);
+  return mutate(pc, 'proofs loaded', (s) => {
+    if (s.stage !== 'plan') throw new Refusal(`proofs.md is loaded alone only while the plan is written; the plan is in ${s.stage}`, ['cairn plan load (--replan once the build started)']);
+    s.endProofs = mergeProofs(s.endProofs, parsed, hashText(md));
+    log(s, 'proofs loaded', `${parsed.list.length} proofs`);
+    return {
+      message: `Loaded ${parsed.list.length} proofs.${parsed.warnings.map((w) => `\nWarning: ${w}`).join('')}\nNext: see each one fail (cairn prove). cairn plan load loads them again with the plan and keeps what they showed.`,
+      data: { proofs: parsed.list.map((p) => p.id), warnings: parsed.warnings },
+    };
+  });
+}
+
 function cmdList(pc: PlanCtx): Result {
   const s = loadState(pc.plan.dir);
   const ep = s.endProofs;
@@ -395,6 +416,7 @@ function cmdRetire(pc: PlanCtx, id: string | undefined, opts: Opts): Result {
 export function cmdProve(ctx: Ctx, pos: string[], opts: Opts): Result {
   const pc = planCtx(ctx);
   const [sub, a, b] = pos;
+  if (sub === 'load') return cmdLoad(pc);
   if (sub === 'list') return cmdList(pc);
   if (sub === 'judge') return cmdJudge(pc, a, b, opts);
   if (sub === 'add') return cmdAdd(pc, a, opts);
