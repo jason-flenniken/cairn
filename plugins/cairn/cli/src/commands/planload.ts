@@ -10,8 +10,7 @@ import { loadState } from '../state.ts';
 import { onPlanLoaded } from './linear.ts';
 import { keepPublishedTickets } from './publish.ts';
 import { mutate, planCtx, planFile, type Opts, type Result } from '../shared.ts';
-import { parseProofs, proofsRequired, type ParsedProofs } from '../endproofs.ts';
-import type { EndProofs } from '../types.ts';
+import { mergeProofs, parseProofs, proofsRequired, type ParsedProofs } from '../endproofs.ts';
 
 export function cmdPlanLoad(ctx: Ctx, opts: Opts): Result {
   const pc = planCtx(ctx);
@@ -28,15 +27,19 @@ export function cmdPlanLoad(ctx: Ctx, opts: Opts): Result {
   if (isFoundational(link, linearConfig(pc.cfg)) && (!approaches || /<(approach|reason)>/.test(approaches)))
     parsed.problems.push('this plan is foundational (an issue carries the foundational label), and plan.md has no ## Approaches considered: name the approach chosen and each one rejected, with a reason');
   // End-state proofs: written before the plan is approved, so the build has a done it can't redefine.
-  const proofsMd = readText(planFile(pc, 'proofs.md'));
+  // --plan-only: the plan-writer loads its plan while the proof-writer may still be writing proofs.md. The proofs stay
+  // as they are in state; cairn advance still refuses until the full load has the proofs in it.
+  const planOnly = !!opts['plan-only'];
+  const proofsMd = planOnly ? undefined : readText(planFile(pc, 'proofs.md'));
   const proofs: ParsedProofs | undefined = proofsMd ? parseProofs(proofsMd, prdMd, planMd, pc.plan.worktree) : undefined;
   if (proofs) parsed.problems.push(...proofs.problems);
-  else if (proofsRequired(loadState(pc.plan.dir))) parsed.problems.push('proofs.md does not exist: the proof-writer writes it (and the proof code) before the plan is loaded');
+  else if (!planOnly && proofsRequired(loadState(pc.plan.dir))) parsed.problems.push('proofs.md does not exist: the proof-writer writes it (and the proof code); load the plan alone meanwhile with cairn plan load --plan-only');
   if (proofs && pc.cfg.proofServer && !proofs.sharedServer && proofs.list.length)
     proofs.warnings.push('the config has proofServer, but proofs.md does not say `server: shared`, so each proof starts its own server: when the proof configs reuse a running one (CAIRN_SERVER), add `server: shared` to the cairn-proofs block');
   if (parsed.problems.length) throw new Refusal(`plan.md is not loadable:\n  - ${parsed.problems.join('\n  - ')}`, ['fix plan.md, then cairn plan load']);
   return mutate(pc, 'plan loaded', (s) => {
     const replanning = s.stage !== 'plan';
+    if (planOnly && replanning) throw new Refusal(`--plan-only is for the first load, while the proofs are still being written; the plan is in ${s.stage}`, ['cairn plan load --replan']);
     if (replanning && !opts.replan) throw new Refusal(`the plan is in ${s.stage}; changing it mid-flight is a re-plan`, ['cairn plan load --replan']);
     if (!['plan', 'execute', 'verify', 'review'].includes(s.stage)) throw new Refusal(`a plan can't be loaded in ${s.stage}`);
     const dropsFix = s.log.some((l) => l.event === 'escalated') && allTasks(s).some((x) => x.id === 'fix') && !parsed.phases.some((p) => p.tasks.some((x) => x.id === 'fix'));
@@ -80,22 +83,8 @@ export function cmdPlanLoad(ctx: Ctx, opts: Opts): Result {
     const opus = allTasks(s).filter((x) => x.model === 'opus');
     const opusLine = opus.length ? `\nOpus builds: ${opus.map((x) => `${x.name} (${x.modelReason})`).join(', ')}.` : '';
     return {
-      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? ' The re-plan is recorded for the pull request (give the reason with --call).' : ''}${chainLine}${opusLine}${[...clashes, ...(proofs?.warnings ?? [])].map((c) => `\nWarning: ${c}`).join('')}\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed.`,
+      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? ' The re-plan is recorded for the pull request (give the reason with --call).' : ''}${chainLine}${opusLine}${[...clashes, ...(proofs?.warnings ?? [])].map((c) => `\nWarning: ${c}`).join('')}${planOnly ? '\nproofs.md was not read (--plan-only). Next: once the proofs are written and seen failing, cairn plan load loads both.' : '\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed.'}`,
       data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, warnings: [...clashes, ...(proofs?.warnings ?? [])] },
     };
   });
-}
-
-/**
- * Load proofs.md over what the plan had: a proof that keeps its id keeps its runs and its lock (a re-plan's approval
- * re-locks it). Proofs added during the build are add-only, so a re-plan that leaves them out keeps them.
- */
-function mergeProofs(prev: EndProofs | undefined, next: ParsedProofs, hash: string): EndProofs {
-  const old = new Map((prev?.list ?? []).map((p) => [p.id, p]));
-  const list = next.list.map((p) => {
-    const o = old.get(p.id);
-    return o ? { ...p, ...(o.lock ? { lock: o.lock } : {}), ...(o.seenRed ? { seenRed: o.seenRed } : {}), ...(o.last ? { last: o.last } : {}), ...(o.added ? { added: o.added } : {}), ...(o.retired ? { retired: o.retired } : {}) } : p;
-  });
-  for (const o of prev?.list ?? []) if (o.added && !list.some((p) => p.id === o.id)) list.push(o);
-  return { ...(prev?.required ? { required: true } : {}), hash, list, notProvable: next.notProvable, ...(next.sharedServer ? { sharedServer: true } : {}) };
 }

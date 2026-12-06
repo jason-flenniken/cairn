@@ -68,7 +68,7 @@ A procedure says "dispatch the `<role>` agent" with a `model`, sometimes an `eff
 
 The frontmatter of reviewers, the recorder and the linear-sender carries an `effort:`. Apply it the same way.
 
-- **Background runs:** "dispatch in the background and carry on" means: spawn the agent and keep working; collect its result when the procedure waits for it. If agents can only run one at a time on your host, run them one after another in the order the procedure lists. Tasks still use their own worktrees, and the merges still go one at a time.
+- **Background runs:** "dispatch in the background and carry on" means: spawn the agent and keep working; collect its result when the procedure waits for it. If agents can only run one at a time on your host, run them one after another in the order the procedure lists: in the plan stage, the proof-writer, then the plan-writer. Tasks still use their own worktrees, and the merges still go one at a time.
 - **Sending more work to a running agent** (Claude Code's SendMessage): spawn a fresh agent with the same role, worktree and model, and give it the new brief path. Briefs and reports are on disk, so nothing is lost.
 - **Fresh eyes:** reviewers, checkers and the challenger must not see your conversation. Give them only the brief or report paths the procedure names, never a summary of what you think.
 
