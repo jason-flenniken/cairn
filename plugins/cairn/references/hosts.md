@@ -16,6 +16,7 @@ In Claude Code, nothing here changes anything: follow the procedures as written.
 | Where it is | `cairn` is on PATH | `<plugin root>/cli/bin/cairn`, the path the session-start line prints. The plugin's `cli/bin/` is not on PATH. A `cairn` found on PATH may be another host's older copy, so don't use it. |
 | How to run it | `cairn <args>` | `"<plugin root>/cli/bin/cairn" <args>`, with `cd <plan worktree> &&` in front, exactly where a procedure shows it |
 | Plugin root | from `${CLAUDE_PLUGIN_ROOT}` | the folder two levels above the skill's `SKILL.md` |
+| Long runs (`cairn prove`) | Bash `run_in_background: true`, then wait for the completion notice | run it in the foreground with the longest timeout your shell tool allows. Never wrap it in `timeout`: each proof's result is saved as it ends, so a run that is cut off keeps what it finished |
 
 ## Asking the user
 

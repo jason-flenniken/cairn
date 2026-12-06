@@ -32,6 +32,8 @@ export function cmdPlanLoad(ctx: Ctx, opts: Opts): Result {
   const proofs: ParsedProofs | undefined = proofsMd ? parseProofs(proofsMd, prdMd, planMd, pc.plan.worktree) : undefined;
   if (proofs) parsed.problems.push(...proofs.problems);
   else if (proofsRequired(loadState(pc.plan.dir))) parsed.problems.push('proofs.md does not exist: the proof-writer writes it (and the proof code) before the plan is loaded');
+  if (proofs && pc.cfg.proofServer && !proofs.sharedServer && proofs.list.length)
+    proofs.warnings.push('the config has proofServer, but proofs.md does not say `server: shared`, so each proof starts its own server: when the proof configs reuse a running one (CAIRN_SERVER), add `server: shared` to the cairn-proofs block');
   if (parsed.problems.length) throw new Refusal(`plan.md is not loadable:\n  - ${parsed.problems.join('\n  - ')}`, ['fix plan.md, then cairn plan load']);
   return mutate(pc, 'plan loaded', (s) => {
     const replanning = s.stage !== 'plan';
@@ -95,5 +97,5 @@ function mergeProofs(prev: EndProofs | undefined, next: ParsedProofs, hash: stri
     return o ? { ...p, ...(o.lock ? { lock: o.lock } : {}), ...(o.seenRed ? { seenRed: o.seenRed } : {}), ...(o.last ? { last: o.last } : {}), ...(o.added ? { added: o.added } : {}), ...(o.retired ? { retired: o.retired } : {}) } : p;
   });
   for (const o of prev?.list ?? []) if (o.added && !list.some((p) => p.id === o.id)) list.push(o);
-  return { ...(prev?.required ? { required: true } : {}), hash, list, notProvable: next.notProvable };
+  return { ...(prev?.required ? { required: true } : {}), hash, list, notProvable: next.notProvable, ...(next.sharedServer ? { sharedServer: true } : {}) };
 }

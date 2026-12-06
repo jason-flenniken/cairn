@@ -203,6 +203,11 @@ export interface EndProofs {
   hash?: string;
   list: EndProof[];
   notProvable: { id: string; reason: string }[];
+  /**
+   * proofs.md says `server: shared`: its proof configs reuse the server cairn starts (`proofServer`). Only then does
+   * cairn start one: a proof written to start its own server would find the port taken.
+   */
+  sharedServer?: boolean;
 }
 
 export interface DriftEntry {
@@ -293,7 +298,7 @@ export interface State {
   repro?: { cmd: string; tail: string; at: string };
   configHash?: string;
   /** The setup, test and build commands the user last approved, shown as old → new when they change. */
-  approvedCommands?: { setup?: string; test?: string; build?: string };
+  approvedCommands?: { setup?: string; test?: string; build?: string; proofSetup?: string; proofServer?: string };
   phases: Phase[];
   /** End-state proofs (proofs.md), loaded with the plan. */
   endProofs?: EndProofs;
@@ -440,6 +445,17 @@ export interface Config {
   testTimeoutMinutes?: number;
   /** How long one proof may run before it is stopped and recorded as timed out; a proof's own `timeout` wins. Default 10. */
   proofTimeoutMinutes?: number;
+  /**
+   * Run once by `cairn prove`, in the proof's own worktree, before the first proof: what the proofs stand on, such as
+   * the local stack (`plat dev --api`). It gets CAIRN_PORT. A failing setup stops the run before any proof runs.
+   */
+  proofSetup?: string;
+  /**
+   * The app server every proof of one `cairn prove` shares: started once on CAIRN_PORT after the setup, waited on
+   * until it accepts connections, and stopped (its whole process group) after the last proof. Proofs see
+   * CAIRN_SERVER=1 and reuse it instead of starting their own.
+   */
+  proofServer?: string;
   /**
    * Whether new feature plans prove their end state when `cairn new` gets neither --proofs nor --no-proofs, and the
    * answer /cairn:new recommends: "on" or "off". A plan with proofs on needs proofs.md, seen failing, before the plan

@@ -519,6 +519,13 @@ const asking = (s: { stage: string; step?: { stage: string; name: string } }) =>
 const claudeBin = () => process.env.CAIRN_CLAUDE || 'claude';
 
 /**
+ * What a plan's session needs in its environment. `claude -p` stops waiting on background agents after 10 minutes
+ * by default and ends the session, which cut plan sessions off while a proof-writer was still running; 0 turns that
+ * limit off (the run has its own budget and `milestone wait` watches it).
+ */
+export const SESSION_ENV: Readonly<Record<string, string>> = { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0' };
+
+/**
  * Start a plan's background session: the plan first if it has no worktree, then `claude -p` detached in its worktree,
  * under a session id cairn chose, so its transcript and its process can be watched. Each launch is kept in the record.
  */
@@ -563,7 +570,7 @@ function launch(ctx: Ctx, arg: string | undefined, run: string | undefined, opts
   if (inHost) pid = inHost.pid;
   else {
     const out = openSync(log, 'a');
-    const child = spawn(claudeBin(), args, { cwd: wt, detached: true, stdio: ['ignore', out, out] });
+    const child = spawn(claudeBin(), args, { cwd: wt, detached: true, stdio: ['ignore', out, out], env: { ...process.env, ...SESSION_ENV } });
     closeSync(out);
     if (child.pid === undefined) throw new CliError(`could not start ${claudeBin()} for ${plan.slug} (see ${log})`);
     child.unref();
@@ -582,7 +589,7 @@ const self = () => [process.execPath, process.env.CAIRN_SELF || process.argv[1] 
 
 /** A session's shell command line for a workspace terminal: its stream turned into one line per step, on screen and in the log. */
 const sessionCommand = (args: string[], log: string) =>
-  `${[claudeBin(), ...args, '--verbose', '--output-format', 'stream-json'].map(sh).join(' ')} 2>&1 | ${[...self(), 'milestone', 'feed', log].map(sh).join(' ')}`;
+  `${['env', ...Object.entries(SESSION_ENV).map(([k, v]) => `${k}=${v}`), claudeBin(), ...args, '--verbose', '--output-format', 'stream-json'].map(sh).join(' ')} 2>&1 | ${[...self(), 'milestone', 'feed', log].map(sh).join(' ')}`;
 
 /** One line a person reads, from one line of a session's stream; undefined for what says nothing. */
 export function feedLine(line: string): string | undefined {

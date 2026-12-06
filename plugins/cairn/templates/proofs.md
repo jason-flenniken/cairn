@@ -8,6 +8,7 @@
 ## Proofs
 
 ```yaml cairn-proofs
+# server: shared   # only when .cairn/config.json has proofServer and the proof configs reuse it (CAIRN_SERVER)
 proofs:
   # A behavior: the command exits 0 only when the requirement holds.
   - id: checkout-total

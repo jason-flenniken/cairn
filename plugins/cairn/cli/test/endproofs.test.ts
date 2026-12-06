@@ -460,7 +460,7 @@ test('a proof is stopped at its time limit and recorded as timed out; a run that
 test('the proof-writer, the builder and the procedures carry the UI proof rules and the faster proof runs', () => {
   const doc = (p: string) => readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', p), 'utf8');
   const rules = doc('references/ui-proofs.md');
-  for (const want of [/CAIRN_PORT/, /CAIRN_PROOF_RED/, /reuseExistingServer: false/, /Never filter by a bare word/, /networkidle/, /goBack/, /fullPage/, /Never stop a server by name or port/, /click the named button/])
+  for (const want of [/CAIRN_PORT/, /CAIRN_PROOF_RED/, /reuseExistingServer: !!process.env.CAIRN_SERVER/, /getByRole\('link', \{ name: title, exact: true \}\)/, /storageState/, /strict-mode violation/, /Never filter by a bare word/, /networkidle/, /goBack/, /fullPage/, /Never stop a server by name or port/, /click the named button/])
     assert.match(rules, want);
   assert.match(doc('agents/proof-writer.md'), /references\/ui-proofs\.md/);
   const builder = doc('agents/implementer.md');
@@ -472,6 +472,9 @@ test('the proof-writer, the builder and the procedures carry the UI proof rules 
   assert.match(doc('procedures/ship.md'), /cairn prove --unproven/);
   assert.match(doc('procedures/review.md'), /Do not run the proofs here/);
   assert.match(doc('references/cli.md'), /proofTimeoutMinutes/);
+  assert.match(doc('references/cli.md'), /`proofSetup`/);
+  assert.match(doc('references/cli.md'), /`proofServer`/);
+  for (const p of ['procedures/verify.md', 'procedures/ship.md', 'agents/proof-writer.md']) assert.match(doc(p), /run_in_background: true[^\n]*Never wrap it in `timeout`/, p);
 });
 
 test('proof runs of one plan take turns across its worktrees', async () => {
@@ -487,4 +490,87 @@ test('proof runs of one plan take turns across its worktrees', async () => {
   const cli = (cwd: string, id: string) => promisify(execFile)(process.execPath, [main, 'prove', '--here', id], { cwd, env: { ...env, CAIRN_HOST: 'local' } }).catch((e) => e);
   await Promise.all([cli(wts[0], 'one'), cli(wts[1], 'two')]);
   assert.deepEqual(lines(out).map((l) => l.split(' ')[0]), ['start', 'end', 'start', 'end'], 'the second run waited for the first');
+});
+
+/** The worktree's config, with extra keys, written where `cairn prove` reads it. */
+const withConfig = (wt: string, extra: Record<string, unknown>) =>
+  write(join(wt, '.cairn/config.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(wt, '.cairn/config.json'), 'utf8')), ...extra }));
+const portOf = (out: string) => Number(lines(out).find((l) => l.includes('port='))!.split('port=')[1]);
+
+test('proofSetup runs once and proofServer starts once for the whole run, is shared, and is stopped after the last proof', () => {
+  const { wt, out, dir } = speedPlan('shared-server');
+  const serve = `node -e "require('http').createServer((q,s)=>s.end('ok')).listen(+process.env.CAIRN_PORT)"`;
+  withConfig(wt, { proofSetup: `echo "setup port=$CAIRN_PORT" >> ${out}`, proofServer: `echo "server" >> ${out}; exec ${serve}` });
+  for (const n of ['one', 'two'])
+    write(join(wt, `proofs/${n}.sh`), `curl -sf http://localhost:$CAIRN_PORT >/dev/null && echo "${n} server=$CAIRN_SERVER" >> ${out}; test -f src/${n}.txt\n`);
+  commit(wt, 'proofs on a shared server');
+  // Not opted in: proofs written to start their own server would find the port taken, so none is started.
+  assert.match(ok(wt, 'plan', 'load').message, /Warning: the config has proofServer, but proofs\.md does not say `server: shared`/);
+  const alone = ok(wt, 'prove', 'one');
+  assert.match(alone.message, /proofServer was not started: this plan's proofs\.md does not say `server: shared`/);
+  assert.deepEqual(lines(out).map((l) => l.split(' ')[0]), ['setup'], 'setup still runs; no server, so the proof could not reach one');
+  writeFileSync(out, '');
+  const pmd = join(dir, 'proofs.md');
+  writeFileSync(pmd, readFileSync(pmd, 'utf8').replace('proofs:\n', 'server: shared\nproofs:\n'));
+  assert.doesNotMatch(ok(wt, 'plan', 'load').message, /server: shared/);
+  const r = ok(wt, 'prove', 'one', 'two');
+  assert.deepEqual(lines(out).map((l) => l.split(' ')[0]), ['setup', 'server', 'one', 'two'], 'setup and server once, before the proofs');
+  assert.ok(lines(out).filter((l) => /^(one|two) /.test(l)).every((l) => l.endsWith('server=1')), 'each proof reached the shared server and was told so');
+  assert.match(r.message, /Setup ran once/);
+  assert.match(r.message, /One app server on port \d+ for every proof/);
+  assert.match(r.message, /one {2}FAIL {2}\d+s/, 'each line says how long the proof took');
+  const port = portOf(out);
+  assert.equal(execFileSync('sh', ['-c', `lsof -nP -t -iTCP:${port} -sTCP:LISTEN || true`], { encoding: 'utf8' }).trim(), '', 'the server is gone after the run');
+});
+
+test('a failing proofSetup stops the run before any proof runs', () => {
+  const { wt, out, state } = speedPlan('setup-fails');
+  withConfig(wt, { proofSetup: 'echo "the stack is down"; exit 3' });
+  ok(wt, 'plan', 'load');
+  assert.throws(() => ok(wt, 'prove'), /proof setup \(.*\) failed with exit 3; no proof ran\.\nthe stack is down/);
+  assert.throws(() => readFileSync(out, 'utf8'), 'no proof ran');
+  assert.equal(state().endProofs.list.find((p: { id: string }) => p.id === 'one').last, undefined);
+});
+
+test('a server an earlier run left on the worktree port is stopped before the run', async () => {
+  const { wt, out } = speedPlan('stale-port');
+  ok(wt, 'plan', 'load');
+  ok(wt, 'prove', 'one');
+  const port = portOf(out);
+  const listen = async (cwd: string) => {
+    const c = execFile(process.execPath, ['-e', `require('http').createServer((q,s)=>s.end()).listen(${port})`], { cwd });
+    for (let i = 0; i < 50 && !execFileSync('sh', ['-c', `lsof -nP -t -iTCP:${port} -sTCP:LISTEN || true`], { encoding: 'utf8' }).trim(); i++) await new Promise((r) => setTimeout(r, 100));
+    return c;
+  };
+  // A listener from another folder may be another worktree's server on the same port: never stopped, the run refused.
+  const other = await listen(tmpdir());
+  assert.throws(() => ok(wt, 'prove', 'one'), new RegExp(`port ${port}, this worktree's proof port, is held by pid ${other.pid}, which runs outside this worktree`));
+  other.kill('SIGKILL');
+  await new Promise((r) => setTimeout(r, 300));
+  const stale = await listen(wt);
+  const r = ok(wt, 'prove', 'one');
+  assert.match(r.message, new RegExp(`Freed port ${port}: stopped what an earlier run left on it \\(pid ${stale.pid}\\)`));
+  await new Promise((r) => setTimeout(r, 200));
+  assert.notEqual(stale.exitCode ?? stale.signalCode, null, 'the leftover server was stopped');
+});
+
+test('a run stopped partway keeps the results of the proofs that finished', async () => {
+  const { wt, out, state } = speedPlan('stopped-run');
+  write(join(wt, 'proofs/two.sh'), `echo "two" >> ${out}; sleep 30\n`);
+  commit(wt, 'a slow proof');
+  ok(wt, 'plan', 'load');
+  const main = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'main.ts');
+  const child = execFile(process.execPath, [main, 'prove'], { cwd: wt, env: { ...env, CAIRN_HOST: 'local' } });
+  for (let i = 0; i < 100 && !readFileSync(out, { encoding: 'utf8', flag: 'a+' }).includes('two'); i++) await new Promise((r) => setTimeout(r, 100));
+  child.kill('SIGKILL');
+  await new Promise((r) => setTimeout(r, 200));
+  const one = state().endProofs.list.find((p: { id: string }) => p.id === 'one');
+  assert.equal(one.last?.result, 'fail', 'the first proof was saved before the run was stopped');
+  assert.ok(one.seenRed, 'and seen failing');
+  assert.equal(state().endProofs.list.find((p: { id: string }) => p.id === 'two').last, undefined);
+  // The killed run's lock is taken over at once: its owner is gone.
+  write(join(wt, 'proofs/two.sh'), `echo "two" >> ${out}; false\n`);
+  const t0 = Date.now();
+  ok(wt, 'prove', 'two');
+  assert.ok(Date.now() - t0 < 10_000, `the next run did not wait out the dead run's lock (${Date.now() - t0} ms)`);
 });
