@@ -34,8 +34,12 @@ export const prdIds = (prdMd: string): string[] => {
   return ids(sec.get('requirements') ?? sec.get('functional requirements'));
 };
 
-/** Parse proofs.md: the `cairn-proofs` block and the `## Not provable` list, checked against the PRD and plan. */
-export function parseProofs(md: string, prdMd: string, planMd: string, worktree: string): ParsedProofs {
+/**
+ * Parse proofs.md: the `cairn-proofs` block and the `## Not provable` list, checked against the PRD and plan. With
+ * `alone` (cairn prove load, while plan.md may still be being written), a requirement no proof covers is a warning:
+ * the plan may yet defer it, and the full `cairn plan load` decides.
+ */
+export function parseProofs(md: string, prdMd: string, planMd: string, worktree: string, alone = false): ParsedProofs {
   const problems: string[] = [];
   const block = md.match(BLOCK)?.[1];
   if (!block) return { warnings: [], list: [], notProvable: [], problems: ['proofs.md has no ```yaml cairn-proofs block'] };
@@ -100,8 +104,26 @@ export function parseProofs(md: string, prdMd: string, planMd: string, worktree:
   const covered = new Set([...list.flatMap((p) => p.covers), ...notProvable.map((n) => n.id)]);
   const deferred = new Set(ids(sections(planMd).get('deferred requirements')));
   const open = [...reqs].filter((r) => !covered.has(r) && !deferred.has(r));
-  if (open.length) problems.push(`no proof covers ${open.join(', ')}: add a proof, or list it under ## Not provable with a reason`);
+  if (open.length) (alone ? warnings : problems).push(`no proof covers ${open.join(', ')}: add a proof, or list it under ## Not provable with a reason`);
+  // No task builds a deferred requirement, so a proof of deferred requirements only would stay red until ship.
+  for (const p of list)
+    if (p.covers.length && p.expect !== 'pass' && p.covers.every((c) => deferred.has(c)))
+      problems.push(`proof "${p.id}" covers only ${p.covers.join(', ')}, which plan.md defers: drop the proof, or build the requirement`);
   return { warnings, list, notProvable, problems, ...(server === 'shared' ? { sharedServer: true } : {}) };
+}
+
+/**
+ * Load proofs.md over what the plan had: a proof that keeps its id keeps its runs and its lock (a re-plan's approval
+ * re-locks it). Proofs added during the build are add-only, so a re-plan that leaves them out keeps them.
+ */
+export function mergeProofs(prev: EndProofs | undefined, next: ParsedProofs, hash: string): EndProofs {
+  const old = new Map((prev?.list ?? []).map((p) => [p.id, p]));
+  const list = next.list.map((p) => {
+    const o = old.get(p.id);
+    return o ? { ...p, ...(o.lock ? { lock: o.lock } : {}), ...(o.seenRed ? { seenRed: o.seenRed } : {}), ...(o.last ? { last: o.last } : {}), ...(o.added ? { added: o.added } : {}), ...(o.retired ? { retired: o.retired } : {}) } : p;
+  });
+  for (const o of prev?.list ?? []) if (o.added && !list.some((p) => p.id === o.id)) list.push(o);
+  return { ...(prev?.required ? { required: true } : {}), hash, list, notProvable: next.notProvable, ...(next.sharedServer ? { sharedServer: true } : {}) };
 }
 
 /** One hash over a proof's files (path and content); a missing file hashes as missing. */

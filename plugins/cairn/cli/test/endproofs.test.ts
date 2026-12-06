@@ -1,6 +1,6 @@
 import './no-auto-gc.ts';
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { after, before, test } from 'node:test';
 import { bashVerdict } from '../../hooks/mod/guard-rules.ts';
 import { parseProofs } from '../src/endproofs.ts';
+import { commitPath } from '../src/git.ts';
 import { run } from '../src/main.ts';
 import { Refusal } from '../src/util.ts';
 import { pd } from './plandir.ts';
@@ -573,4 +574,97 @@ test('a run stopped partway keeps the results of the proofs that finished', asyn
   const t0 = Date.now();
   ok(wt, 'prove', 'two');
   assert.ok(Date.now() - t0 < 10_000, `the next run did not wait out the dead run's lock (${Date.now() - t0} ms)`);
+});
+
+test('proofs and plan written side by side: prove load before plan.md, plan load --plan-only, one full load keeps the red runs', () => {
+  const wt = ok(repo, 'new', 'side', '--level', 'standard', '--title', 'Side', '--proofs').data!.worktree as string;
+  const dir = pd(wt, 'side');
+  const state = () => JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
+  ok(wt, 'decide', 'q', 'a');
+  ok(wt, 'advance');
+  write(join(dir, 'prd.md'), PRD);
+  byUser(wt, 'approve', 'prd');
+  ok(wt, 'advance');
+
+  // The proof-writer loads its proofs with no plan.md yet; a requirement it leaves uncovered is only a warning.
+  write(join(wt, 'proofs/total.sh'), 'test -f src/total.txt\n');
+  write(join(wt, 'proofs/cart.sh'), 'test -f src/cart.txt && cp src/cart.txt "$CAIRN_SHOTS/cart.png"\n');
+  commit(wt, 'proofs');
+  write(join(dir, 'proofs.md'), proofsMd(false));
+  const loaded = ok(wt, 'prove', 'load');
+  assert.match(loaded.message, /Loaded 1 proofs/);
+  assert.match(loaded.message, /Warning: no proof covers FR-02/);
+  write(join(dir, 'proofs.md'), '# Proofs\n```yaml cairn-proofs\nproofs: [\n```\n');
+  refused(wt, /does not parse/, 'prove', 'load');
+  write(join(dir, 'proofs.md'), proofsMd());
+  ok(wt, 'prove', 'load');
+  assert.match(ok(wt, 'prove').message, /0 of 2 pass/);
+  const red = state().endProofs.list.map((p: { seenRed?: string }) => p.seenRed);
+  assert.ok(red.every(Boolean), 'both proofs were seen failing before the plan existed');
+
+  // The plan-writer loads its plan alone while proofs.md is mid-edit: the proofs in state are left as they are.
+  write(join(dir, 'proofs.md'), '# Proofs\nhalf written');
+  write(join(dir, 'plan.md'), PLAN);
+  const planOnly = ok(wt, 'plan', 'load', '--plan-only');
+  assert.match(planOnly.message, /proofs\.md was not read/);
+  assert.deepEqual(state().endProofs.list.map((p: { seenRed?: string }) => p.seenRed), red);
+  refused(wt, /proofs\.md changed since it was loaded/, 'advance');
+  refused(wt, /no ```yaml cairn-proofs block/, 'plan', 'load');
+
+  // One full load once both are back: the red runs carry over, nothing runs again, and the plan advances.
+  write(join(dir, 'proofs.md'), proofsMd());
+  ok(wt, 'plan', 'load');
+  assert.deepEqual(state().endProofs.list.map((p: { seenRed?: string }) => p.seenRed), red);
+  assert.match(ok(wt, 'prove').message, /nothing to run/);
+  ok(wt, 'advance');
+  assert.equal(state().stage, 'execute');
+  refused(wt, /only while the plan is written/, 'prove', 'load');
+  refused(wt, /--plan-only is for the first load/, 'plan', 'load', '--plan-only');
+});
+
+test('proofs: a plan-only load never stands in for the proofs, and a proof of deferred requirements only is refused', () => {
+  const wt = ok(repo, 'new', 'defer', '--level', 'standard', '--title', 'Defer', '--proofs').data!.worktree as string;
+  const dir = pd(wt, 'defer');
+  ok(wt, 'decide', 'q', 'a');
+  ok(wt, 'advance');
+  write(join(dir, 'prd.md'), PRD);
+  byUser(wt, 'approve', 'prd');
+  ok(wt, 'advance');
+  write(join(dir, 'plan.md'), PLAN);
+  ok(wt, 'plan', 'load', '--plan-only');
+  refused(wt, /no proofs are loaded/, 'advance');
+
+  const deferring = PLAN.replace('      - { id: cart, name: Cart, covers: [FR-02], scope: ["src/cart*"] }\n', '') + '\n## Deferred requirements\n- FR-02: later\n';
+  write(join(dir, 'plan.md'), deferring);
+  write(join(wt, 'proofs/total.sh'), 'test -f src/total.txt\n');
+  write(join(wt, 'proofs/cart.sh'), 'test -f src/cart.txt\n');
+  commit(wt, 'proofs');
+  write(join(dir, 'proofs.md'), proofsMd());
+  refused(wt, /proof "cart" covers only FR-02, which plan\.md defers/, 'plan', 'load');
+  write(join(dir, 'proofs.md'), proofsMd(false));
+  ok(wt, 'plan', 'load');
+});
+
+test('a commit waits out another git command holding the index, and gives up on a lock that stays', () => {
+  const r = realpathSync(mkdtempSync(join(tmpdir(), 'cairn-lock-')));
+  try {
+    g(r, 'init', '-q', '-b', 'main');
+    write(join(r, 'a.txt'), '1\n');
+    commit(r, 'init');
+    write(join(r, 'docs/x.md'), 'x\n');
+    const lock = join(r, '.git', 'index.lock');
+    writeFileSync(lock, '');
+    // Another writer's commit: it lets go of the index a moment later.
+    spawn('sh', ['-c', `sleep 0.4; rm -f '${lock}'`], { detached: true, stdio: 'ignore' }).unref();
+    process.env.GIT_AUTHOR_NAME = process.env.GIT_COMMITTER_NAME = 't';
+    process.env.GIT_AUTHOR_EMAIL = process.env.GIT_COMMITTER_EMAIL = 't@t';
+    assert.equal(commitPath(r, 'docs', 'docs'), true);
+    assert.match(g(r, 'log', '-1', '--format=%s'), /^docs$/);
+    write(join(r, 'docs/x.md'), 'y\n');
+    writeFileSync(lock, '');
+    assert.throws(() => commitPath(r, 'docs', 'docs again'), /index\.lock/);
+  } finally {
+    for (const k of ['GIT_AUTHOR_NAME', 'GIT_COMMITTER_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_EMAIL']) delete process.env[k];
+    rmSync(r, { recursive: true, force: true });
+  }
 });
