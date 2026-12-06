@@ -251,6 +251,7 @@ const fs = require('fs'), path = require('path');
 const id = process.argv[process.argv.indexOf('--session-id') + 1];
 const proj = path.join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'p');
 fs.mkdirSync(path.join(proj, id, 'subagents'), { recursive: true });
+fs.writeFileSync(path.join(proj, id + '.env'), String(process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS));
 const line = (o) => JSON.stringify(o) + '\\n';
 fs.writeFileSync(path.join(proj, id + '.jsonl'),
   line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test' } }] } }) +
@@ -277,6 +278,7 @@ test('milestone launch: the CLI starts the session, watches it, runs it once mor
     assert.match(a.log, /\.cairn\/work\/sav-110-receipts\/sessions\/1\.log$/);
     refused(repo, /session is already running/, 'milestone', 'launch', 'sav-110-receipts');
     await settle();
+    assert.equal(readFileSync(join(tools, 'config', 'projects', 'p', `${a.sessionId}.env`), 'utf8'), '0', 'the session never stops waiting on its background agents');
     type S = { alive: boolean; activity?: string; agents: { description: string; activity?: string }[]; usd?: number };
     const lane = () => (ok(repo, 'milestone', 'status').data as { lanes: { slug: string; session?: S }[]; costUsd: number }).lanes.find((l) => l.slug === 'sav-110-receipts')!;
     const live = lane().session!;
@@ -339,7 +341,7 @@ test('milestone launch in Orca: the session runs in an Orca terminal, its steps 
     assert.match(a.message, /in an Orca terminal/);
     const made = f.calls().find((c) => c[0] === 'terminal' && c[1] === 'create')!;
     assert.match(made[made.indexOf('--title') + 1]!, /^SAV-110 sav-110-receipts$/);
-    assert.match(made[made.indexOf('--command') + 1]!, /--output-format stream-json 2>&1 \| .* milestone feed /);
+    assert.match(made[made.indexOf('--command') + 1]!, /^'?env'? '?CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0'? .*--output-format stream-json 2>&1 \| .* milestone feed /);
     await settle();
     for (let i = 0; i < 30 && !readText(d.log)?.includes('▸ Bash npm test'); i++) await settle();
     assert.match(readText(d.log) ?? '', /▸ Bash npm test/, 'the step reached the log');

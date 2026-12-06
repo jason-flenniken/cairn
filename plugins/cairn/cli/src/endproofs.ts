@@ -19,6 +19,8 @@ export interface ParsedProofs {
   list: EndProof[];
   notProvable: { id: string; reason: string }[];
   problems: string[];
+  /** `server: shared`: the proofs reuse the app server cairn starts once per run (`proofServer`, CAIRN_SERVER=1). */
+  sharedServer?: boolean;
 }
 
 const strList = (v: unknown): string[] | undefined => (Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : undefined);
@@ -44,6 +46,8 @@ export function parseProofs(md: string, prdMd: string, planMd: string, worktree:
     return { warnings: [], list: [], notProvable: [], problems: [`cairn-proofs YAML does not parse: ${(e as Error).message}`] };
   }
   const raw = (doc as { proofs?: unknown })?.proofs;
+  const server = (doc as { server?: unknown })?.server;
+  if (server !== undefined && server !== 'shared') problems.push('`server` can only be "shared": the proofs reuse the app server cairn starts once per run (proofServer in .cairn/config.json)');
   if (!Array.isArray(raw)) return { warnings: [], list: [], notProvable: [], problems: ['cairn-proofs needs a `proofs:` list'] };
   const reqs = new Set(prdIds(prdMd));
   const seen = new Set<string>();
@@ -97,7 +101,7 @@ export function parseProofs(md: string, prdMd: string, planMd: string, worktree:
   const deferred = new Set(ids(sections(planMd).get('deferred requirements')));
   const open = [...reqs].filter((r) => !covered.has(r) && !deferred.has(r));
   if (open.length) problems.push(`no proof covers ${open.join(', ')}: add a proof, or list it under ## Not provable with a reason`);
-  return { warnings, list, notProvable, problems };
+  return { warnings, list, notProvable, problems, ...(server === 'shared' ? { sharedServer: true } : {}) };
 }
 
 /** One hash over a proof's files (path and content); a missing file hashes as missing. */

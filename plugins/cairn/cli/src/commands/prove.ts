@@ -8,7 +8,8 @@ import { allTasks, findTask } from '../ready.ts';
 import { loadState, log } from '../state.ts';
 import type { EndProof, ProofRun, State } from '../types.ts';
 import { CliError, hashText, now, readText, Refusal, withLock } from '../util.ts';
-import { gate, mutate, planCtx, planFile, runSuite, type Opts, type PlanCtx, type Result } from '../shared.ts';
+import { childEnv, gate, mutate, planCtx, planFile, runSuite, type Opts, type PlanCtx, type Result } from '../shared.ts';
+import { freePort, runSetup, startServer, stopServer } from '../proofenv.ts';
 import { changesSince } from './merge.ts';
 import { workDir } from './brief.ts';
 
@@ -26,8 +27,8 @@ const runDir = (pc: PlanCtx, id: string, here?: string): string => join(workDir(
 /** How long one proof may run before it is stopped, when neither the proof nor the config says. */
 export const DEFAULT_PROOF_TIMEOUT_MINUTES = 10;
 
-/** How long a proof run waits for another worktree's run of the same plan to finish. */
-const PROOF_LOCK_WAIT_MS = 45 * 60_000;
+/** How long a proof run waits for another worktree's whole run of the same plan to finish. */
+const PROOF_LOCK_WAIT_MS = 90 * 60_000;
 
 /**
  * The port a proof's dev server takes, as CAIRN_PORT: one per worktree, the same on every run, so the task worktrees
@@ -121,23 +122,13 @@ function hashShots(dir: string, names: string[]): string | undefined {
   return h.digest('hex').slice(0, 16);
 }
 
-function runOne(pc: PlanCtx, s: State, p: EndProof, cwd: string, here: boolean): ProofRun {
+function runOne(pc: PlanCtx, s: State, p: EndProof, cwd: string, here: boolean, extraEnv: Record<string, string>): ProofRun {
   const dir = runDir(pc, p.id, here ? cwd : undefined);
   const minutes = p.timeout ?? pc.cfg.proofTimeoutMinutes ?? DEFAULT_PROOF_TIMEOUT_MINUTES;
-  const env = { CAIRN_SHOTS: dir, CAIRN_PROOF: p.id, CAIRN_PORT: String(proofPort(cwd)), ...(redCheck(s, p) ? { CAIRN_PROOF_RED: '1' } : {}) };
-  // One proof at a time across the plan's worktrees: each run may start a dev server, and several at once starve each other.
-  const proofs = join(workDir(pc), 'proofs');
-  mkdirSync(proofs, { recursive: true });
-  const r = withLock(
-    proofs,
-    () => {
-      rmSync(dir, { recursive: true, force: true });
-      mkdirSync(dir, { recursive: true });
-      return runSuite(p.run, pc.cfg, cwd, env, minutes);
-    },
-    PROOF_LOCK_WAIT_MS,
-    'another proof run of this plan is still going',
-  );
+  const env = { ...extraEnv, CAIRN_SHOTS: dir, CAIRN_PROOF: p.id, CAIRN_PORT: String(proofPort(cwd)), ...(redCheck(s, p) ? { CAIRN_PROOF_RED: '1' } : {}) };
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  const r = runSuite(p.run, pc.cfg, cwd, env, minutes);
   const logPath = join(dir, 'run.log');
   writeFileSync(logPath, r.output ?? '');
   const missing = (p.shots ?? []).filter((n) => !existsSync(join(dir, `${n}.png`)));
@@ -153,6 +144,66 @@ function runOne(pc: PlanCtx, s: State, p: EndProof, cwd: string, here: boolean):
     ...(p.shots?.length ? { shotsDir: dir, shots: hashShots(dir, p.shots) } : {}),
   };
 }
+
+/** Seconds, as a person reads them. */
+const took = (ms: number): string => (ms < 60_000 ? `${Math.round(ms / 1000)}s` : `${(ms / 60_000).toFixed(1)} min`);
+
+/**
+ * Run the picked proofs as one batch, holding the plan's proof lock throughout: the port is freed, `proofSetup` runs
+ * and `proofServer` starts once, each proof runs and `onDone` hears its result as soon as it ends, then the server is
+ * stopped and the port freed again. Returns notes for the summary (a freed port, the setup and server times).
+ */
+function runBatch(pc: PlanCtx, s: State, pick: EndProof[], cwd: string, here: boolean, onDone: (p: EndProof, r: ProofRun, ms: number) => void): string[] {
+  const proofs = join(workDir(pc), 'proofs');
+  mkdirSync(proofs, { recursive: true });
+  return withLock(
+    proofs,
+    () => {
+      const notes: string[] = [];
+      const port = proofPort(cwd);
+      const tag = here ? `here-${basename(cwd)}-` : '';
+      const base = { ...childEnv(), CAIRN_PORT: String(port) };
+      const freed = freePort(port, cwd);
+      if (freed.foreign.length)
+        throw new CliError(`port ${port}, this worktree's proof port, is held by pid ${freed.foreign.join(', ')}, which runs outside this worktree (another worktree's server on the same port); no proof ran`);
+      if (freed.stopped.length) notes.push(`Freed port ${port}: stopped what an earlier run left on it (pid ${freed.stopped.join(', ')}).`);
+      const { proofSetup, proofServer } = pc.cfg;
+      if (proofSetup) {
+        const t0 = Date.now();
+        progress(`setup: ${proofSetup}`);
+        runSetup(proofSetup, cwd, base, join(proofs, `${tag}setup.log`), pc.cfg.proofTimeoutMinutes ?? DEFAULT_PROOF_TIMEOUT_MINUTES);
+        notes.push(`Setup ran once (${took(Date.now() - t0)}).`);
+      }
+      let server: number | undefined;
+      try {
+        if (proofServer && !s.endProofs?.sharedServer) notes.push("proofServer was not started: this plan's proofs.md does not say `server: shared`, so each proof starts its own.");
+        else if (proofServer) {
+          const t0 = Date.now();
+          progress(`server: starting on port ${port}`);
+          server = startServer(proofServer, cwd, base, port, join(proofs, `${tag}server.log`));
+          notes.push(`One app server on port ${port} for every proof (up in ${took(Date.now() - t0)}).`);
+        }
+        const extra: Record<string, string> = server !== undefined ? { CAIRN_SERVER: '1' } : {};
+        for (const p of pick) {
+          const t0 = Date.now();
+          const r = runOne(pc, s, p, cwd, here, extra);
+          // A proof that starts its own server and was stopped mid-run can leave it on the port.
+          if (server === undefined) freePort(port, cwd);
+          onDone(p, r, Date.now() - t0);
+        }
+      } finally {
+        if (server !== undefined) stopServer(server, port, cwd);
+        else freePort(port, cwd);
+      }
+      return notes;
+    },
+    PROOF_LOCK_WAIT_MS,
+    'another proof run of this plan is still going',
+  );
+}
+
+/** A line on stderr while the run goes on, so a run read from a log or cut off partway still shows how far it got. */
+const progress = (line: string) => process.stderr.write(`cairn prove · ${line}\n`);
 
 function cmdRun(pc: PlanCtx, ctx: Ctx, pos: string[], opts: Opts): Result {
   const s0 = loadState(pc.plan.dir);
@@ -187,36 +238,41 @@ function cmdRun(pc: PlanCtx, ctx: Ctx, pos: string[], opts: Opts): Result {
       pick = pick.filter((p) => {
         if (p.lock) return true;
         const h = filesHash(cwd, p.files);
-        if (p.expect === 'pass') return p.last?.result === 'pass' && p.last.files === h ? skip(p, 'already seen passing, not re-run') : true;
-        return p.seenRed === h ? skip(p, 'already seen failing, not re-run') : true;
+        if (p.expect === 'pass') return p.last?.result === 'pass' && p.last.files === h ? skip(p, `already seen passing, not re-run (to run it again: cairn prove ${p.id})`) : true;
+        return p.seenRed === h ? skip(p, `already seen failing, not re-run (to run it again: cairn prove ${p.id})`) : true;
       });
   }
   if (opts.unproven) {
     const rel = planRelOf(pc.plan);
     pick = pick.filter((p) => (here || proofState(p, pc.plan.worktree, rel, s0.baseMerges ?? []).state !== 'green' ? true : skip(p, 'green on this code, not re-run')));
   }
-  const runs = pick.map((p) => ({ p, r: runOne(pc, s0, p, cwd, here) }));
-  if (!here)
-    mutate(pc, 'proofs ran', (s) => {
-      for (const { p, r } of runs) {
-        const sp = s.endProofs?.list.find((x) => x.id === p.id);
-        if (!sp) continue;
-        sp.last = r;
-        if (r.result === 'fail') sp.seenRed = r.files;
-      }
-      log(s, 'proofs ran', runs.map(({ p, r }) => `${p.id} ${r.result}`).join(', '));
-    });
+  // Each result is saved the moment its proof ends: a run stopped partway keeps what it finished.
+  const runs: { p: EndProof; r: ProofRun; ms: number }[] = [];
+  const notes = pick.length
+    ? runBatch(pc, s0, pick, cwd, here, (p, r, ms) => {
+        runs.push({ p, r, ms });
+        progress(`${p.id}  ${r.result}  ${took(ms)}`);
+        if (!here)
+          mutate(pc, undefined, (s) => {
+            const sp = s.endProofs?.list.find((x) => x.id === p.id);
+            if (!sp) return;
+            sp.last = r;
+            if (r.result === 'fail') sp.seenRed = r.files;
+          });
+      })
+    : [];
+  if (!here && runs.length) mutate(pc, 'proofs ran', (s) => log(s, 'proofs ran', runs.map(({ p, r }) => `${p.id} ${r.result}`).join(', ')));
   const green = runs.filter((x) => x.r.result === 'pass').length;
-  const lines = runs.map(({ p, r }) => {
+  const lines = runs.map(({ p, r, ms }) => {
     const waits = r.result === 'fail' && !isDue(p, tasks) ? ` (expected for now: waits on ${tasksFor(p, tasks).filter((t) => t.status !== 'done').map((t) => t.id).join(', ')})` : '';
-    const base = `  ${p.id}  ${r.result === 'pass' ? 'pass' : 'FAIL'}  (${p.covers.join(', ')})`;
+    const base = `  ${p.id}  ${r.result === 'pass' ? 'pass' : 'FAIL'}  ${took(ms)}  (${p.covers.join(', ')})`;
     if (r.result === 'fail') return `${base}: ${r.tail}${waits}. Full output: ${r.log}`;
     return p.shots?.length ? `${base}. Screenshots: ${r.shotsDir}; judge them against: ${p.look}` : base;
   });
   const where = here ? ` in ${cwd} (not recorded)` : '';
   const retiredLines = retiredPicked.map((p) => `  ${p.id}  retired (replaced by ${p.retired?.by}): not run`);
   return {
-    message: [runs.length || !skipped.length ? `Proofs${where}: ${green} of ${runs.length} pass.` : `Proofs${where}: nothing to run.`, ...lines, ...skipped, ...retiredLines].join('\n'),
+    message: [runs.length || !skipped.length ? `Proofs${where}: ${green} of ${runs.length} pass.` : `Proofs${where}: nothing to run.`, ...lines, ...skipped, ...retiredLines, ...notes].join('\n'),
     data: { here, skipped: skipped.length, results: runs.map(({ p, r }) => ({ id: p.id, covers: p.covers, result: r.result, tail: r.tail, log: r.log, shotsDir: r.shotsDir ?? null, look: p.look ?? null })) },
   };
 }

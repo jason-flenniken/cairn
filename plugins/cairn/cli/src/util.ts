@@ -94,7 +94,10 @@ export function withLock<T>(dir: string, fn: () => T, waitMs = 10_000, held = 's
       break;
     } catch {
       try {
-        if (Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS && !ownerAlive(lock)) rmSync(lock, { recursive: true, force: true });
+        // A lock whose owner is known and gone (a run that was killed) is taken at once; one with no owner written
+        // yet may be a moment old, so only age frees it.
+        const owned = !!readText(join(lock, 'owner'));
+        if (!ownerAlive(lock) && (owned || Date.now() - statSync(lock).mtimeMs > LOCK_STALE_MS)) rmSync(lock, { recursive: true, force: true });
       } catch {}
       if (Date.now() > deadline) throw new CliError(`${held} (${lock}); remove it if no cairn command is running`);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);

@@ -35,9 +35,15 @@ export const worktreeRoot = (cfg: Config, mainRoot: string) =>
   cfg.worktreeRoot ? join(mainRoot, cfg.worktreeRoot) : join(mainRoot, '.claude', 'worktrees');
 
 /** The commands cairn runs for a plan. A change to one mid-run is a choice about how to build: recorded, never asked. */
-export const RUN_COMMANDS = ['setup', 'test', 'build'] as const;
+export const RUN_COMMANDS = ['setup', 'test', 'build', 'proofSetup', 'proofServer'] as const;
 export type Commands = Partial<Record<(typeof RUN_COMMANDS)[number], string>>;
-export const runCommands = (cfg: Config): Commands => ({ setup: cfg.setup, test: cfg.test, build: cfg.build });
+export const runCommands = (cfg: Config): Commands => ({
+  setup: cfg.setup,
+  test: cfg.test,
+  build: cfg.build,
+  ...(cfg.proofSetup ? { proofSetup: cfg.proofSetup } : {}),
+  ...(cfg.proofServer ? { proofServer: cfg.proofServer } : {}),
+});
 
 /**
  * Keep the plan's record of its commands current. The first sight records them; a later difference is added to
