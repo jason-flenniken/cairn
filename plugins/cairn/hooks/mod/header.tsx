@@ -8,7 +8,14 @@ import { clean, fmtDuration } from './util.ts'
 /** The element table a render hook resolved, as the pane modules draw with it. */
 export type Ui = Elements[RenderSurface]
 
-export type Task = EtaTask & { name?: string; worktree?: string }
+export type Task = EtaTask & {
+  name?: string
+  worktree?: string
+  /** Where a running task is: implementing, reviewing, fixing, merging or blocked. */
+  substep?: string
+  /** How many times its review sent it back for fixes. */
+  fixRound?: number
+}
 export type Phase = { name?: string; status?: string; tasks?: unknown; verdict?: { result?: string } }
 
 const DEFAULT_PARALLEL = 3
