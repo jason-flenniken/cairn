@@ -15,6 +15,7 @@ import { fakeGh } from './handsoff-helpers.ts';
 import { pd } from './plandir.ts';
 import { fakeOrca } from './fakeorca.ts';
 import { forgetOrca } from '../src/host.ts';
+import { lanesOf, type LaneSession } from '../src/commands/milestone.ts';
 
 const EPIC_TEXT = '## Goal\nPeople can pay.\n## In scope\n- a card form\n## Out of scope\n- refunds, because that is M2\n## Done when\n- a test card pays';
 const LEAF_TEXT = '## What\nOne behaviour.\n## Done when\n- it is seen to work';
@@ -124,6 +125,25 @@ after(() => {
   gh.restore();
   rmSync(repo, { recursive: true, force: true });
   rmSync(origin, { recursive: true, force: true });
+});
+
+test('milestone lanes: each carries its cost over every session, when it first launched, and the plans that wait on it', () => {
+  const plan = (slug: string, after: string[] = []) => ({ slug, title: slug, issues: [], after, waitsOn: [] });
+  const at = (plan: string, n: number, usd?: number) => ({ plan, n, sessionId: `${plan}-${n}`, pid: 1, startedAt: `2026-12-0${n}T00:00:00Z`, log: `/x/${n}.log`, ...(usd === undefined ? {} : { usd }) });
+  const r = {
+    plans: [plan('a'), plan('b', ['a']), plan('c', ['a']), plan('d', ['b'])],
+    landed: [{ slug: 'c', at: '2026-12-03T00:00:00Z', sha: 'x' }],
+    attempts: [at('a', 1, 1.5), at('a', 2)],
+  } as unknown as MilestoneRecord;
+  const live = new Map<string, LaneSession>([['a', { alive: true, isBusy: false, agents: [], usd: 2.25, attempt: 2, log: '/x/2.log' }]]);
+  const lanes = lanesOf(r, [], live);
+  const a = lanes.find((l) => l.slug === 'a')!;
+  assert.equal(a.usd, 3.75, 'the ended session as kept, the live one as read');
+  assert.equal(a.startedAt, '2026-12-01T00:00:00Z', 'the first launch');
+  assert.deepEqual(a.blocks, ['b'], 'a landed plan waits on nothing');
+  const b = lanes.find((l) => l.slug === 'b')!;
+  assert.deepEqual([b.usd, b.startedAt, b.blocks], [undefined, undefined, ['d']]);
+  assert.equal(lanes.find((l) => l.slug === 'd')!.blocks, undefined);
 });
 
 test('milestone new: writes the brief from specced tickets and approves nothing', () => {
@@ -283,6 +303,7 @@ test('milestone launch: the CLI starts the session, watches it, runs it once mor
     const lane = () => (ok(repo, 'milestone', 'status').data as { lanes: { slug: string; session?: S }[]; costUsd: number }).lanes.find((l) => l.slug === 'sav-110-receipts')!;
     const live = lane().session!;
     assert.deepEqual([live.alive, live.activity, live.agents[0]?.description, live.agents[0]?.activity, live.usd], [true, 'Bash npm test', 'Build card form', 'Edit card.ts', 1.25]);
+    assert.equal((ok(repo, 'milestone', 'status').data as { startedAt?: string }).startedAt, record().approval?.at, 'the run counts from the brief approval');
 
     // Nothing to act on while the session runs: wait sleeps to its timeout. A plan already asking when it began is not news.
     const wt = (ok(repo, 'milestone', 'status').data as { lanes: { slug: string; worktree?: string }[] }).lanes.find((l) => l.slug === 'sav-110-receipts')!.worktree!;
@@ -312,6 +333,7 @@ test('milestone launch: the CLI starts the session, watches it, runs it once mor
     const h = ok(repo, 'milestone', 'next');
     assert.match(h.message, /Held: sav-110-receipts, its session ended twice with no pull request \(log: .*2\.log\)/);
     assert.equal((h.data as { costUsd: number }).costUsd, 2.5, 'both runs counted');
+    assert.equal((ok(repo, 'milestone', 'status').data as { lanes: { slug: string; usd?: number }[] }).lanes.find((l) => l.slug === 'sav-110-receipts')?.usd, 2.5, 'the lane counts both runs too');
     refused(repo, /is held/, 'milestone', 'launch', 'sav-110-receipts');
   } finally {
     process.env.CAIRN_CLAUDE = prior.bin;

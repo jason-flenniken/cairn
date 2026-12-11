@@ -53,6 +53,12 @@ export type CairnLane = {
   url?: string
   /** The plan's latest background session, read from its process and transcript; absent before cairn launched one. */
   session?: CairnLaneSession
+  /** What every session of the plan cost so far; absent before cairn launched one. */
+  usd?: number
+  /** When cairn first launched a session for the plan. */
+  startedAt?: string
+  /** The run's plans, not landed yet, that start only after this one lands. */
+  blocks?: string[]
 }
 
 /** A plan's background session as `cairn milestone status --json` reads it. */
@@ -73,7 +79,16 @@ export type CairnLaneSession = {
 }
 
 /** The run a session drives, as the pane last read it from `cairn milestone status <slug> --json`. */
-export type CairnMilestoneRun = { slug: string; milestone: string; approved: boolean; lanes: CairnLane[]; costUsd?: number; budgetTotalUsd?: number }
+export type CairnMilestoneRun = {
+  slug: string
+  milestone: string
+  approved: boolean
+  lanes: CairnLane[]
+  costUsd?: number
+  budgetTotalUsd?: number
+  /** When the brief was approved: the run's wall time and spend rate count from here. */
+  startedAt?: string
+}
 
 /** The stop a plan waits on a human for, when the CLI says it is ready: the file to read and a short markdown summary. */
 export type CairnReady = { kind: 'prd'; file: string; summary: string }
@@ -307,6 +322,8 @@ declare module 'claude-code' {
       records: CairnRecord[] | null
       /** The record whose details the Records tab shows; null while none is open. */
       openRecord: string | null
+      /** The milestone run's plan Now shows in full in place of the lanes, by slug; null shows the lanes. */
+      focusLane: string | null
       /** Whether the repo's cairn config has a "linear" block; the Linear tab shows only then. */
       linearSetup: boolean
       /** The Linear tab's last good board read; null until read or when no project has been read. */

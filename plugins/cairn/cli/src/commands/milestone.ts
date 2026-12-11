@@ -327,6 +327,12 @@ export type Lane = {
   url?: string;
   /** The plan's latest background session, while it has one and no pull request yet. */
   session?: LaneSession;
+  /** What every session of the plan cost: ended ones as kept on their launch, the latest one read live. */
+  usd?: number;
+  /** When cairn first launched a session for the plan. */
+  startedAt?: string;
+  /** The plans of the run not landed yet that start only after this one has landed. */
+  blocks?: string[];
 };
 
 /** A plan's latest launch and what its session is doing. `alive` false with no pull request: it ended short. */
@@ -336,10 +342,18 @@ export type LaneSession = SessionView & { attempt: number; log: string; /** Set 
 export function lanesOf(r: MilestoneRecord, rows: ReturnType<typeof listPlans>, sessions: ReadonlyMap<string, LaneSession> = new Map()): Lane[] {
   const landedBy = new Map(r.landed.map((l) => [l.slug, l]));
   const heldBy = new Map((r.held ?? []).map((h) => [h.slug, h.why]));
+  const last = latest(r);
   return r.plans.map((p): Lane => {
     const key = p.epic ?? (p.issues.length === 1 ? p.issues[0] : undefined);
+    const mine = (r.attempts ?? []).filter((a) => a.plan === p.slug);
+    const usd = mine.reduce((n, a) => n + (a.usd ?? (last.get(p.slug) === a ? (sessions.get(p.slug)?.usd ?? 0) : 0)), 0);
+    const blocks = r.plans.filter((x) => !landedBy.has(x.slug) && x.after.includes(p.slug)).map((x) => x.slug);
+    const told = {
+      ...(mine.length ? { usd: Math.round(usd * 100) / 100, startedAt: mine[0]!.startedAt } : {}),
+      ...(blocks.length ? { blocks } : {}),
+    };
     // The tickets the plan builds: an epic's own key is the lane's key, not one of them.
-    const base = { slug: p.slug, title: p.title, ...(key ? { key } : {}), issues: p.issues.filter((k) => k !== p.epic) };
+    const base = { slug: p.slug, title: p.title, ...(key ? { key } : {}), issues: p.issues.filter((k) => k !== p.epic), ...told };
     const done = landedBy.get(p.slug);
     const row = rows.find((x) => x.state.slug === p.slug);
     if (done) return { ...base, where: 'landed', ...(done.url ? { url: done.url } : {}), ...(row?.worktree ? { worktree: row.worktree } : {}) };
@@ -396,7 +410,8 @@ function next(ctx: Ctx, arg: string | undefined): Result {
 function statusView(ctx: Ctx, r: MilestoneRecord) {
   if (!approved(r)) return { lanes: lanesOf(r, rowsOf(ctx)) };
   const v = view(ctx, r, false);
-  return { lanes: v.lanes, costUsd: v.costUsd, budgetTotalUsd: v.budgetTotalUsd };
+  // The run started when the brief was approved: wall time and the spend rate count from there.
+  return { lanes: v.lanes, costUsd: v.costUsd, budgetTotalUsd: v.budgetTotalUsd, ...(r.approval ? { startedAt: r.approval.at } : {}) };
 }
 
 /** Each plan's latest launch. */

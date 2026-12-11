@@ -18,7 +18,8 @@ import { commonDir } from './heartbeat.ts'
 import { act, cells, clean, message, pluginVersion, shownVersion } from './util.ts'
 import { flushWakes, hasWakes, pause, plan, resume, stopNow, turnRunning, wakeChat } from './pause.ts'
 import { lastOwnPlan, ownPlan, ownRun } from './own.ts'
-import { keyOfRow, laneRows, progress, runHead, runLanes } from './lanes.tsx'
+import { keyOfRow, laneRows, progress, readFocus, runHead, runLanes, runPace, setFocus } from './lanes.tsx'
+import { laneDetail } from './lane.tsx'
 import { inlineUsage, install as installUsage, limitsLine, modelLine, modelName, planLine, readUsage } from './usage.ts'
 import { primeLedger, readPlanUsage, trackLedger } from './ledger.ts'
 
@@ -152,12 +153,14 @@ async function fetchRun($: EngineInterface): Promise<void> {
   const slug = await ownRun($)
   runAsked = slug
   runFile = slug === undefined || common === undefined ? undefined : `${common}/cairn/milestones/${slug}.json`
+  // Another run, or none: the plan shown in full was the old run's.
+  if ((await read($, run))?.slug !== slug) await setFocus($, null)
   if (slug === undefined) {
     if ((await read($, run)) !== null) await update($, run, () => null)
     return
   }
   const r = await cairn($, ['milestone', 'status', slug, '--json'], quick).catch(() => undefined)
-  const body = r?.json as { slug?: unknown; milestone?: unknown; approved?: unknown; lanes?: unknown; costUsd?: unknown; budgetTotalUsd?: unknown } | undefined
+  const body = r?.json as { slug?: unknown; milestone?: unknown; approved?: unknown; lanes?: unknown; costUsd?: unknown; budgetTotalUsd?: unknown; startedAt?: unknown } | undefined
   if (r?.exitCode !== 0 || body === undefined || !Array.isArray(body.lanes)) return
   const money = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? { value: v } : undefined)
   const cost = money(body.costUsd)
@@ -165,8 +168,12 @@ async function fetchRun($: EngineInterface): Promise<void> {
   const next: CairnMilestoneRun = {
     slug, milestone: typeof body.milestone === 'string' ? body.milestone : slug, approved: body.approved === true, lanes: body.lanes as CairnMilestoneRun['lanes'],
     ...(cost ? { costUsd: cost.value } : {}), ...(budget ? { budgetTotalUsd: budget.value } : {}),
+    ...(typeof body.startedAt === 'string' ? { startedAt: body.startedAt } : {}),
   }
   runReadAt = await $.clock.now()
+  // A plan shown in full that has left the run is not shown again should it come back.
+  const shown = await readFocus($)
+  if (shown !== null && !next.lanes.some(l => l.slug === shown)) await setFocus($, null)
   await update($, run, () => next)
 }
 
@@ -457,6 +464,11 @@ export function install(on: On): void {
     // Driving a run, the session has no plan of its own: the run's plans show as lanes, not as other plans.
     const driven = here === undefined ? await read($, run) : null
     const inRun = new Set(driven?.lanes.map(l => l.slug) ?? [])
+    const lanes = driven === null ? [] : runLanes(driven, v?.plans ?? [])
+    const pace = driven === null ? '' : runPace(driven, lanes, t)
+    // Docked, a pressed lane shows its plan in full until Back, a tab press, or the plan leaves the run.
+    const focusedSlug = isInline || driven === null ? null : await readFocus($)
+    const focused = focusedSlug === null ? undefined : driven?.lanes.find(l => l.slug === focusedSlug)
     const accent = STAGE_COLOR[here?.state.stage ?? ''] ?? 'cyan'
     const waiting = waitingOn(v?.plans ?? [], here?.state.slug).filter(r => !inRun.has(r.state.slug))
     // The waiting plans have their own block; the plain other-plans lines are for the rest.
@@ -594,6 +606,7 @@ export function install(on: On): void {
         {(isLinear ? [...TABS, LINEAR_TAB] : TABS).map(([id, name]) => (
           <Button key={`tab:${id}`} label={name} variant={shownTab === id ? 'primary' : undefined} onPress={() => act($, async () => {
             await update($, tab, () => id)
+            await setFocus($, null)
             void scrollToStart($, PANE)
             if (id === 'records' || id === 'changelog') await fetchRecords($)
             if (id === 'linear') await fetchLinear($)
@@ -700,10 +713,15 @@ export function install(on: On): void {
       here !== undefined && (isActive(here) || here.ready !== undefined)
         ? await planLines(here)
         : driven !== null
-          ? [
+          ? focused !== undefined
+            ? laneDetail($, ui, driven, focused, v?.plans.find(r => r.state.slug === focused.slug), e.props.bodyColumns, t)
+            : [
               // Inline, the head and the buttons row take two of the seven rows; the lanes get what is left.
-              <Text key="run:head" bold wrap="truncate-end">{runHead(driven)}</Text>,
-              ...laneRows($, ui, runLanes(driven, v?.plans ?? []), isInline, INLINE_ROWS - 2 - othersRows - waitingRows - barLines.length, e.props.bodyColumns - 2),
+              <Box key="run:head" flexDirection="column">
+                <Text key="head" bold wrap="truncate-end">{runHead(driven)}</Text>
+                {!isInline && pace !== '' && <Text key="pace" dimColor wrap="truncate-end">{pace}</Text>}
+              </Box>,
+              ...laneRows($, ui, lanes, isInline, INLINE_ROWS - 2 - othersRows - waitingRows - barLines.length, e.props.bodyColumns - 2),
               <Box key="buttons" flexDirection="row" gap={1}>{status}</Box>,
             ]
           : [

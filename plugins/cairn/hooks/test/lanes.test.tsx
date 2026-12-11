@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'claude-code/testing'
-import { drawn, MAIN, mount, mountAs, plan, row, start, task, world, WT, type Row } from './world.tsx'
+import { drawn, MAIN, mount, mountAs, NOW, plan, row, start, task, world, WT, type Row } from './world.tsx'
 
 // A run of three plans: checkout building (two tickets, one built), receipts waiting on it, profile landed.
 const CHECKOUT_WT = '/repo/.claude/worktrees/feature-sav-100-checkout'
@@ -36,21 +36,34 @@ describe('a session that drives a milestone run', () => {
     const text = await drawn(await mount($, 'terminal'))
     expect(text).toContain('M1 Payments · 1/4 landed')
     expect(text).toContain('▸ SAV-100 Checkout  Build 1/2')
-    expect(text).toContain('SAV-101 ◉  SAV-102 ◐')
-    expect(text).toContain('▸ SAV-110 Receipts  waits on sav-100-checkout')
-    expect(text).toContain('✓ SAV-90 Profile  landed #41')
-    expect(text).toContain('▸ Search  held: its session ended twice with no pull request')
+    // Each ticket with where its tasks are, the team prefix they share left off.
+    expect(text).toContain('101 ✓  102 build')
+    expect(text).toContain('WAITING ON SAV-100')
+    expect(text).toContain('▸ SAV-110 Receipts')
+    expect(text).toContain('✓ landed  SAV-90 #41')
+    expect(text).toContain('▸ Search  held')
+    expect(text).toContain('its session ended twice with no pull request')
     // The only open plan is the run's: the session does not take it as its own.
     expect(text).not.toContain('Pause')
     expect(text).not.toContain('Other active plans')
   })
 
-  test('lanes keep the order the run gives them', async ($, on) => {
+  test('lanes are grouped: what needs the person first, then building, then waiting, then landed', async ($, on) => {
     await driving($, on)
     const text = await drawn(await mount($, 'terminal'))
     const at = (s: string) => text.indexOf(s)
+    expect(at('NEEDS YOU')).toBeLessThan(at('▸ Search'))
+    expect(at('▸ Search')).toBeLessThan(at('BUILDING'))
+    expect(at('BUILDING')).toBeLessThan(at('SAV-100 Checkout'))
     expect(at('SAV-100 Checkout')).toBeLessThan(at('SAV-110 Receipts'))
-    expect(at('SAV-110 Receipts')).toBeLessThan(at('SAV-90 Profile'))
+    expect(at('SAV-110 Receipts')).toBeLessThan(at('✓ landed'))
+  })
+
+  test('inline keeps the same order, one line each, the held reason on its line', async ($, on) => {
+    await driving($, on)
+    const text = await drawn(await mountAs($, { placement: 'inline' }))
+    expect(text.indexOf('▸ Search  held: its session ended twice')).toBeLessThan(text.indexOf('SAV-100 Checkout'))
+    expect(text).toContain('▸ SAV-110 Receipts  waits on SAV-100')
   })
 
   test('a cairn command in a plan worktree afterwards does not make that plan its own', async ($, on) => {
@@ -91,11 +104,74 @@ describe('a session that drives a milestone run', () => {
     expect(lines.join('\n')).toContain('▸ SAV-100 Checkout  Build 1/2')
   })
 
-  test('pressing a lane opens its plan', async ($, on) => {
+  test('pressing a lane shows its plan in full: every task, its ticket and where it is; Back shows the lanes again', async ($, on) => {
     await driving($, on)
     const ui = await mount($, 'terminal')
     await ui.press({ key: 'lane:sav-100-checkout' })
+    const text = await drawn(ui)
+    expect(text).toContain('TASKS')
+    expect(text).toContain('✓ card form  SAV-101')
+    expect(text).toContain('◐ pay button  SAV-102 · build')
+    expect(text).not.toContain('WAITING ON')
+    await ui.press({ key: 'lane:back' })
+    expect(await drawn(ui)).toContain('WAITING ON SAV-100')
+  })
+
+  test('in full, a plan held for another reason says why', async ($, on) => {
+    await driving($, on)
+    const ui = await mount($, 'terminal')
+    await ui.press({ key: 'lane:search' })
+    const text = await drawn(ui)
+    expect(text).toContain('WHY HELD')
+    expect(text).toContain('its session ended twice with no pull request')
+  })
+
+  test('docked at 48 columns, a long title is cut so the lane\'s state still shows', async ($, on) => {
+    const { w, clock } = world(on, { cwd: MAIN, rows: [checkout() as Row] })
+    w.milestone = { ...RUN, lanes: [{ ...RUN.lanes[0], title: 'Checkout with saved cards and the three wallet providers' }] }
+    await start($, MAIN)
+    await $.tool.call({ tool: 'Bash', command: 'cairn milestone next' })
+    await clock.advance(2_000)
+    const head = (await drawn(await mountAs($, { bodyColumns: 48 }))).split('\n').find(t => t.startsWith('▸ SAV-100'))?.trimEnd() ?? ''
+    expect(head.endsWith('…  Build 1/2')).toBe(true)
+    expect([...head].length).toBeLessThanOrEqual(46)
+  })
+
+  test('a line under a lane is a press on the same plan', async ($, on) => {
+    await driving($, on)
+    const ui = await mount($, 'terminal')
+    await ui.press({ key: 'lane:sav-100-checkout:0' })
+    expect(await drawn(ui)).toContain('TASKS')
+  })
+
+  test('from the plan in full, Open plan opens its plan document', async ($, on) => {
+    await driving($, on)
+    const ui = await mount($, 'terminal')
+    await ui.press({ key: 'lane:sav-100-checkout' })
+    await ui.press({ key: 'lane:plan' })
     expect(await drawn(ui)).toContain('Plan: Checkout')
+  })
+
+  test('a tab press leaves the plan in full', async ($, on) => {
+    await driving($, on)
+    const ui = await mount($, 'terminal')
+    await ui.press({ key: 'lane:sav-100-checkout' })
+    await ui.press({ key: 'tab:history' })
+    await ui.press({ key: 'tab:now' })
+    expect(await drawn(ui)).toContain('WAITING ON SAV-100')
+  })
+
+  test('a plan gone from the run shows the lanes again', async ($, on) => {
+    const { w, clock } = await driving($, on)
+    const ui = await mount($, 'terminal')
+    await ui.press({ key: 'lane:sav-100-checkout' })
+    w.milestone = { ...RUN, lanes: RUN.lanes.filter(l => l.slug !== 'sav-100-checkout') }
+    await clock.advance(10_000)
+    await $.tool.call({ tool: 'Bash', command: 'cairn milestone next' })
+    await clock.advance(2_000)
+    const text = await drawn(ui)
+    expect(text).not.toContain('TASKS')
+    expect(text).toContain('M1 Payments')
   })
 })
 
@@ -182,7 +258,7 @@ describe('a run with sessions the CLI launched', () => {
   })
   const withSession = (over: Record<string, unknown> = {}) => ({
     ...RUN, costUsd: 9.8, budgetTotalUsd: 60,
-    lanes: RUN.lanes.map(l => (l.where === 'running' ? { ...l, session: session(over) } : l)),
+    lanes: RUN.lanes.map(l => (l.where === 'running' ? { ...l, usd: 2.1, session: session(over) } : l)),
   })
   async function live($: any, on: any, run: Record<string, unknown>) {
     const made = world(on, { cwd: MAIN, rows: [checkout() as Row] })
@@ -193,18 +269,41 @@ describe('a run with sessions the CLI launched', () => {
     return made
   }
 
-  test('the head carries the cost; a running lane says what its session does and how long ago', async ($, on) => {
+  test('the head carries the cost; docked, a running lane carries its own cost', async ($, on) => {
     await live($, on, withSession())
     const text = await drawn(await mount($, 'terminal'))
     expect(text).toContain('M1 Payments · 1/4 landed · $9.80 of $60')
-    expect(text).toContain('▸ SAV-100 Checkout  Build 1/2 · Bash npm test · 4s')
+    expect(text).toContain('▸ SAV-100 Checkout  Build 1/2 · $2.10')
   })
 
-  test('docked, each working agent gets a line under its plan; a finished one does not', async ($, on) => {
+  test('inline, a running lane says what its session does and how long ago', async ($, on) => {
+    await live($, on, withSession())
+    expect(await drawn(await mountAs($, { placement: 'inline' }))).toContain('▸ SAV-100 Checkout  Build 1/2 · Bash npm test · 4s')
+  })
+
+  test('docked, the working agent gets a line under its plan; a finished one does not', async ($, on) => {
     await live($, on, withSession())
     const text = await drawn(await mount($, 'terminal'))
     expect(text).toContain('● Build card form · Edit card.ts')
     expect(text).not.toContain('Review pay button')
+  })
+
+  test('docked, two agents at work: the first, then how many more', async ($, on) => {
+    await live($, on, withSession({ agents: [
+      { description: 'Build card form', finished: false, activity: 'Edit card.ts' },
+      { description: 'Build pay button', finished: false },
+    ] }))
+    expect(await drawn(await mount($, 'terminal'))).toContain('● Build card form · Edit card.ts · +1 agents')
+  })
+
+  test('in full, the session line and every working agent with its model', async ($, on) => {
+    await live($, on, withSession())
+    const ui = await mount($, 'terminal')
+    await ui.press({ key: 'lane:sav-100-checkout' })
+    const text = await drawn(ui)
+    expect(text).toContain('attempt 1 · running · last call 4s ago · $2.10')
+    expect(text).toContain('↳ Bash npm test · 4s')
+    expect(text).toContain('● Build card form (sonnet) · Edit card.ts')
   })
 
   test('inline, the agents are left out: one line per plan', async ($, on) => {
@@ -213,41 +312,65 @@ describe('a run with sessions the CLI launched', () => {
     expect(text).not.toContain('Build card form')
   })
 
-  test('a session quiet for minutes with nothing running reads quiet; one waiting on a long test run does not', async ($, on) => {
+  test('a session quiet for minutes with nothing running reads quiet, over its agents; one waiting on a long test run does not', async ($, on) => {
     await live($, on, withSession({ lastSeenSec: 420, isBusy: false }))
-    expect(await drawn(await mount($, 'terminal'))).toContain('Build 1/2 · quiet 7m')
+    const inline = await mountAs($, { placement: 'inline' })
+    expect(await drawn(inline)).toContain('Build 1/2 · quiet 7m')
+    await inline.unmount()
+    const docked = await drawn(await mount($, 'terminal'))
+    expect(docked).toContain('↳ quiet 7m')
+    expect(docked).not.toContain('● Build card form')
   })
 
   test('a long tool call is busy, not quiet', async ($, on) => {
     await live($, on, withSession({ lastSeenSec: 420, isBusy: true }))
-    const text = await drawn(await mount($, 'terminal'))
+    const text = await drawn(await mountAs($, { placement: 'inline' }))
     expect(text).toContain('Build 1/2 · Bash npm test · 7m')
     expect(text).not.toContain('quiet')
   })
 
   test('an ended session says it runs again next', async ($, on) => {
     await live($, on, withSession({ alive: false }))
-    expect(await drawn(await mount($, 'terminal'))).toContain('Build 1/2 · session ended · runs again next')
+    const inline = await mountAs($, { placement: 'inline' })
+    expect(await drawn(inline)).toContain('Build 1/2 · session ended · runs again next')
+    await inline.unmount()
+    expect(await drawn(await mount($, 'terminal'))).toContain('↳ session ended · runs again next')
   })
 
-  test('a session in an Orca terminal: the head says so, and docked, a press brings its terminal to the front', async ($, on) => {
+  test('a session in an Orca terminal: the head says so, and in full, a press brings its terminal to the front', async ($, on) => {
     const { w } = await live($, on, withSession({ host: 'orca' }))
     const ui = await mount($, 'terminal')
-    const text = await drawn(ui)
-    expect(text).toContain('M1 Payments · 1/4 landed · $9.80 of $60 · in Orca')
-    expect(text).toContain('open in Orca')
-    await ui.press({ key: 'lane:sav-100-checkout:orca' })
+    expect(await drawn(ui)).toContain('M1 Payments · 1/4 landed · $9.80 of $60 · in Orca')
+    await ui.press({ key: 'lane:sav-100-checkout' })
+    expect(await ui.find({ type: 'Button', key: 'lane:orca' })).toBeTruthy()
+    await ui.press({ key: 'lane:orca' })
     expect(w.runs.some(a => a.join(' ') === 'milestone open sav-100-checkout --run m1')).toBe(true)
   })
 
   test('inline, there is no Orca line', async ($, on) => {
     await live($, on, withSession({ host: 'orca' }))
-    expect(await drawn(await mountAs($, { placement: 'inline' }))).not.toContain('open in Orca')
+    expect(await drawn(await mountAs($, { placement: 'inline' }))).not.toContain('Orca terminal')
   })
 
-  test('an ended Orca session has no Orca line', async ($, on) => {
+  test('an ended Orca session has no Orca button', async ($, on) => {
     await live($, on, withSession({ host: 'orca', alive: false }))
-    expect(await drawn(await mount($, 'terminal'))).not.toContain('open in Orca')
+    const ui = await mount($, 'terminal')
+    await ui.press({ key: 'lane:sav-100-checkout' })
+    expect(await drawn(ui)).toContain('SESSION')
+    expect(await ui.find({ type: 'Button', key: 'lane:orca' })).toBeFalsy()
+  })
+
+  test('the run\'s second line: how long it has run, its spend per hour, and how many plans are where', async ($, on) => {
+    await live($, on, { ...withSession(), startedAt: new Date(NOW - 2 * 3_600_000).toISOString() })
+    const text = await drawn(await mount($, 'terminal'))
+    expect(text).toContain('2h 00m · ~$5/h · 1 needs you · 1 building · 1 waiting')
+  })
+
+  test('a run under ten minutes old shows no spend rate', async ($, on) => {
+    await live($, on, { ...withSession(), startedAt: new Date(NOW - 5 * 60_000).toISOString() })
+    const text = await drawn(await mount($, 'terminal'))
+    expect(text).toContain('5m · 1 needs you')
+    expect(text).not.toContain('/h')
   })
 
   test('while a plan builds, the run is read again every 10 s with no file changing', async ($, on) => {
@@ -264,5 +387,70 @@ describe('a run with sessions the CLI launched', () => {
     const before = reads()
     await clock.advance(20_000)
     expect(reads()).toBe(before)
+  })
+})
+
+describe('a plan held with a draft pull request', () => {
+  const HELD_WT = '/repo/.claude/worktrees/feature-sav-39-topics'
+  const held = () => ({
+    ...row(plan({
+      slug: 'sav-39-topics', title: 'Topics', stage: 'ship', milestone: 'm1',
+      pullRequest: { url: 'https://github.com/o/r/pull/47', draft: true, notDone: 2 },
+      notDone: [{ what: 'topic page loads under 1s', why: 'proof red on CI' }, { what: 'empty state copy' }],
+      phases: [{ name: 'Build', status: 'in_progress', tasks: [
+        task('t1', 'topic list', { status: 'in_progress', substep: 'fixing', fixRound: 2 }),
+        task('t2', 'topic page', { status: 'in_progress', substep: 'blocked' }),
+      ] }],
+    }), HELD_WT),
+    taskIssues: { 'topic list': ['SAV-240'], 'topic page': ['SAV-241'] },
+  })
+  const run = {
+    slug: 'm1', milestone: 'M5 Topics', approved: true,
+    lanes: [{ slug: 'sav-39-topics', title: 'Topics', key: 'SAV-39', issues: ['SAV-240', 'SAV-241'], where: 'held', worktree: HELD_WT, url: 'https://github.com/o/r/pull/47', why: 'its pull request is a draft with 2 not done (https://github.com/o/r/pull/47)', blocks: ['sav-40-detail'] },
+      { slug: 'sav-40-detail', title: 'Detail', key: 'SAV-40', issues: [], where: 'waiting', on: ['sav-39-topics'] }],
+  }
+  async function heldRun($: any, on: any) {
+    const made = world(on, { cwd: MAIN, rows: [held() as Row] })
+    made.w.milestone = run
+    await start($, MAIN)
+    await $.tool.call({ tool: 'Bash', command: 'cairn milestone next' })
+    await made.clock.advance(2_000)
+    return made
+  }
+
+  test('its lane names the draft and the first thing not done; each ticket says where its tasks are', async ($, on) => {
+    await heldRun($, on)
+    const text = await drawn(await mount($, 'terminal'))
+    expect(text).toContain('▸ SAV-39 Topics  held · draft PR')
+    expect(text).toContain('2 not done · first: topic page loads under 1s')
+    expect(text).toContain('240 fixing r2  241 blocked')
+    expect(text).toContain('WAITING ON SAV-39')
+  })
+
+  test('in full: why held, every not-done item with its reason, the tasks, and what it blocks', async ($, on) => {
+    await heldRun($, on)
+    const ui = await mount($, 'terminal')
+    await ui.press({ key: 'lane:sav-39-topics' })
+    const text = await drawn(ui)
+    // The draft is said by the header's PR line and the list: no WHY HELD repeating it.
+    expect(text).toContain('PR draft · 2 not done: https://github.com/o/r/pull/47')
+    expect(text).not.toContain('WHY HELD')
+    expect(text).toContain('NOT DONE (2)')
+    expect(text).toContain('✗ topic page loads under 1s · proof red on CI')
+    expect(text).toContain('✗ empty state copy')
+    expect(text).toContain('◐ topic list  SAV-240 · fixing r2')
+    expect(text).toContain('◐ topic page  SAV-241 · blocked')
+    expect(text).toContain('BLOCKS')
+    expect(text).toContain('SAV-40')
+  })
+
+  test('inline ignores a pressed lane: the lanes stay, one line each', async ($, on) => {
+    await heldRun($, on)
+    const docked = await mount($, 'terminal')
+    await docked.press({ key: 'lane:sav-39-topics' })
+    await docked.unmount()
+    const text = await drawn(await mountAs($, { placement: 'inline' }))
+    expect(text).toContain('▸ SAV-39 Topics  held · draft PR · 2 not done')
+    expect(text).not.toContain('NOT DONE')
   })
 })

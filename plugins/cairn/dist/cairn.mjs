@@ -14890,9 +14890,17 @@ Landed ${plan2.slug} on ${r.branch}.${queued ? ` ${queued} Linear update${queued
 function lanesOf(r, rows, sessions = /* @__PURE__ */ new Map()) {
   const landedBy = new Map(r.landed.map((l) => [l.slug, l]));
   const heldBy = new Map((r.held ?? []).map((h) => [h.slug, h.why]));
+  const last = latest(r);
   return r.plans.map((p) => {
     const key2 = p.epic ?? (p.issues.length === 1 ? p.issues[0] : void 0);
-    const base3 = { slug: p.slug, title: p.title, ...key2 ? { key: key2 } : {}, issues: p.issues.filter((k) => k !== p.epic) };
+    const mine = (r.attempts ?? []).filter((a) => a.plan === p.slug);
+    const usd2 = mine.reduce((n, a) => n + (a.usd ?? (last.get(p.slug) === a ? sessions.get(p.slug)?.usd ?? 0 : 0)), 0);
+    const blocks = r.plans.filter((x) => !landedBy.has(x.slug) && x.after.includes(p.slug)).map((x) => x.slug);
+    const told = {
+      ...mine.length ? { usd: Math.round(usd2 * 100) / 100, startedAt: mine[0].startedAt } : {},
+      ...blocks.length ? { blocks } : {}
+    };
+    const base3 = { slug: p.slug, title: p.title, ...key2 ? { key: key2 } : {}, issues: p.issues.filter((k) => k !== p.epic), ...told };
     const done = landedBy.get(p.slug);
     const row = rows.find((x) => x.state.slug === p.slug);
     if (done) return { ...base3, where: "landed", ...done.url ? { url: done.url } : {}, ...row?.worktree ? { worktree: row.worktree } : {} };
@@ -14940,7 +14948,7 @@ function next(ctx, arg) {
 function statusView(ctx, r) {
   if (!approved(r)) return { lanes: lanesOf(r, rowsOf(ctx)) };
   const v = view(ctx, r, false);
-  return { lanes: v.lanes, costUsd: v.costUsd, budgetTotalUsd: v.budgetTotalUsd };
+  return { lanes: v.lanes, costUsd: v.costUsd, budgetTotalUsd: v.budgetTotalUsd, ...r.approval ? { startedAt: r.approval.at } : {} };
 }
 function latest(r) {
   const m = /* @__PURE__ */ new Map();
