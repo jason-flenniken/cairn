@@ -167,6 +167,23 @@ test('plan load reports the longest chain and warns about a file another plan al
   assert.deepEqual(ok(b.wt, 'plan', 'load').data!.warnings, []);
 });
 
+test('plan load names the small tasks at Standard, and only when there are two or more', () => {
+  const { wt, dir } = newPlan('small-tasks', 'plan', 'src/small/**');
+  const simple = (md: string, ids: string[]) => ids.reduce((m, id) => m.replace(`{ id: ${id},`, `{ id: ${id}, complexity: simple,`), md);
+  const base = planMd('src/small/**').replace('src/second/**', 'src/small-second/**');
+  assert.doesNotMatch(ok(wt, 'plan', 'load').message, /Small tasks/);
+  writeFileSync(join(dir, 'plan.md'), simple(base, ['first']));
+  assert.doesNotMatch(ok(wt, 'plan', 'load').message, /Small tasks/);
+  writeFileSync(join(dir, 'plan.md'), simple(base, ['first', 'second']));
+  const both = ok(wt, 'plan', 'load');
+  assert.match(both.message, /Small tasks: first, second\. Fold each into the task it feeds unless it runs beside real work\./);
+  assert.deepEqual(both.data!.small, ['first', 'second']);
+  // Polished reviews every task, so it keeps them narrow: no line.
+  const file = join(dir, 'state.json');
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), level: 'polished' }, null, 2));
+  assert.doesNotMatch(ok(wt, 'plan', 'load').message, /Small tasks/);
+});
+
 test('task start runs setup after the lock is released and still reports it', () => {
   const { wt } = newPlan('setup-check', 'execute', 'src/setup/**');
   const started = ok(wt, 'task', 'start', 'first');

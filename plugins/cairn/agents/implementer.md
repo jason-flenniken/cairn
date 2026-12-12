@@ -43,7 +43,7 @@ You do all of the work yourself. Do not start a reviewer.
 Read your own diff (`git -C <worktree> diff <plan-branch>...HEAD`). Check: the task's Check line holds, nothing extra was built, test output has no stray warnings. Fix what you find.
 
 ## Commit
-Commit on the task branch with a message in the repo's style. Leave the working tree clean.
+Commit on the task branch with a message in the repo's style. When the task's section lists **Steps**, build them in order and commit after each one. Leave the working tree clean.
 
 ## Fix briefs
 A fix brief (`# Fix: …`) lists the must-fix findings. Read it, fix each finding, add a test only where a fix changes behavior that could break again (never for naming, docs, dead code or formatting), rerun the tests that cover the amended code, commit, and write a new report to the report path that brief names, in the same format. List each finding with what you changed. A whole-branch or acceptance fix prompt may instead name report files: fix the Critical and Required findings (or unmet requirements) in them that are not pre-existing, and write your report to the path the prompt gives. When the brief is a merge fix (merge the plan branch into the task branch, resolve, commit), do exactly that and report the same way.

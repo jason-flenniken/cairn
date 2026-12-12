@@ -20,7 +20,7 @@ Run `cairn status --json`. The stage must be `plan`. Any other stage: say which 
 **Done when:** the stage is `plan`. If `plan.md` exists, step 3 is a revision: brief a writer to revise it.
 
 ## 2. Explore
-Dispatch `researcher` agents (`model: sonnet`, `description` "Check · <area> research") in parallel, split by area the PRD touches. Each gets the path to `prd.md`, its area, and `research/<area>.md` in the work folder (`<plan worktree>/.cairn/work/<slug>/`) to write to. Each writes: existing modules and their interfaces, patterns to follow, test layout and runner, files likely to change, and refactors that would make the change easier (prefactoring), with `path:line` evidence. You do not read those files; the plan-writer does. Read only the short returns.
+Dispatch `researcher` agents (`model: sonnet`, `description` "Check · <area> research") in parallel, split by area the PRD touches. Each gets its area, questions about it that you draw from the PRD (which interfaces exist, who calls them, how the area is tested), and `research/<area>.md` in the work folder (`<plan worktree>/.cairn/work/<slug>/`) to write to. Do not send the path to `prd.md` or say what is being built: the researcher reports what the code does today. Each writes: existing modules and their interfaces, the patterns in use, and the test layout and runner, with `path:line` evidence. Which files change and what to refactor first is the plan-writer's call. You do not read those files; the plan-writer does. Read only the short returns.
 
 **Done when:** every researcher returned and you hold the paths of their files.
 
