@@ -51,6 +51,7 @@ export const HANDOFF_SECTIONS = ['In flight', 'Open questions', 'Next action'] a
 export const RECORD_WORD_BUDGET = 600;
 export const FIX_RECORD_SECTIONS = ['Links', 'Bug', 'Cause', 'Fix', 'Evidence'] as const;
 export const FIX_RECORD_WORD_BUDGET = 200;
+export const QUICK_RECORD_SECTIONS = ['Links', 'Change', 'Why', 'Evidence'] as const;
 
 export const FR_ID = /\bFR-\d+\b/g;
 export const ids = (text = ''): string[] => [...new Set(text.match(FR_ID) ?? [])];

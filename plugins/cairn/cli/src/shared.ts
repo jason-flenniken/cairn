@@ -88,7 +88,8 @@ export function requireHumanProof(kind: string, opts: Opts, io?: ProofIO, action
 }
 
 /**
- * How a failed check may be passed once the goal is set (the PRD approved, or a fix plan's repro recorded):
+ * How a failed check may be passed once the goal is set (the PRD approved, a fix plan's repro recorded, or a quick
+ * plan's intent given):
  * - `must`: never. It is a step cairn can do itself, so the fix is to do it.
  * - `how`: with `--call "<what you chose and why>"`. A choice about how to build, recorded for the PR.
  * - `what`: with `--not-done "<why; what was tried; the fix you propose>"`. Part of the goal is unmet: the run goes
@@ -98,7 +99,7 @@ export function requireHumanProof(kind: string, opts: Opts, io?: ProofIO, action
 export type GateKind = 'must' | 'how' | 'what';
 
 /** True once the goal is fixed and the run is hands-off. */
-export const goalSet = (s: State): boolean => !!s.approvals.prd || !!s.repro;
+export const goalSet = (s: State): boolean => !!s.approvals.prd || !!s.repro || !!s.intent;
 
 /** Refuse unless the condition holds. Past the goal, a `how` check passes with --call and a `what` check with --not-done; both are recorded. */
 export function gate(ok: boolean, s: State, event: string, opts: Opts, message: string, fixes: string[] = [], kind: GateKind = 'must'): void {

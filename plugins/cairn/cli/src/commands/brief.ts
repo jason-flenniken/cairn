@@ -170,6 +170,16 @@ function buildBrief(pc: PlanCtx, s: State, sl: Task, role: Role, again = false):
   const title = role === 'build' ? 'Build' : role === 'fix' ? 'Fix' : role === 'security' ? 'Security review' : 'Review';
   const head = `# ${again ? `Re-${title.charAt(0).toLowerCase()}${title.slice(1)}` : title}: ${sl.name} (${sl.id})`;
   const parts = [head, '', ...where, '', ...factsBlock(pc, sl)];
+  // A quick plan has no PRD or plan file: its intent is the whole spec, for the builder and the reviewer alike.
+  if (s.intent)
+    parts.push(
+      '## The change',
+      '',
+      s.intent.text,
+      '',
+      `This is a quick change: at most ${pc.cfg.quickMaxFiles ?? 5} files and ${pc.cfg.quickMaxLines ?? 150} changed lines outside tests. When it needs more than that, or a decision the intent does not make, say so in the report instead of building past it.`,
+      '',
+    );
   if (role === 'fix') {
     const found = sl.mustFix ?? [];
     // The last red run belongs to the task whose merge or done ran it; a plan-level run (no task) shows in any fix brief.

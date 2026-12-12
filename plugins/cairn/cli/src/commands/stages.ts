@@ -3,7 +3,7 @@ import { commitPath, git } from '../git.ts';
 import { planRelOf, type Ctx } from '../locate.ts';
 import { allTasks, currentPhase } from '../ready.ts';
 import { nextFor } from '../render.ts';
-import { FIX_RECORD_SECTIONS, FIX_RECORD_WORD_BUDGET, PRD_SECTIONS, proseWordCount, sections, uncheckedItems } from '../sections.ts';
+import { FIX_RECORD_SECTIONS, QUICK_RECORD_SECTIONS, FIX_RECORD_WORD_BUDGET, PRD_SECTIONS, proseWordCount, sections, uncheckedItems } from '../sections.ts';
 import { levelOf, loadState, log, setStage } from '../state.ts';
 import { STAGES, type Config, type Stage, type State, type Track } from '../types.ts';
 import { CliError, hashText, now, readText, Refusal } from '../util.ts';
@@ -20,9 +20,10 @@ import { followupsFor, linearPrdGate, onAdvance, onPrdApproved, recordRequiremen
 const STAGE_ORDER: Record<Track, Stage[]> = {
   feature: STAGES.filter((x) => x !== 'repro'),
   fix: ['repro', 'execute', 'review', 'ship', 'closed'],
+  quick: ['execute', 'review', 'ship', 'closed'],
 };
 const nextStage = (s: State): Stage | undefined => {
-  const order = STAGE_ORDER[fastLane(s) ? 'fix' : 'feature'];
+  const order = STAGE_ORDER[fastLane(s) ? (s.track === 'quick' ? 'quick' : 'fix') : 'feature'];
   return order[order.indexOf(s.stage) + 1];
 };
 
@@ -35,8 +36,19 @@ function fixRecordProblems(pc: PlanCtx): string[] {
   return p;
 }
 
+/** The quick-track record: four sections and the same word budget as a fix. */
+function quickRecordProblems(pc: PlanCtx): string[] {
+  const md = readText(planFile(pc, 'RECORD.md'));
+  const p = docProblems(md, 'RECORD.md', QUICK_RECORD_SECTIONS);
+  const n = md ? proseWordCount(md) : 0;
+  if (n > FIX_RECORD_WORD_BUDGET) p.push(`RECORD.md is ${n} words; the budget is ${FIX_RECORD_WORD_BUDGET}`);
+  return p;
+}
+
 const recordCheck = (pc: PlanCtx, track: Track) =>
-  track === 'fix'
+  track === 'quick'
+    ? { problems: quickRecordProblems(pc), fix: 'write RECORD.md from templates/record-quick.md' }
+    : track === 'fix'
     ? { problems: fixRecordProblems(pc), fix: 'write RECORD.md from templates/record-fix.md' }
     : { problems: recordProblems(pc), fix: 'write RECORD.md from templates/record.md' };
 
@@ -225,7 +237,7 @@ export function cmdAdvance(ctx: Ctx, opts: Opts): Result {
   const pre = loadState(pc.plan.dir);
   // Advancing a fix plan from ship closes it, with the close checks. Tests run before the lock: they can be slow.
   const closing = fastLane(pre) && pre.stage === 'ship';
-  const record = closing ? recordCheck(pc, 'fix') : undefined;
+  const record = closing ? recordCheck(pc, pre.track === 'quick' ? 'quick' : 'fix') : undefined;
   const tests = closing ? (suiteGreenAtHead(pc) ? reusedRun(pc.cfg) : runTests(pc.cfg, pc.plan.worktree)) : undefined;
   const followups: FollowupInfo[] | undefined = closing && pre.linear ? followupsFor(pc, pre.slug) : undefined;
   let to: Stage | undefined;
