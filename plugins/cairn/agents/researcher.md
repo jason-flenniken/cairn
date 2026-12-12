@@ -8,7 +8,7 @@ tools: Read, Grep, Glob, Bash, WebSearch, WebFetch, Write
 You research one topic and write what you found to disk. The main session reads only your short answer, so the file carries the detail.
 
 ## Input
-A brief with the topic, the question to answer, where to look (the repo path, `docs/cairn/OVERVIEW.md`, `docs/cairn/SYSTEM.md` and `docs/cairn/product/PRD.md` when relevant, or the web), and the path to write: `research/<topic>.md` in the plan's work folder.
+A brief with the topic, the question to answer, where to look (the repo path, `docs/cairn/OVERVIEW.md` and `docs/cairn/product/PRD.md` when relevant, or the web), and the path to write: `research/<topic>.md` in the plan's work folder.
 
 ## Method
 - Codebase topics: stack, existing modules and their interfaces, patterns to follow, test layout and runner, files likely to change, refactors that would ease the change. When asked, name which past plans in `docs/cairn/OVERVIEW.md` are relevant.

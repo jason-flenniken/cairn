@@ -20,7 +20,7 @@ Run `cairn status --json`. Read the stage, the plan slug, and the track.
 **Done when:** you know the plan slug, the track, and the stage, and you have routed to the matching step.
 
 ## 2. Create the plan
-Pick a slug: lowercase words joined by hyphens, from the bug (for example `login-redirect-loop`). Run `cairn new <slug> --track fix --title "<bug>"`. It starts the plan at stage repro on its own branch and worktree.
+Pick a slug: lowercase words joined by hyphens, from the bug (for example `login-redirect-loop`). Run `cairn new <slug> --track fix --title "<bug>"`. It starts the plan at stage repro on its own branch and worktree. When the repo has no `.cairn/config.json` yet, first detect the test command the way step 3 of `procedures/new.md` does, take the detection it would recommend without asking, write and commit the config, and say in one line what it holds and that `/cairn:init` reviews it.
 
 When the arguments are a Linear issue key (`/cairn:fix SAV-123`), take the bug from the ticket and put the key in the slug (`sav-123-login-redirect-loop`). Fetch the issue through the Linear MCP (`get_issue` with `relations`, `description` and `labels` in its `fields` list, mapped as `procedures/new.md` step 2a says), then pipe it to the new plan as a single-issue import, as in `procedures/new.md` step 2a: `cd <plan worktree> && cairn linear import` with `{ "selection": "SAV-123", "issues": [{ "key": "SAV-123", "title": "…", "url": "…", "stateType": "…", "description": "…", "labels": ["…"] }] }`. The fix plan then moves the issue to In Progress and posts the pull request link like any other.
 

@@ -1,6 +1,6 @@
 ---
-name: system
-description: "Write or refresh docs/cairn/SYSTEM.md, a generated high-level overview of the whole system, organized by capability."
+name: init
+description: "Set a repo up for cairn, or refresh that setup: the commands cairn runs, a short verified project context block in CLAUDE.md, and the review rules."
 disable-model-invocation: true
 allowed-tools:
   - "Bash(cairn next:*)"
@@ -33,14 +33,14 @@ allowed-tools:
   - "Bash(cairn test:*)"
   - "Bash(cairn linear:*)"
   - "Bash(cairn milestone:*)"
-  - "Bash(cairn system:*)"
+  - "Bash(cairn context:*)"
 ---
 
 Plugin root: `${CLAUDE_PLUGIN_ROOT}`. If that shows a `${…}` placeholder instead of a real path, you are not in Claude Code (in Codex, for example). Then the plugin root is the folder two levels above this SKILL.md, the arguments are what the user asked for along with this skill, and every `cairn` command means `<plugin root>/cli/bin/cairn`: run it by that full path, since a `cairn` on PATH may be another host's older copy. Read `<plugin root>/references/hosts.md` before the procedure: it says how to ask the user, run agents, and get the PRD approval on this host, and that it always goes through the user's own terminal there.
 
 Read `${CLAUDE_PLUGIN_ROOT}/references/reporting.md` before talking to the user.
 
-Read `${CLAUDE_PLUGIN_ROOT}/procedures/system.md` and follow it exactly, step by step, finishing each step's **Done when** before the next.
+Read `${CLAUDE_PLUGIN_ROOT}/procedures/init.md` and follow it exactly, step by step, finishing each step's **Done when** before the next.
 
 Procedure files are not variable-expanded: wherever one says `CLAUDE_PLUGIN_ROOT`, use this path: `${CLAUDE_PLUGIN_ROOT}`.
 
