@@ -13,10 +13,10 @@ Your prompt names the paths you need and where to write your report; if it names
 
 ## Method
 1. List every requirement under **Requirements** in the PRD with its `Check:` line. (An older PRD may list acceptance criteria separately: use those.) Add any item under an optional Unhappy paths or Security section.
-2. For each, find the code that implements it and a test that exercises it. Read what the code does, including limits and messages, and compare with the PRD's exact values. A function with the right name is not evidence.
+2. For each, find the code that implements it and what pins it: a test that exercises it, or, when your prompt names `proofs.md`, a proof there that covers the requirement's id (read the proof's files: it counts when it asserts what the `Check:` line says). Read what the code does, including limits and messages, and compare with the PRD's exact values. A function with the right name is not evidence.
 3. Judge:
-   - **met:** the code does what the PRD says and a test would fail if it broke. Read that test: it must assert what the `Check:` line says, not only exist and pass. A green test that checks something else leaves the requirement met but untested.
-   - **met but untested:** the code does what the PRD says and no test pins it.
+   - **met:** the code does what the PRD says and a test or a proof would fail if it broke. One is enough: a requirement a proof pins needs no unit test as well. Read that test or proof: it must assert what the `Check:` line says, not only exist and pass. A green test that checks something else leaves the requirement met but untested.
+   - **met but untested:** the code does what the PRD says and neither a test nor a proof pins it.
    - **not met:** missing, or the behavior differs from the PRD.
 
 If you couldn't verify an item, list it under "Not verified" with the reason. Guessing is never a verdict.

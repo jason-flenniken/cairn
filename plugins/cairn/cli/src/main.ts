@@ -27,7 +27,7 @@ import {
   cmdProductInit,
   cmdReady,
   cmdRecords,
-  cmdSystem,
+  cmdContext, systemRemoved,
   cmdRepro,
   cmdRender,
   cmdResume,
@@ -49,7 +49,7 @@ import { sendable } from './linear.ts';
 import { loadState } from './state.ts';
 import { procedurePath } from './commands/status.ts';
 
-const BOOLEAN = new Set(['json', 'full', 'all', 'replan', 'now', 'no-worktree', 'human', 'open', 'dismiss', 'lasting', 'refresh', 'board', 'merge', 'links', 'claim', 'again', 'force', 'here', 'proofs', 'no-proofs', 'ready', 'clear', 'unproven', 'blocks-milestone', 'plan-only']);
+const BOOLEAN = new Set(['json', 'full', 'all', 'replan', 'now', 'no-worktree', 'human', 'open', 'dismiss', 'lasting', 'refresh', 'board', 'merge', 'links', 'claim', 'again', 'force', 'here', 'proofs', 'no-proofs', 'ready', 'clear', 'unproven', 'blocks-milestone', 'plan-only', 'fresh']);
 /** Flags that may repeat; the values are joined with newlines. */
 const REPEATABLE = new Set(['where', 'for']);
 
@@ -96,7 +96,7 @@ const USAGE = `cairn: plan state for the agent-driven lifecycle. See references/
   prove [<id>...] [--task <id>] [--here] [--unproven] | prove load | prove list | prove judge <id> pass|fail | prove add <id> --covers … --run "…" --files … [--corrects <wrong-id>]
   task start|step|done|merge <id> | task brief <id> [--role build|review|security|fix] [--again] | task report <id> <path> | review record <task-id|branch> <path> | test | step <name> [--count N] | phase finish | evidence verify|review pass|fail | evidence phase | drift ack <path>|--all
   suggest add|list|resolve|merge|decline …
-  index | pause [--now] | resume [<slug>] | close | render | records | migrate | system [--full] (the system overview brief)
+  index | pause [--now] | resume [<slug>] | close | render | records | migrate | context (the project context block, config and review rules)
   merge-check (right before merging the PR) | trace <path>:<start>[-<end>] [--base <branch>]
   repro "<command>" | escalate (fix plans)
   linear [status] | linear import|pending [--claim]|sent|drop|depends|ack|release|board … (plans that pull Linear issues in)
@@ -191,7 +191,9 @@ function dispatch(argv: string[], cwd: string, stdin?: string): Result {
     case 'close':
       return cmdClose(ctx(), opts);
     case 'system':
-      return cmdSystem(ctx(), opts);
+      throw systemRemoved();
+    case 'context':
+      return cmdContext(ctx(), opts);
     case 'records':
       return cmdRecords(ctx());
     case 'migrate':

@@ -7737,10 +7737,10 @@ function noteCommands(s, cfg) {
     s.approvedCommands = cur;
     return;
   }
-  const shown2 = (v) => v ? `\`${v}\`` : "(none)";
+  const shown = (v) => v ? `\`${v}\`` : "(none)";
   const changed = RUN_COMMANDS.filter((k) => was[k] !== cur[k]);
   if (!changed.length) return;
-  const what = changed.map((k) => `${k}: ${shown2(was[k])} \u2192 ${shown2(cur[k])}`).join("; ");
+  const what = changed.map((k) => `${k}: ${shown(was[k])} \u2192 ${shown(cur[k])}`).join("; ");
   (s.calls ??= []).push({ at: (/* @__PURE__ */ new Date()).toISOString(), event: "commands", what: `the commands cairn runs changed: ${what}`, why: `edited in ${CONFIG_REL}` });
   s.log.push({ at: (/* @__PURE__ */ new Date()).toISOString(), event: "call: commands", detail: what });
   s.approvedCommands = cur;
@@ -8004,6 +8004,7 @@ var HANDOFF_SECTIONS = ["In flight", "Open questions", "Next action"];
 var RECORD_WORD_BUDGET = 600;
 var FIX_RECORD_SECTIONS = ["Links", "Bug", "Cause", "Fix", "Evidence"];
 var FIX_RECORD_WORD_BUDGET = 200;
+var QUICK_RECORD_SECTIONS = ["Links", "Change", "Why", "Evidence"];
 var FR_ID = /\bFR-\d+\b/g;
 var ids = (text = "") => [...new Set(text.match(FR_ID) ?? [])];
 
@@ -8065,6 +8066,12 @@ function nextFor(s) {
   if (s.stage === "closed") return { procedure: "status", text: "This plan is closed. Its record is in RECORD.md." };
   if (s.paused) return { procedure: "resume", text: `Paused ${day(s.paused.at)}. Resume to pick up where it stopped.` };
   const all = s.phases.flatMap((p) => p.tasks);
+  if (s.track === "quick") {
+    const built = all.length > 0 && all.every((x) => x.status === "done");
+    if (s.stage === "execute") return { procedure: "quick", text: built ? "The change is built. Advance to review." : all.some((x) => x.status === "in_progress") ? "Continue building the change." : "Build the change in its one task." };
+    if (s.stage === "review") return { procedure: "quick", text: "Review the change and record the result." };
+    return { procedure: "quick", text: s.pullRequest ? `The pull request is open${s.pullRequest.draft ? " as a draft" : ""} (${s.pullRequest.url}). Advance to close the plan, then run cairn pr open again and end the turn.` : "Write the short record, then open the pull request (cairn pr open)." };
+  }
   switch (s.stage) {
     case "repro":
       return s.repro ? { procedure: "fix", substep: "advance", text: "Repro recorded. Advance to the fix." } : { procedure: "fix", text: "Record a command that reproduces the bug (cairn repro)." };
@@ -8306,7 +8313,7 @@ function requireHumanProof(kind, opts, io, action = "approve") {
     "or the user presses Approve in the cairn pane (or runs /cairn:approve)"
   ]);
 }
-var goalSet = (s) => !!s.approvals.prd || !!s.repro;
+var goalSet = (s) => !!s.approvals.prd || !!s.repro || !!s.intent;
 function gate(ok, s, event, opts, message, fixes = [], kind = "must") {
   if (ok) return;
   if (opts.override !== void 0)
@@ -8366,13 +8373,24 @@ function suiteGreenAtHead(pc) {
   const s = loadState(pc.plan.dir);
   return !!s.lastGreen && !s.lastRed && gitOk(["diff", "--quiet", s.lastGreen.commit, "HEAD", "--", ".", ...cairnPathspecExcludes()], pc.plan.worktree);
 }
+function suiteGreenOnTree(pc) {
+  return suiteGreenAtHead(pc) && gitOk(["diff", "--quiet", "HEAD", "--", ".", ...cairnPathspecExcludes()], pc.plan.worktree);
+}
 var reusedRun = (cfg) => cfg.test ? { ok: true, ran: true, cmd: cfg.test, tail: "green on this code already, not re-run" } : void 0;
+function rerunOnRed(cfg, first, again) {
+  if (!cfg.testRerunOnRed || first.ok || !first.ran || first.timedOut || !first.head) return first;
+  const second = again();
+  return second.ok ? { ...second, flaky: first.tail, tail: `${second.tail} (flaky: failed once, passed on a rerun)` } : second;
+}
 function runTests(cfg, cwd) {
-  return cfg.test ? runSuite(cfg.test, cfg, cwd) : void 0;
+  const { test } = cfg;
+  return test ? rerunOnRed(cfg, runSuite(test, cfg, cwd), () => runSuite(test, cfg, cwd)) : void 0;
 }
 function runQuickTests(cfg, cwd, files) {
   if (!cfg.testQuick || !files.length) return runTests(cfg, cwd);
-  return { ...runSuite(cfg.testQuick, cfg, cwd, { CAIRN_CHANGED_FILES: files.join(" ") }), quick: true };
+  const env = { CAIRN_CHANGED_FILES: files.join(" ") };
+  const quick = cfg.testQuick;
+  return { ...rerunOnRed(cfg, runSuite(quick, cfg, cwd, env), () => runSuite(quick, cfg, cwd, env)), quick: true };
 }
 function runSuite(cmd, cfg, cwd, extraEnv = {}, timeoutMinutes) {
   const minutes = timeoutMinutes ?? cfg.testTimeoutMinutes ?? DEFAULT_TEST_TIMEOUT_MINUTES;
@@ -8994,7 +9012,7 @@ function issueProgress(s) {
   if (!l) return out;
   const tasks = allTasks(s);
   const shipped = s.stage === "learn" || s.stage === "closed";
-  const fixLane = s.track === "fix" && !!s.repro;
+  const fixLane = s.track === "quick" || s.track === "fix" && !!s.repro;
   const byTicket = hasTicketTasks(s);
   const leaf = (i) => {
     const mine = fixLane ? tasks : byTicket ? tasks.filter((t) => t.issue === i.key) : tasks.filter((t) => t.covers.some((c) => i.requirements?.includes(c)));
@@ -10820,6 +10838,15 @@ function buildBrief(pc, s, sl, role, again = false) {
   const title = role === "build" ? "Build" : role === "fix" ? "Fix" : role === "security" ? "Security review" : "Review";
   const head = `# ${again ? `Re-${title.charAt(0).toLowerCase()}${title.slice(1)}` : title}: ${sl.name} (${sl.id})`;
   const parts = [head, "", ...where, "", ...factsBlock(pc, sl)];
+  if (s.intent)
+    parts.push(
+      "## The change",
+      "",
+      s.intent.text,
+      "",
+      `This is a quick change: at most ${pc.cfg.quickMaxFiles ?? 5} files and ${pc.cfg.quickMaxLines ?? 150} changed lines outside tests. When it needs more than that, or a decision the intent does not make, say so in the report instead of building past it.`,
+      ""
+    );
   if (role === "fix") {
     const found = sl.mustFix ?? [];
     const red = s.lastRed && (!s.lastRed.task || s.lastRed.task === sl.id) ? s.lastRed : void 0;
@@ -10905,10 +10932,11 @@ function recordTestRun(pc, t, task) {
   if (!t || !t.ok && !t.ran) return t;
   if (t.ok) {
     const full = t.ran && !t.quick && !!t.head;
-    if (loadState(pc.plan.dir).lastRed || full)
+    if (loadState(pc.plan.dir).lastRed || full || t.flaky)
       mutate(pc, void 0, (s) => {
         delete s.lastRed;
         if (full) s.lastGreen = { commit: t.head, at: now() };
+        if (t.flaky) log(s, "flaky tests", `failed once (${t.flaky}), passed on a rerun of the same code${task ? `; task ${task}` : ""}`);
       });
     return t;
   }
@@ -11798,7 +11826,10 @@ import { existsSync as existsSync9, mkdtempSync, rmSync as rmSync4 } from "node:
 import { tmpdir } from "node:os";
 import { join as join14 } from "node:path";
 var DEFAULT_REPRO_TIMEOUT_MINUTES = 10;
-var fastLane = (s) => s.track === "fix" && (s.stage === "repro" || !!s.repro);
+var fastLane = (s) => s.track === "quick" || s.track === "fix" && (s.stage === "repro" || !!s.repro);
+var LANE_TASKS = ["fix", "change"];
+var TEST_PATH = /(^|\/)(tests?|__tests__|specs?|e2e|fixtures)\/|\.(test|spec)\.[a-z]+$|_test\.[a-z]+$/;
+var changedLines = (cwd, slug, base3, head) => git(["diff", "--numstat", "-M", base3, head, "--", ".", `:!${planRelIn(slug, cwd)}`], cwd).split("\n").filter(Boolean).map((l) => l.split("	")).filter(([, , path]) => !TEST_PATH.test(path ?? "")).reduce((n, [add, del]) => n + (Number(add) || 0) + (Number(del) || 0), 0);
 var changedFiles = (cwd, slug, base3, head) => git(["diff", "--name-only", "-z", "-M", base3, head, "--", ".", `:!${planRelIn(slug, cwd)}`], cwd).split("\0").filter(Boolean);
 var GROUP_WRAPPER = 'if command -v setsid >/dev/null 2>&1; then setsid sh -c "$1" & else set -m; sh -c "$1" & set +m; fi; echo $! > "$2"; wait $!';
 var SETPGID_FAILURE = /child setpgid \(.*\): Operation not permitted/;
@@ -11844,7 +11875,7 @@ function cmdRepro(ctx, cmd, opts) {
 function cmdEscalate(ctx, opts) {
   const pc = planCtx(ctx);
   const pre = loadState(pc.plan.dir);
-  if (pre.track !== "fix") throw new Refusal("only a fix plan can be escalated; this is a feature plan");
+  if (pre.track === "feature") throw new Refusal("only a fix or quick plan can be escalated; this is a feature plan");
   if (pre.stage === "closed") throw new Refusal("the plan is closed");
   const changed = /* @__PURE__ */ new Map();
   const own = planRelOf(pc.plan) + "/";
@@ -11860,24 +11891,28 @@ function cmdEscalate(ctx, opts) {
   return mutate(pc, "escalated to a feature plan", (s) => {
     for (const sl of allTasks(s)) sl.scope = changed.get(sl.id) ?? [];
     const repro = s.repro ? `\`${s.repro.cmd}\` (failed with: ${s.repro.tail})` : "none recorded";
-    appendDecision(pc, "Escalate the fix to a feature plan", `The bug "${s.title}" is bigger than a fix. Repro: ${repro}. The fix task and its work are kept; the plan must keep the task id "fix".`, typeof opts.note === "string" ? opts.note : void 0);
+    const from = s.track;
+    const kept = allTasks(s).find((t) => LANE_TASKS.includes(t.id))?.id ?? (from === "quick" ? "change" : "fix");
+    if (from === "quick") appendDecision(pc, "Escalate the quick change to a feature plan", `"${s.title}" is bigger than a quick change. Intent: ${s.intent?.text ?? "none recorded"}. The task and its work are kept; the plan must keep the task id "${kept}".`, typeof opts.note === "string" ? opts.note : void 0);
+    else appendDecision(pc, "Escalate the fix to a feature plan", `The bug "${s.title}" is bigger than a fix. Repro: ${repro}. The fix task and its work are kept; the plan must keep the task id "fix".`, typeof opts.note === "string" ? opts.note : void 0);
     s.track = "feature";
     setStage(s, "prd");
     delete s.evidence.review;
     delete s.approvals.ship;
     delete s.pullRequest;
-    log(s, "escalated", "fix \u2192 feature plan at prd");
-    return { message: `"${s.title}" is now a feature plan at the PRD stage. The fix task keeps its work, with its scope narrowed to the files it changed. Next: write the PRD.` };
+    log(s, "escalated", `${from} \u2192 feature plan at prd`);
+    return { message: `"${s.title}" is now a feature plan at the PRD stage. The ${kept} task keeps its work, with its scope narrowed to the files it changed. Next: write the PRD.` };
   });
 }
 
 // plugins/cairn/cli/src/commands/stages.ts
 var STAGE_ORDER = {
   feature: STAGES.filter((x) => x !== "repro"),
-  fix: ["repro", "execute", "review", "ship", "closed"]
+  fix: ["repro", "execute", "review", "ship", "closed"],
+  quick: ["execute", "review", "ship", "closed"]
 };
 var nextStage = (s) => {
-  const order = STAGE_ORDER[fastLane(s) ? "fix" : "feature"];
+  const order = STAGE_ORDER[fastLane(s) ? s.track === "quick" ? "quick" : "fix" : "feature"];
   return order[order.indexOf(s.stage) + 1];
 };
 function fixRecordProblems(pc) {
@@ -11887,7 +11922,14 @@ function fixRecordProblems(pc) {
   if (n > FIX_RECORD_WORD_BUDGET) p.push(`RECORD.md is ${n} words; the budget is ${FIX_RECORD_WORD_BUDGET}`);
   return p;
 }
-var recordCheck = (pc, track) => track === "fix" ? { problems: fixRecordProblems(pc), fix: "write RECORD.md from templates/record-fix.md" } : { problems: recordProblems(pc), fix: "write RECORD.md from templates/record.md" };
+function quickRecordProblems(pc) {
+  const md = readText(planFile(pc, "RECORD.md"));
+  const p = docProblems(md, "RECORD.md", QUICK_RECORD_SECTIONS);
+  const n = md ? proseWordCount(md) : 0;
+  if (n > FIX_RECORD_WORD_BUDGET) p.push(`RECORD.md is ${n} words; the budget is ${FIX_RECORD_WORD_BUDGET}`);
+  return p;
+}
+var recordCheck = (pc, track) => track === "quick" ? { problems: quickRecordProblems(pc), fix: "write RECORD.md from templates/record-quick.md" } : track === "fix" ? { problems: fixRecordProblems(pc), fix: "write RECORD.md from templates/record-fix.md" } : { problems: recordProblems(pc), fix: "write RECORD.md from templates/record.md" };
 function closeGates(pc, s, opts, record, tests) {
   const open = collectSuggestions(pc.ctx).filter((x) => x.open && !x.hardening && x.slug === s.slug);
   gate(
@@ -12002,7 +12044,7 @@ function cmdAdvance(ctx, opts) {
   const decisions = readText(planFile(pc, "decisions.md")) ?? "";
   const pre = loadState(pc.plan.dir);
   const closing = fastLane(pre) && pre.stage === "ship";
-  const record = closing ? recordCheck(pc, "fix") : void 0;
+  const record = closing ? recordCheck(pc, pre.track === "quick" ? "quick" : "fix") : void 0;
   const tests = closing ? suiteGreenAtHead(pc) ? reusedRun(pc.cfg) : runTests(pc.cfg, pc.plan.worktree) : void 0;
   const followups = closing && pre.linear ? followupsFor(pc, pre.slug) : void 0;
   let to;
@@ -12185,12 +12227,12 @@ function cmdStatus(ctx, opts) {
   if (opts.all || !ctx.plan) {
     const rows = listPlans(ctx);
     const active = rows.filter((r) => r.state.stage !== "closed");
-    const shown2 = rows.map((r) => ({ ...r, prOpen: waitingOnMerge(ctx, r.state, r.worktree ?? ctx.top, relative3(r.worktree ?? ctx.mainRoot, r.dir)) }));
-    const lines = rows.length ? shown2.map((r) => `${r.state.stage === "closed" ? "\u2713" : r.state.paused ? "\u23F8" : "\u2022"} ${summary(r.state, r.prOpen)}
+    const shown = rows.map((r) => ({ ...r, prOpen: waitingOnMerge(ctx, r.state, r.worktree ?? ctx.top, relative3(r.worktree ?? ctx.mainRoot, r.dir)) }));
+    const lines = rows.length ? shown.map((r) => `${r.state.stage === "closed" ? "\u2713" : r.state.paused ? "\u23F8" : "\u2022"} ${summary(r.state, r.prOpen)}
     next: ${nextFor(r.state).text}${r.worktree ? "" : " (not checked out)"}`) : ["No plans yet. Start one with /cairn:new."];
     const openSuggestions2 = openSuggestionCount(ctx);
     return { message: `${active.length} active plan(s).
-${lines.join("\n")}`, data: { plans: shown2.map((r) => ({ ...r, state: opts.full ? r.state : slimRow(r.state), next: nextFor(r.state), stepText: stepText(r.state), level: levelOf(r.state), levelLabel: levelLabel(r.state), timing: stageTimes(r.state), ...linearRowFields(r.state), mergedAwaitingDone: awaitsDone(ctx, r.state), openSuggestions: openSuggestions2, ...readyRow(r, ctx) })), modActive: modIsActive(ctx), openSuggestions: openSuggestions2 } };
+${lines.join("\n")}`, data: { plans: shown.map((r) => ({ ...r, state: opts.full ? r.state : slimRow(r.state), next: nextFor(r.state), stepText: stepText(r.state), level: levelOf(r.state), levelLabel: levelLabel(r.state), timing: stageTimes(r.state), ...linearRowFields(r.state), mergedAwaitingDone: awaitsDone(ctx, r.state), openSuggestions: openSuggestions2, ...readyRow(r, ctx) })), modActive: modIsActive(ctx), openSuggestions: openSuggestions2 } };
   }
   const pc = planCtx(ctx);
   const s = loadState(pc.plan.dir);
@@ -12208,7 +12250,7 @@ ${lines.join("\n")}`, data: { plans: shown2.map((r) => ({ ...r, state: opts.full
   for (const x of listed2) if (x.slug === s.slug && x.open && x.hardening) hardeningByArea[x.area] = (hardeningByArea[x.area] ?? 0) + 1;
   const timing = stageTimes(s);
   const usage = planUsage(commonDir(ctx.mainRoot), s.slug);
-  const branchReviewer = s.track === "fix" ? void 0 : { ...branchReviewerOf(s, allTasks(s)), unreviewed: allTasks(s).filter((t) => t.status === "done" && t.lean && !taskReviewOf(t).review).map((t) => t.id) };
+  const branchReviewer = s.track !== "feature" ? void 0 : { ...branchReviewerOf(s, allTasks(s)), unreviewed: allTasks(s).filter((t) => t.status === "done" && t.lean && !taskReviewOf(t).review).map((t) => t.id) };
   return {
     message: [
       summary(s, prOpen),
@@ -12569,7 +12611,9 @@ var hostNamed = (name) => ({ orca: orcaHost("") })[name];
 // plugins/cairn/cli/src/commands/plans.ts
 function cmdNew(ctx, slug, opts) {
   if (!slug || !SLUG.test(slug)) throw new CliError('usage: cairn new <kebab-case-slug> --title "\u2026"');
-  const track = opts.track === "fix" ? "fix" : "feature";
+  const track = opts.track === "fix" ? "fix" : opts.track === "quick" ? "quick" : "feature";
+  const intent = typeof opts.intent === "string" ? opts.intent.trim() : "";
+  if (track === "quick" && intent.length < 20) throw new Refusal("a quick plan needs its goal up front", ['cairn new <slug> --track quick --title "\u2026" --intent "<what changes, and what must stay as it is>"']);
   const branch = planBranch(slug, track);
   const existing = planBranchesFor(slug, ctx.top)[0];
   if (existing) throw new Refusal(`a plan named "${slug}" already exists (${existing})`, [`cairn resume ${slug}`, "or pick another slug"]);
@@ -12577,7 +12621,7 @@ function cmdNew(ctx, slug, opts) {
   const mainBranch = ctx.worktrees[0]?.branch ?? ctx.branch;
   let stackedOn;
   if (opts.after !== void 0) {
-    if (track === "fix") throw new Refusal("a fix plan cannot start after another plan", ["leave out --after", "or start a feature plan: leave out --track fix"]);
+    if (track !== "feature") throw new Refusal(`a ${track} plan cannot start after another plan`, ["leave out --after", `or start a feature plan: leave out --track ${track}`]);
     if (typeof opts.after !== "string" || !opts.after) throw new CliError("usage: cairn new <slug> --after <plan slug>");
     const row = stackBase(ctx, opts.after);
     if (!row) throw new Refusal(`there is no plan named "${opts.after}" to start after`, ["cairn status --all lists the plans"]);
@@ -12629,8 +12673,15 @@ function cmdNew(ctx, slug, opts) {
   writeText(join20(dir, "decisions.md"), `# Decisions: ${title}
 
 Append-only. Written by \`cairn decide\` as each decision is made.
-`);
-  const state = newState(slug, title, track, branch, base3, track === "fix" ? "repro" : "discover");
+${track === "quick" ? `
+Intent: ${intent}
+` : ""}`);
+  const state = newState(slug, title, track, branch, base3, track === "fix" ? "repro" : track === "quick" ? "execute" : "discover");
+  if (track === "quick") {
+    state.intent = { text: intent, at: now() };
+    state.phases = [{ id: "change", name: "Change", status: "in_progress", tasks: [{ id: "change", name: "Change", covers: [], blockedBy: [], scope: ["**"], complexity: "standard", status: "pending", fixRound: 0 }] }];
+    log(state, "intent", intent);
+  }
   state.cairnVersion = pluginVersion();
   if (stackedOn) state.stackedOn = stackedOn;
   if (track === "feature") {
@@ -12741,7 +12792,7 @@ function cmdLevel(ctx, value, opts, io) {
 }
 function levelCheck(s, to) {
   const from = levelOf(s);
-  if (s.track === "fix") throw new Refusal("a fix plan has no level", ["levels apply to feature plans"]);
+  if (s.track !== "feature") throw new Refusal(`a ${s.track} plan has no level`, ["levels apply to feature plans"]);
   if (s.paused) throw new Refusal("the plan is paused", ["cairn resume"]);
   if (s.stage === "ship" || s.stage === "learn" || s.stage === "closed") throw new Refusal(`the level can't change once the plan is at ${s.stage}`);
   const tasks = allTasks(s);
@@ -12921,8 +12972,8 @@ function cmdPlanLoad(ctx, opts) {
     if (planOnly && replanning) throw new Refusal(`--plan-only is for the first load, while the proofs are still being written; the plan is in ${s.stage}`, ["cairn plan load --replan"]);
     if (replanning && !opts.replan) throw new Refusal(`the plan is in ${s.stage}; changing it mid-flight is a re-plan`, ["cairn plan load --replan"]);
     if (!["plan", "execute", "verify", "review"].includes(s.stage)) throw new Refusal(`a plan can't be loaded in ${s.stage}`);
-    const dropsFix = s.log.some((l) => l.event === "escalated") && allTasks(s).some((x) => x.id === "fix") && !parsed.phases.some((p) => p.tasks.some((x) => x.id === "fix"));
-    if (dropsFix) throw new Refusal('the new plan drops the "fix" task that escalate kept', ['keep a task with id "fix" in plan.md']);
+    const keptId = s.log.some((l) => l.event === "escalated") ? allTasks(s).find((x) => x.id === "fix" || x.id === "change")?.id : void 0;
+    if (keptId && !parsed.phases.some((p) => p.tasks.some((x) => x.id === keptId))) throw new Refusal(`the new plan drops the "${keptId}" task that escalate kept`, [`keep a task with id "${keptId}" in plan.md`]);
     const { phases, lostDone } = mergeProgress(parsed.phases, s.phases);
     if (lostDone.length) throw new Refusal(`the new plan drops tasks that already started or finished: ${lostDone.join(", ")}`, ["keep them in plan.md"]);
     if (s.linear && isPublished(s.linear)) keepPublishedTickets(s.linear, phases);
@@ -12958,12 +13009,15 @@ function cmdPlanLoad(ctx, opts) {
 Longest chain: ${chain.count} of ${chain.total} tasks (${chainText(chain.tasks)}); at most ${pc.cfg.maxParallel} at once.` : "";
     const clashes = crossPlanScopeWarnings(pc.ctx, s.slug, s.phases);
     const opus = allTasks(s).filter((x) => x.model === "opus");
+    const small = levelOf(s) === "standard" ? allTasks(s).filter((x) => x.complexity === "simple").map((x) => x.id) : [];
+    const smallLine = small.length >= 2 ? `
+Small tasks: ${small.join(", ")}. Fold each into the task it feeds unless it runs beside real work.` : "";
     const opusLine = opus.length ? `
 Opus builds: ${opus.map((x) => `${x.name} (${x.modelReason})`).join(", ")}.` : "";
     return {
-      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? " The re-plan is recorded for the pull request (give the reason with --call)." : ""}${chainLine2}${opusLine}${[...clashes, ...proofs?.warnings ?? []].map((c) => `
+      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? " The re-plan is recorded for the pull request (give the reason with --call)." : ""}${chainLine2}${smallLine}${opusLine}${[...clashes, ...proofs?.warnings ?? []].map((c) => `
 Warning: ${c}`).join("")}${planOnly ? "\nproofs.md was not read (--plan-only). Next: once the proofs are written and seen failing, cairn plan load loads both." : "\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed."}`,
-      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, warnings: [...clashes, ...proofs?.warnings ?? []] }
+      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, ...small.length >= 2 ? { small } : {}, warnings: [...clashes, ...proofs?.warnings ?? []] }
     };
   });
 }
@@ -13050,7 +13104,8 @@ function cmdPhase(ctx, action, opts) {
 }
 function cmdTest(ctx, opts) {
   const pc = planCtx(ctx);
-  const tests = recordTestRun(pc, runTests(pc.cfg, pc.plan.worktree));
+  const reused = !opts.fresh && suiteGreenOnTree(pc) ? reusedRun(pc.cfg) : void 0;
+  const tests = reused ?? recordTestRun(pc, runTests(pc.cfg, pc.plan.worktree));
   const build = pc.cfg.build ? runTests({ ...pc.cfg, test: pc.cfg.build }, pc.plan.worktree) : void 0;
   const buildText = build ? ` Build ${build.ok ? "green" : "RED"} (\`${build.cmd}\` \u2192 ${build.tail}).` : "";
   const buildData = build ? { build: { ran: build.ran, ok: build.ok, command: build.cmd, summary: build.tail } } : {};
@@ -13094,6 +13149,8 @@ function teardownDevStacks(worktree, bin) {
 
 // plugins/cairn/cli/src/commands/tasks.ts
 var DEFAULT_FIX_MAX_FILES = 8;
+var DEFAULT_QUICK_MAX_FILES = 5;
+var DEFAULT_QUICK_MAX_LINES = 150;
 function cmdReady(ctx) {
   const pc = planCtx(ctx);
   const s = loadState(pc.plan.dir);
@@ -13213,12 +13270,15 @@ function taskDone(pc, id, opts) {
   const tests = checkable && !deferTests ? recordTestRun(pc, runQuickTests(pc.cfg, plan2.worktree, quickFiles), id) : void 0;
   const testedCommit = tests?.quick ? void 0 : tests?.head;
   const fix = fastLane(pre);
-  const repro = fix && merged2 && pre.repro ? runRepro(pre.repro.cmd, plan2.worktree, pc.cfg) : void 0;
+  const quick = pre.track === "quick";
+  const repro = fix && !quick && merged2 && pre.repro ? runRepro(pre.repro.cmd, plan2.worktree, pc.cfg) : void 0;
   const heads = [pb, ...tip ? [sl.branch] : []];
   const changed = fix && sl.base ? new Set(heads.flatMap((h) => changedFiles(plan2.worktree, plan2.slug, sl.base, h))).size : 0;
   const outside = tip && sl.base ? changedFiles(plan2.worktree, plan2.slug, sl.base, sl.branch).filter((f) => !matchesAny(f, sl.scope)) : [];
   const stray = sl.base && !fix ? directCommits(plan2.worktree, sl.base, pb).filter((c) => c.files.some((f) => !isCairnPath(f) && matchesAny(f, sl.scope))) : [];
-  const maxFiles = pc.cfg.fixMaxFiles ?? DEFAULT_FIX_MAX_FILES;
+  const maxFiles = quick ? pc.cfg.quickMaxFiles ?? DEFAULT_QUICK_MAX_FILES : pc.cfg.fixMaxFiles ?? DEFAULT_FIX_MAX_FILES;
+  const maxLines = pc.cfg.quickMaxLines ?? DEFAULT_QUICK_MAX_LINES;
+  const lines = quick && sl.base ? Math.max(...heads.map((h) => changedLines(plan2.worktree, plan2.slug, sl.base, h))) : 0;
   const r = mutate(pc, `task done: ${sl.name}`, (s) => {
     const cur = findTask(s, id);
     gate(!dirty, s, "task done", opts, `the task worktree has uncommitted changes`, [`commit or discard them in ${cur.worktree}`]);
@@ -13227,7 +13287,11 @@ function taskDone(pc, id, opts) {
     gate(!stray.length, s, "task done", opts, `commits for task "${cur.name}" were made directly on ${pb}: ${stray.map((c) => c.sha).join(", ")}`, [`move these commits to the task branch (git cherry-pick them onto ${cur.branch}, then reset ${pb} to before them), then merge the task branch with --no-ff`]);
     gate(merged2, s, "task done", opts, `${cur.branch} is not merged into ${pb}`, [`git -C ${plan2.worktree} merge --no-ff ${cur.branch}`]);
     if (!deferTests) testsGate(tests ?? (checkable ? void 0 : { ok: false, ran: false, cmd: pc.cfg.test ?? "(none)", tail: "not run" }), s, "task done", opts, cur.scope);
-    if (fix) {
+    if (quick) {
+      const grew = ["this is bigger than a quick change: cairn escalate turns it into a feature plan, keeping the work"];
+      gate(changed <= maxFiles, s, "task done", opts, `the change touched ${changed} files; a quick change may touch at most ${maxFiles}`, grew, "how");
+      gate(lines <= maxLines, s, "task done", opts, `the change is ${lines} lines outside tests; a quick change may be at most ${maxLines}`, grew, "how");
+    } else if (fix) {
       gate(repro?.outcome === "passes", s, "task done", opts, repro ? `the repro still fails (\`${s.repro?.cmd}\` \u2192 ${repro.detail})` : "the repro was not run: the task is not merged", ["fix the bug so the repro command exits 0"], "what");
       gate(changed <= maxFiles, s, "task done", opts, `the fix changed ${changed} files; a fix may change at most ${maxFiles}`, ["this is bigger than a fix: cairn escalate turns it into a feature plan, keeping the work"], "how");
     }
@@ -13576,8 +13640,8 @@ function cmdMigrate(ctx) {
   const p = { moves: [], clashes: [], dirs: [] };
   for (const [old, next2] of found) plan(root, old, next2, p);
   if (p.clashes.length) {
-    const shown2 = p.clashes.slice(0, 10).join(", ");
-    throw new Refusal(`both layouts have ${shown2}${p.clashes.length > 10 ? ` and ${p.clashes.length - 10} more` : ""}`, ["merge or remove the duplicates by hand, then run cairn migrate again"]);
+    const shown = p.clashes.slice(0, 10).join(", ");
+    throw new Refusal(`both layouts have ${shown}${p.clashes.length > 10 ? ` and ${p.clashes.length - 10} more` : ""}`, ["merge or remove the duplicates by hand, then run cairn migrate again"]);
   }
   for (const [from, to] of p.moves) move(root, from, to);
   prune(root, p.dirs);
@@ -13589,110 +13653,80 @@ function cmdMigrate(ctx) {
   return { message: `Moved ${found.map(([o, n]) => `${o}/ to ${n}/`).join(" and ")}.` };
 }
 
-// plugins/cairn/cli/src/commands/system.ts
+// plugins/cairn/cli/src/commands/context.ts
 import { existsSync as existsSync18 } from "node:fs";
-import { basename as basename7, join as join24, relative as relative4 } from "node:path";
-var SYSTEM_REL = `${DOCS_DIR}/SYSTEM.md`;
-var OTHER_PATHS = ["--", ".", `:(exclude)${SYSTEM_REL}`];
-var STAMP = /<!--\s*cairn-system:\s*([0-9a-f]{7,40})\s+(\d{4}-\d{2}-\d{2})\s*-->/;
-var stampLine = (sha, date) => `<!-- cairn-system: ${sha} ${date} -->`;
-var MAX_COMMITS = 200;
-var MAX_PATHS = 300;
-var SKIP_DIR = /(^|\/)(node_modules|dist|build|coverage|vendor|tests?|__tests__|fixtures|\.[^/]+)(\/|$)|^docs(\/|$)/;
-function readStamp(text) {
-  const m = text?.match(STAMP);
-  return m ? { sha: m[1], date: m[2] } : void 0;
-}
-function systemBehind(top) {
-  try {
-    const stamp = readStamp(readText(join24(top, SYSTEM_REL)));
-    if (!stamp || !gitOk(["merge-base", "--is-ancestor", stamp.sha, "HEAD"], top)) return void 0;
-    return Number(git(["rev-list", "--count", `${stamp.sha}..HEAD`, ...OTHER_PATHS], top));
-  } catch {
-    return void 0;
+import { join as join24 } from "node:path";
+var CONTEXT_FILES = ["CLAUDE.md", "AGENTS.md"];
+var BLOCK3 = /<!--\s*cairn:context\s+([0-9a-f]{7,40})\s+(\d{4}-\d{2}-\d{2})\s*-->([\s\S]*?)<!--\s*\/cairn:context\s*-->/;
+var openLine = (sha, date) => `<!-- cairn:context ${sha} ${date} -->`;
+var CLOSE_LINE = "<!-- /cairn:context -->";
+function readBlock(top) {
+  for (const file of CONTEXT_FILES) {
+    const m = readText(join24(top, file))?.match(BLOCK3);
+    if (m) return { file, sha: m[1], date: m[2], body: m[3].trim(), lines: m[3].trim().split("\n").filter((l) => l.trim()).length };
   }
+  return void 0;
 }
-function systemLine(top) {
-  const n = systemBehind(top);
-  return n ? `cairn: the system overview (${SYSTEM_REL}) is ${n} commit${n === 1 ? "" : "s"} behind; /cairn:system refreshes it.` : "";
-}
-function sourceDirs(files) {
-  const count = /* @__PURE__ */ new Map();
-  for (const f of files) {
-    const cut = f.lastIndexOf("/");
-    const dir = f.slice(0, cut);
-    if (cut > 0 && !SKIP_DIR.test(dir)) count.set(dir, (count.get(dir) ?? 0) + 1);
+function namedPaths(body) {
+  const out = /* @__PURE__ */ new Set();
+  for (const m of body.matchAll(/`([^`\s]+)`/g)) {
+    const p = m[1].replace(/:\d+(?:-\d+)?$/, "");
+    if (p.includes("/") && !/[*?<>$|=]/.test(p) && !p.startsWith("/") && !p.includes("://")) out.add(p.replace(/\/$/, ""));
   }
-  return [...count].filter(([, n]) => n >= 2).map(([d]) => d).sort();
+  return [...out];
 }
-var readmeHeadings = (md) => [...(md ?? "").matchAll(/^##\s+(.+?)\s*$/gm)].map((m) => stripControl(m[1]));
-var shown = (top, p) => {
-  const r = relative4(top, p);
-  return r.startsWith("..") ? p : r;
-};
-function systemBrief(ctx, wantFull = false) {
-  const top = ctx.top;
-  const text = readText(join24(top, SYSTEM_REL));
-  const stamp = readStamp(text);
+function contextStatus(top) {
+  const b = readBlock(top);
   const head = git(["rev-parse", "--short", "HEAD"], top);
-  const date = (/* @__PURE__ */ new Date()).toLocaleDateString("en-CA");
-  const known = !!stamp && gitOk(["merge-base", "--is-ancestor", stamp.sha, "HEAD"], top);
-  const full = wantFull || !known;
-  const why = wantFull ? "asked for a full rebuild" : !text ? "no overview yet" : !stamp ? "the overview has no stamp" : !known ? `its commit ${stamp.sha} is no longer in this branch's history` : "incremental";
-  const range = full ? "HEAD" : `${stamp.sha}..HEAD`;
-  const behind = full ? 0 : Number(git(["rev-list", "--count", range, ...OTHER_PATHS], top));
-  const allCommits = full ? [] : git(["log", "--no-merges", "--format=%h %s", range, ...OTHER_PATHS], top).split("\n").filter(Boolean);
-  const allChanged = full ? [] : git(["diff", "--name-only", `${stamp.sha}`, "HEAD", ...OTHER_PATHS], top).split("\n").filter(Boolean);
-  const records = planEntries(ctx).filter((p) => p.state.stage === "closed" && (p.record || p.changelog)).filter((p) => full || allChanged.some((f) => f.includes(`/${basename7(p.dir)}/`))).sort((a, b) => b.date.localeCompare(a.date)).map((p) => ({
-    title: stripControl(p.state.title),
-    date: p.date,
-    ...p.record ? { record: shown(top, p.record) } : {},
-    ...p.changelog ? { changelog: shown(top, p.changelog) } : {}
-  }));
-  const files = git(["ls-files"], top).split("\n").filter(Boolean);
-  const mentioned = text ?? "";
-  const gaps = sourceDirs(files).filter((d) => !mentioned.includes(d));
-  const readme = ["README.md", "readme.md"].map((f) => join24(top, f)).find((p) => existsSync18(p));
+  const known = !!b && gitOk(["merge-base", "--is-ancestor", b.sha, "HEAD"], top);
   return {
-    path: SYSTEM_REL,
-    exists: !!text,
-    head,
-    date,
-    full,
-    why,
-    ...stamp ? { stamp } : {},
-    behind,
-    commits: allCommits.slice(0, MAX_COMMITS),
-    commitsCut: allCommits.length > MAX_COMMITS,
-    changed: allChanged.slice(0, MAX_PATHS),
-    changedCut: allChanged.length > MAX_PATHS,
-    records,
-    readmeHeadings: readmeHeadings(readme ? readText(readme) : void 0),
-    gaps
+    config: [".cairn/config.json", ".sdlc/config.json"].some((f) => existsSync18(join24(top, f))),
+    reviewRules: existsSync18(join24(top, "REVIEW.md")),
+    block: b ? {
+      file: b.file,
+      sha: b.sha,
+      date: b.date,
+      lines: b.lines,
+      behind: known ? Number(git(["rev-list", "--count", `${b.sha}..HEAD`], top)) : null,
+      gone: namedPaths(b.body).filter((p) => !existsSync18(join24(top, p)))
+    } : null,
+    target: b?.file ?? CONTEXT_FILES.find((f) => existsSync18(join24(top, f))) ?? CONTEXT_FILES[0],
+    stampLine: openLine(head, (/* @__PURE__ */ new Date()).toLocaleDateString("en-CA"))
   };
 }
-function cmdSystem(ctx, opts) {
-  const b = systemBrief(ctx, opts.full === true);
-  const current2 = !b.full && b.behind === 0;
-  const lines = current2 ? [`${b.path} is current (built from ${b.stamp.sha}).`] : [
-    `${b.path}: ${b.full ? `full rebuild (${b.why})` : `${b.behind} commit(s) behind ${b.stamp.sha}`}. Stamp the new version: ${stampLine(b.head, b.date)}`,
-    ...b.records.length ? [`Records (${b.records.length}):`, ...b.records.map((r) => `  ${r.date} ${r.title}: ${r.changelog ?? r.record}`)] : [],
-    ...b.commits.length ? [`Commits since the stamp${b.commitsCut ? ` (newest ${b.commits.length})` : ""}:`, ...b.commits.map((c) => `  ${c}`)] : [],
-    ...b.changed.length ? [`Changed paths: ${b.changed.length}${b.changedCut ? "+" : ""}`] : [],
-    ...b.gaps.length ? [`Source folders the overview does not name: ${b.gaps.join(", ")}`] : []
-  ];
-  return { message: lines.join("\n"), data: { ...b, current: current2, stampLine: stampLine(b.head, b.date) } };
+function contextLine(top) {
+  try {
+    const b = contextStatus(top).block;
+    if (!b?.gone.length) return "";
+    const shown = b.gone.slice(0, 3).join(", ");
+    return `cairn: the project context in ${b.file} names ${b.gone.length} path${b.gone.length === 1 ? "" : "s"} that moved or ${b.gone.length === 1 ? "is" : "are"} gone (${shown}${b.gone.length > 3 ? ", \u2026" : ""}); /cairn:init refreshes it.`;
+  } catch {
+    return "";
+  }
 }
+function cmdContext(ctx, _opts) {
+  const st = contextStatus(ctx.top);
+  const b = st.block;
+  const lines = [
+    st.config ? "Config: present." : "Config: none yet (.cairn/config.json).",
+    b ? `Project context: ${b.lines} line(s) in ${b.file}, verified ${b.date} against ${b.sha}${b.behind === null ? " (a commit no longer in this history)" : `, ${b.behind} commit(s) ago`}.` : `Project context: none yet. It goes in ${st.target}.`,
+    ...b?.gone.length ? [`Paths it names that moved or are gone: ${b.gone.join(", ")}`] : [],
+    st.reviewRules ? "Review rules: REVIEW.md present." : "Review rules: no REVIEW.md yet.",
+    `Stamp for a new or refreshed block: ${st.stampLine} \u2026 ${CLOSE_LINE}`
+  ];
+  return { message: lines.join("\n"), data: st };
+}
+var systemRemoved = () => new Refusal("cairn system was removed; the project context block replaces docs/cairn/SYSTEM.md", ["/cairn:init writes or refreshes it (cairn context shows where it stands)"]);
 
 // plugins/cairn/cli/src/direction.ts
 var import_yaml3 = __toESM(require_dist(), 1);
-var BLOCK3 = /```ya?ml[ \t]+cairn-direction[ \t]*\r?\n([\s\S]*?)```/g;
+var BLOCK4 = /```ya?ml[ \t]+cairn-direction[ \t]*\r?\n([\s\S]*?)```/g;
 var VERDICTS = ["aligned", "partial", "missing", "contradicted"];
 var CLASSES = ["pulled-forward", "unplanned", "non-goal-breach", "supporting"];
 var PATH_LINE = /^\S.*:\d+(-\d+)?$/;
 var empty = () => ({ requirements: [], unplanned: [], nfr: [] });
 function parseScorecard(md) {
-  const blocks = [...md.replace(/\r\n/g, "\n").matchAll(BLOCK3)];
+  const blocks = [...md.replace(/\r\n/g, "\n").matchAll(BLOCK4)];
   if (!blocks.length) return { rows: empty(), problems: ["the report has no ```yaml cairn-direction block"] };
   if (blocks.length > 1) return { rows: empty(), problems: ["the report has more than one cairn-direction block; keep exactly one"] };
   let doc;
@@ -13857,7 +13891,7 @@ function cmdResume(ctx, slug, opts) {
 
 // plugins/cairn/cli/src/commands/hooks.ts
 import { appendFileSync as appendFileSync2, existsSync as existsSync19, readFileSync as readFileSync10, realpathSync as realpathSync3 } from "node:fs";
-import { dirname as dirname6, isAbsolute as isAbsolute2, join as join26, relative as relative5, resolve as resolve3 } from "node:path";
+import { dirname as dirname6, isAbsolute as isAbsolute2, join as join26, relative as relative4, resolve as resolve3 } from "node:path";
 
 // plugins/cairn/hooks/mod/guard-rules.ts
 var WHY = "approvals and plan state come from the user and the CLI, not from tool calls.";
@@ -14294,7 +14328,7 @@ function hookSessionStart(input) {
   if (ctx.plan?.dir && existsSync19(join26(ctx.plan.dir, "state.json"))) {
     const pc = planCtx(ctx);
     const s = loadState(pc.plan.dir);
-    if (s.stage === "closed") return startOut("", owed, indexFor(ctx), systemLine(ctx.top));
+    if (s.stage === "closed") return startOut("", owed, indexFor(ctx), contextLine(ctx.top));
     const lines = [`cairn: ${summary(s)}`, `Next: ${nextFor(s).text} The user runs /cairn:next to continue.`, ...warnings(pc, s).map((w) => `Warning: ${w}`)];
     const queued = pendingCount(s);
     if (queued) lines.push(`${queued} Linear update${queued === 1 ? "" : "s"} waiting to be sent; /cairn:next sends them first.`);
@@ -14304,14 +14338,14 @@ function hookSessionStart(input) {
       const sl = findTask(s, ctx.task);
       if (sl) lines.push(`This worktree is task "${sl.name}". Touch only: ${sl.scope.join(", ")}. Never edit ${DOCS_DIRS.find((d) => planRelOf(pc.plan).startsWith(`${d}/`)) ?? DOCS_DIR}/.`);
     }
-    return startOut(lines.join("\n"), owed, indexFor(ctx), systemLine(ctx.top));
+    return startOut(lines.join("\n"), owed, indexFor(ctx), contextLine(ctx.top));
   }
   const active = listPlans(ctx).filter((r) => r.state.stage !== "closed");
   if (!active.length) {
     const legacy = legacyLayout(ctx.mainRoot);
-    return startOut(legacy.length ? `cairn: this repo still uses ${legacy.join(" and ")}; run \`cairn migrate\` on main to move them.` : "", owed, indexFor(ctx), systemLine(ctx.top));
+    return startOut(legacy.length ? `cairn: this repo still uses ${legacy.join(" and ")}; run \`cairn migrate\` on main to move them.` : "", owed, indexFor(ctx), contextLine(ctx.top));
   }
-  return startOut([`cairn: ${active.length} active plan(s) in this repo:`, ...active.map((r) => `- ${summary(r.state)}`), "The user can resume one with /cairn:resume <slug> or start another with /cairn:new."].join("\n"), owed, indexFor(ctx), systemLine(ctx.top));
+  return startOut([`cairn: ${active.length} active plan(s) in this repo:`, ...active.map((r) => `- ${summary(r.state)}`), "The user can resume one with /cairn:resume <slug> or start another with /cairn:new."].join("\n"), owed, indexFor(ctx), contextLine(ctx.top));
 }
 var ANNOUNCES = [
   /(^|\n)\s*(\*\*)?Next(:\*\*|\*\*:|:)\s*(I|I'm|I'll|I am|I will|we'll|we will|starting|running|reading|dispatching|moving|continuing|beginning|opening)\b/i,
@@ -14361,7 +14395,7 @@ function driftFor(file, cwd) {
   while (!existsSync19(dir) && dirname6(dir) !== dir) dir = dirname6(dir);
   const ctx = context(dir);
   if (!ctx.plan?.dir || !existsSync19(join26(ctx.plan.dir, "state.json"))) return "";
-  const rel = relative5(ctx.top, abs);
+  const rel = relative4(ctx.top, abs);
   if (rel.startsWith("..") || isAbsolute2(rel)) return "";
   if (isCairnPath(rel) || rel === ".cairn/work" || rel.startsWith(".cairn/work/")) return "";
   const pc = planCtx(ctx);
@@ -15268,7 +15302,7 @@ The user merging it is the sign-off for ${r.milestone}.`, data: { url, draft, ti
 }
 
 // plugins/cairn/cli/src/main.ts
-var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "ready", "clear", "unproven", "blocks-milestone", "plan-only"]);
+var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "ready", "clear", "unproven", "blocks-milestone", "plan-only", "fresh"]);
 var REPEATABLE = /* @__PURE__ */ new Set(["where", "for"]);
 function parseArgs(argv, cwd = process.cwd()) {
   const pos = [];
@@ -15313,7 +15347,7 @@ var USAGE6 = `cairn: plan state for the agent-driven lifecycle. See references/c
   prove [<id>...] [--task <id>] [--here] [--unproven] | prove load | prove list | prove judge <id> pass|fail | prove add <id> --covers \u2026 --run "\u2026" --files \u2026 [--corrects <wrong-id>]
   task start|step|done|merge <id> | task brief <id> [--role build|review|security|fix] [--again] | task report <id> <path> | review record <task-id|branch> <path> | test | step <name> [--count N] | phase finish | evidence verify|review pass|fail | evidence phase | drift ack <path>|--all
   suggest add|list|resolve|merge|decline \u2026
-  index | pause [--now] | resume [<slug>] | close | render | records | migrate | system [--full] (the system overview brief)
+  index | pause [--now] | resume [<slug>] | close | render | records | migrate | context (the project context block, config and review rules)
   merge-check (right before merging the PR) | trace <path>:<start>[-<end>] [--base <branch>]
   repro "<command>" | escalate (fix plans)
   linear [status] | linear import|pending [--claim]|sent|drop|depends|ack|release|board \u2026 (plans that pull Linear issues in)
@@ -15402,7 +15436,9 @@ function dispatch(argv, cwd, stdin) {
     case "close":
       return cmdClose(ctx(), opts);
     case "system":
-      return cmdSystem(ctx(), opts);
+      throw systemRemoved();
+    case "context":
+      return cmdContext(ctx(), opts);
     case "records":
       return cmdRecords(ctx());
     case "migrate":

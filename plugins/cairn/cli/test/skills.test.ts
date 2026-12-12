@@ -34,7 +34,7 @@ const SUBCOMMANDS = [
   'prove',
   'pr',
   'merge-check',
-  'system',
+  'context',
   'milestone',
 ];
 

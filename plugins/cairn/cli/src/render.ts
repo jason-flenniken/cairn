@@ -16,6 +16,13 @@ export function nextFor(s: State): Next {
   if (s.stage === 'closed') return { procedure: 'status', text: 'This plan is closed. Its record is in RECORD.md.' };
   if (s.paused) return { procedure: 'resume', text: `Paused ${day(s.paused.at)}. Resume to pick up where it stopped.` };
   const all = s.phases.flatMap((p) => p.tasks);
+  // A quick plan has one procedure for every stage it passes through.
+  if (s.track === 'quick') {
+    const built = all.length > 0 && all.every((x) => x.status === 'done');
+    if (s.stage === 'execute') return { procedure: 'quick', text: built ? 'The change is built. Advance to review.' : all.some((x) => x.status === 'in_progress') ? 'Continue building the change.' : 'Build the change in its one task.' };
+    if (s.stage === 'review') return { procedure: 'quick', text: 'Review the change and record the result.' };
+    return { procedure: 'quick', text: s.pullRequest ? `The pull request is open${s.pullRequest.draft ? ' as a draft' : ''} (${s.pullRequest.url}). Advance to close the plan, then run cairn pr open again and end the turn.` : 'Write the short record, then open the pull request (cairn pr open).' };
+  }
   switch (s.stage) {
     case 'repro':
       return s.repro

@@ -5,7 +5,7 @@ import { currentPhase, leftOut } from '../ready.ts';
 import { levelOf, loadState, log, setStage } from '../state.ts';
 import type { LinearConfig, Phase, State, Suggestion } from '../types.ts';
 import { CliError, Refusal } from '../util.ts';
-import { gate, mutate, planCtx, runTests, testsGate, type Opts, type PlanCtx, type Result, type TestRun } from '../shared.ts';
+import { gate, mutate, planCtx, reusedRun, runTests, suiteGreenOnTree, testsGate, type Opts, type PlanCtx, type Result, type TestRun } from '../shared.ts';
 import { linearPhaseGate, onPhaseFinished } from './linear.ts';
 import { linearConfig } from '../linear.ts';
 import { recordTestRun } from './brief.ts';
@@ -106,11 +106,13 @@ export function cmdPhase(ctx: Ctx, action: string | undefined, opts: Opts): Resu
 
 /**
  * Run the configured suite in the plan worktree and report it. At MVP a red run files its hardening item and the command
- * still succeeds; at the other levels a red run is only reported, because Check's own fix loop handles it.
+ * still succeeds; at the other levels a red run is only reported, because Check's own fix loop handles it. A suite that
+ * already passed on this exact code is not run again unless `--fresh` asks for it.
  */
 export function cmdTest(ctx: Ctx, opts: Opts): Result {
   const pc = planCtx(ctx);
-  const tests = recordTestRun(pc, runTests(pc.cfg, pc.plan.worktree));
+  const reused = !opts.fresh && suiteGreenOnTree(pc) ? reusedRun(pc.cfg) : undefined;
+  const tests = reused ?? recordTestRun(pc, runTests(pc.cfg, pc.plan.worktree));
   // The build command (when set) runs in the same pass; a red build is reported, like a red suite below MVP.
   const build = pc.cfg.build ? runTests({ ...pc.cfg, test: pc.cfg.build }, pc.plan.worktree) : undefined;
   const buildText = build ? ` Build ${build.ok ? 'green' : 'RED'} (\`${build.cmd}\` → ${build.tail}).` : '';

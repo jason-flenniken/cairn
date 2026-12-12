@@ -564,7 +564,7 @@ export function issueProgress(s: State): Map<string, IssueProgress> {
   if (!l) return out;
   const tasks = allTasks(s);
   const shipped = s.stage === 'learn' || s.stage === 'closed';
-  const fixLane = s.track === 'fix' && !!s.repro;
+  const fixLane = s.track === 'quick' || (s.track === 'fix' && !!s.repro);
   const byTicket = hasTicketTasks(s);
   const leaf = (i: LinearIssue): IssueProgress => {
     const mine = fixLane ? tasks : byTicket ? tasks.filter((t) => t.issue === i.key) : tasks.filter((t) => t.covers.some((c) => i.requirements?.includes(c)));

@@ -5,7 +5,7 @@ Start a feature plan: title, slug, repo config, branch and worktree. Then contin
 Templates live in `templates/`, next to this `procedures/` folder (`${CLAUDE_PLUGIN_ROOT}/templates/<file>`). Talk to the user per `references/reporting.md`. `cairn` is on PATH; if not, run `node "${CLAUDE_PLUGIN_ROOT}/dist/cairn.mjs"`.
 
 ## Nothing before the plan exists
-Until `cairn new` has exited 0, run only steps 1 to 5 (and 2a with `--from-linear`), in order. That means no reading of documents the arguments point at, no research, no agents, no edits, no tests, no brainstorming and no Claude Code plan-mode planning. The arguments are the plan's description, even when they ask to read, discuss or brainstorm something: take the title from them and hand them on to discover, whose interview and research are where that discussion happens (discover reads the documents they name). The level and proofs questions (steps 4 and 4a) are always asked; the CLI refuses to create a feature plan without both answers.
+Until `cairn new` has exited 0, run only steps 1 to 5 (and 2a with `--from-linear`), in order. Apart from step 1a's short read to size the work, that means no reading of documents the arguments point at, no research, no agents, no edits, no tests, no brainstorming and no Claude Code plan-mode planning. The arguments are the plan's description, even when they ask to read, discuss or brainstorm something: take the title from them and hand them on to discover, whose interview and research are where that discussion happens (discover reads the documents they name). The level and proofs questions (steps 4 and 4a) are always asked; the CLI refuses to create a feature plan without both answers.
 
 If the session is in plan mode, say in one line that cairn writes the plan itself and ask the user to leave plan mode (shift+tab), then continue.
 
@@ -15,6 +15,21 @@ Run `cairn status --json`.
 - On any other branch, continue.
 
 **Done when:** you know the session is on a non-plan branch (main or similar).
+
+## 1a. Size the work
+Skip this step with `--from-linear` or `--after`, or when the arguments already say which kind of plan this is.
+
+Otherwise read the code the request touches yourself, with Grep and Read, for a few minutes at most, only to judge how big the work is. Start no agent, and do not open documents the arguments point at: that is discover's job. Then pick the smallest route that holds the work:
+- **Quick change:** not a bug; about 5 files and 150 lines at most, tests aside; no trust boundary (auth, money, deletes, migrations, a public API, untrusted input, personal data, a new dependency, model output, shell commands or paths built from data); and the request already says what the result is.
+- **Fix:** a bug with a failure that can be reproduced.
+- **Feature plan:** everything else, and anything you are unsure about.
+
+Ask once with AskUserQuestion, "Which route should this take?", with your pick first and marked "(Recommended)", and one line of reason in its description naming the files you found. The user's answer decides.
+- Quick change: follow `procedures/quick.md` from its step 2 and stop this procedure.
+- Fix: follow `procedures/fix.md` from its step 2 and stop this procedure.
+- Feature plan: continue with step 2.
+
+**Done when:** the user picked a route, or the step was skipped.
 
 ## 2. Title and slug
 When the arguments hold `--from-linear <selection>`, do step 2a first and take the title and slug from it.

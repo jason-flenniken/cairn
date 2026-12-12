@@ -13,7 +13,7 @@ import { CliError, now, Refusal } from '../util.ts';
 import { builderLine, builderOf, MAX_FIX_ROUNDS, type Builder } from '../builder.ts';
 import { recordTestRun, taskBrief, taskReport, writeBrief } from './brief.ts';
 import { ensureExcluded, gate, mutate, planCtx, runQuickTests, runSetup, testsGate, type Opts, type PlanCtx, type Result } from '../shared.ts';
-import { changedFiles, fastLane, runRepro } from './fix.ts';
+import { changedFiles, changedLines, fastLane, runRepro } from './fix.ts';
 import { syncTickets } from './linear.ts';
 import { linearConfig } from '../linear.ts';
 import { lockedFiles } from '../endproofs.ts';
@@ -21,6 +21,8 @@ import { finishLastPhase, isLastPhase } from './phase.ts';
 import { teardownDevStacks } from '../devstack.ts';
 
 const DEFAULT_FIX_MAX_FILES = 8;
+const DEFAULT_QUICK_MAX_FILES = 5;
+const DEFAULT_QUICK_MAX_LINES = 150;
 
 export function cmdReady(ctx: Ctx): Result {
   const pc = planCtx(ctx);
@@ -154,7 +156,8 @@ function taskDone(pc: PlanCtx, id: string, opts: Opts): Result {
   // override waives the checks above: the repro whenever the task is merged, the size whenever there is a base.
   // The size counts the task branch and the plan branch from the task base, so commits made beside the task count.
   const fix = fastLane(pre);
-  const repro = fix && merged && pre.repro ? runRepro(pre.repro.cmd, plan.worktree, pc.cfg) : undefined;
+  const quick = pre.track === 'quick';
+  const repro = fix && !quick && merged && pre.repro ? runRepro(pre.repro.cmd, plan.worktree, pc.cfg) : undefined;
   const heads = [pb, ...(tip ? [sl.branch] : [])];
   const changed = fix && sl.base ? new Set(heads.flatMap((h) => changedFiles(plan.worktree, plan.slug, sl.base!, h))).size : 0;
   // Files the task changed, from its base to its branch: this catches edits made through Bash, which the edit hook never sees (FR-41).
@@ -163,7 +166,9 @@ function taskDone(pc: PlanCtx, id: string, opts: Opts): Result {
   // skipped (a task merge is the normal path) and so is cairn's own state under docs/cairn/ (or legacy docs/sdlc/).
   // The fix track is exempt: it has its own size limit, which counts plan-branch commits.
   const stray = sl.base && !fix ? directCommits(plan.worktree, sl.base, pb).filter((c) => c.files.some((f) => !isCairnPath(f) && matchesAny(f, sl.scope))) : [];
-  const maxFiles = pc.cfg.fixMaxFiles ?? DEFAULT_FIX_MAX_FILES;
+  const maxFiles = quick ? (pc.cfg.quickMaxFiles ?? DEFAULT_QUICK_MAX_FILES) : (pc.cfg.fixMaxFiles ?? DEFAULT_FIX_MAX_FILES);
+  const maxLines = pc.cfg.quickMaxLines ?? DEFAULT_QUICK_MAX_LINES;
+  const lines = quick && sl.base ? Math.max(...heads.map((h) => changedLines(plan.worktree, plan.slug, sl.base!, h))) : 0;
   const r = mutate(pc, `task done: ${sl.name}`, (s) => {
     const cur = findTask(s, id)!;
     gate(!dirty, s, 'task done', opts, `the task worktree has uncommitted changes`, [`commit or discard them in ${cur.worktree}`]);
@@ -172,7 +177,11 @@ function taskDone(pc: PlanCtx, id: string, opts: Opts): Result {
     gate(!stray.length, s, 'task done', opts, `commits for task "${cur.name}" were made directly on ${pb}: ${stray.map((c) => c.sha).join(', ')}`, [`move these commits to the task branch (git cherry-pick them onto ${cur.branch}, then reset ${pb} to before them), then merge the task branch with --no-ff`]);
     gate(merged, s, 'task done', opts, `${cur.branch} is not merged into ${pb}`, [`git -C ${plan.worktree} merge --no-ff ${cur.branch}`]);
     if (!deferTests) testsGate(tests ?? (checkable ? undefined : { ok: false, ran: false, cmd: pc.cfg.test ?? '(none)', tail: 'not run' }), s, 'task done', opts, cur.scope);
-    if (fix) {
+    if (quick) {
+      const grew = ['this is bigger than a quick change: cairn escalate turns it into a feature plan, keeping the work'];
+      gate(changed <= maxFiles, s, 'task done', opts, `the change touched ${changed} files; a quick change may touch at most ${maxFiles}`, grew, 'how');
+      gate(lines <= maxLines, s, 'task done', opts, `the change is ${lines} lines outside tests; a quick change may be at most ${maxLines}`, grew, 'how');
+    } else if (fix) {
       gate(repro?.outcome === 'passes', s, 'task done', opts, repro ? `the repro still fails (\`${s.repro?.cmd}\` → ${repro.detail})` : 'the repro was not run: the task is not merged', ['fix the bug so the repro command exits 0'], 'what');
       gate(changed <= maxFiles, s, 'task done', opts, `the fix changed ${changed} files; a fix may change at most ${maxFiles}`, ['this is bigger than a fix: cairn escalate turns it into a feature plan, keeping the work'], 'how');
     }

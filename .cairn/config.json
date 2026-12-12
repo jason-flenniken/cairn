@@ -1,6 +1,8 @@
 {
   "setup": "npm ci --silent --no-audit --no-fund",
   "test": "npm run typecheck && npm test",
+  "testQuick": "npm run --silent test:quick",
+  "testRerunOnRed": true,
   "build": "npm run build",
   "appTypes": [],
   "maxParallel": 3,

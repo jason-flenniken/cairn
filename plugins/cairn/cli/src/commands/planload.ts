@@ -2,7 +2,7 @@ import type { Ctx } from '../locate.ts';
 import { mergeProgress, parsePlan } from '../plan-parse.ts';
 import { allTasks, chainText, criticalPath } from '../ready.ts';
 import { crossPlanScopeWarnings } from './status.ts';
-import { log, setStage } from '../state.ts';
+import { levelOf, log, setStage } from '../state.ts';
 import { hashText, readText, Refusal } from '../util.ts';
 import { isFoundational, isPublished, issueOrderProblems, linearConfig, taskTickets } from '../linear.ts';
 import { sections } from '../sections.ts';
@@ -42,8 +42,8 @@ export function cmdPlanLoad(ctx: Ctx, opts: Opts): Result {
     if (planOnly && replanning) throw new Refusal(`--plan-only is for the first load, while the proofs are still being written; the plan is in ${s.stage}`, ['cairn plan load --replan']);
     if (replanning && !opts.replan) throw new Refusal(`the plan is in ${s.stage}; changing it mid-flight is a re-plan`, ['cairn plan load --replan']);
     if (!['plan', 'execute', 'verify', 'review'].includes(s.stage)) throw new Refusal(`a plan can't be loaded in ${s.stage}`);
-    const dropsFix = s.log.some((l) => l.event === 'escalated') && allTasks(s).some((x) => x.id === 'fix') && !parsed.phases.some((p) => p.tasks.some((x) => x.id === 'fix'));
-    if (dropsFix) throw new Refusal('the new plan drops the "fix" task that escalate kept', ['keep a task with id "fix" in plan.md']);
+    const keptId = s.log.some((l) => l.event === 'escalated') ? allTasks(s).find((x) => x.id === 'fix' || x.id === 'change')?.id : undefined;
+    if (keptId && !parsed.phases.some((p) => p.tasks.some((x) => x.id === keptId))) throw new Refusal(`the new plan drops the "${keptId}" task that escalate kept`, [`keep a task with id "${keptId}" in plan.md`]);
     const { phases, lostDone } = mergeProgress(parsed.phases, s.phases);
     if (lostDone.length) throw new Refusal(`the new plan drops tasks that already started or finished: ${lostDone.join(', ')}`, ['keep them in plan.md']);
     // Each task builds one ticket, so a ticket's status in Linear can move when its own tasks do.
@@ -81,10 +81,13 @@ export function cmdPlanLoad(ctx: Ctx, opts: Opts): Result {
     const chainLine = chain.total ? `\nLongest chain: ${chain.count} of ${chain.total} tasks (${chainText(chain.tasks)}); at most ${pc.cfg.maxParallel} at once.` : '';
     const clashes = crossPlanScopeWarnings(pc.ctx, s.slug, s.phases);
     const opus = allTasks(s).filter((x) => x.model === 'opus');
+    // Each task costs a worktree, a builder and a merge: at Standard, small ones are better folded into a neighbour.
+    const small = levelOf(s) === 'standard' ? allTasks(s).filter((x) => x.complexity === 'simple').map((x) => x.id) : [];
+    const smallLine = small.length >= 2 ? `\nSmall tasks: ${small.join(', ')}. Fold each into the task it feeds unless it runs beside real work.` : '';
     const opusLine = opus.length ? `\nOpus builds: ${opus.map((x) => `${x.name} (${x.modelReason})`).join(', ')}.` : '';
     return {
-      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? ' The re-plan is recorded for the pull request (give the reason with --call).' : ''}${chainLine}${opusLine}${[...clashes, ...(proofs?.warnings ?? [])].map((c) => `\nWarning: ${c}`).join('')}${planOnly ? '\nproofs.md was not read (--plan-only). Next: once the proofs are written and seen failing, cairn plan load loads both.' : '\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed.'}`,
-      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, warnings: [...clashes, ...(proofs?.warnings ?? [])] },
+      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? ' The re-plan is recorded for the pull request (give the reason with --call).' : ''}${chainLine}${smallLine}${opusLine}${[...clashes, ...(proofs?.warnings ?? [])].map((c) => `\nWarning: ${c}`).join('')}${planOnly ? '\nproofs.md was not read (--plan-only). Next: once the proofs are written and seen failing, cairn plan load loads both.' : '\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed.'}`,
+      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, ...(small.length >= 2 ? { small } : {}), warnings: [...clashes, ...(proofs?.warnings ?? [])] },
     };
   });
 }

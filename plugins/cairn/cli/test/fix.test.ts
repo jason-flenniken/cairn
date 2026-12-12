@@ -284,7 +284,7 @@ test('escalate after the fix task is done narrows its scope from the recorded ti
 
 test('escalate on a feature plan refuses', () => {
   const wt = ok(repo, 'new', 'feat-escalate', '--level', 'standard', '--no-proofs', '--title', 'Feature').data!.worktree as string;
-  refused(wt, /only a fix plan/, 'escalate');
+  refused(wt, /only a fix or quick plan/, 'escalate');
 });
 
 test('task start fix from review reopens the fix on a fresh worktree and returns to execute', () => {
@@ -378,4 +378,70 @@ test('a fix task is never stamped lean: no quick tests, and its report asks for 
   const { wt } = fixInExecute('lean-stamp');
   const tasks = (ok(wt, 'status', '--json', '--full').data!.state as { phases: { tasks: { lean?: boolean }[] }[] }).phases[0].tasks;
   assert.equal(tasks[0].lean, undefined);
+});
+
+// ---------- The quick track: a small change that is not a bug ----------
+
+const INTENT = 'Rename the Save button to Store; keep its behavior and its tests as they are.';
+
+/** A quick plan with its one task started. Returns the plan and task worktrees. */
+function quickStarted(slug: string): { wt: string; swt: string } {
+  const wt = ok(repo, 'new', slug, '--track', 'quick', '--title', `Quick ${slug}`, '--intent', INTENT).data!.worktree as string;
+  const swt = ok(wt, 'task', 'start', 'change').data!.worktree as string;
+  return { wt, swt };
+}
+
+function landChange(wt: string, swt: string, slug: string, files: Record<string, string>) {
+  for (const [p, s] of Object.entries(files)) write(join(swt, p), s);
+  commitAll(swt, 'change');
+  g(wt, 'merge', '-q', '--no-ff', '-m', 'merge change', `task/${slug}/change`);
+}
+
+const linesOf = (n: number) => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n') + '\n';
+
+test('a quick plan needs its intent, starts in the build with one task, and has no level', () => {
+  refused(repo, /needs its goal up front[\s\S]*--intent/, 'new', 'q-nointent', '--track', 'quick', '--title', 'Quick');
+  const wt = ok(repo, 'new', 'q-start', '--track', 'quick', '--title', 'Quick start', '--intent', INTENT).data!.worktree as string;
+  const s = stateOf(wt, 'q-start');
+  assert.deepEqual([s.track, s.stage, s.branch, s.intent.text], ['quick', 'execute', 'feature/q-start', INTENT]);
+  assert.deepEqual(s.phases[0].tasks.map((t: { id: string }) => t.id), ['change']);
+  assert.match(String(ok(wt, 'next', '--json').data!.procedure), /procedures\/quick\.md$/);
+  refusedByUser(wt, /a quick plan has no level/, 'level', 'polished', '--human');
+});
+
+test('a quick change inside its ceiling merges with no repro and moves to review, then ship', () => {
+  const { wt, swt } = quickStarted('q-small');
+  landChange(wt, swt, 'q-small', { 'src/button.ts': 'export const label = "Store";\n', 'src/button.test.ts': linesOf(400) });
+  ok(wt, 'task', 'done', 'change');
+  assert.match(String(ok(wt, 'next', '--json').data!.procedure), /procedures\/quick\.md$/);
+  ok(wt, 'advance');
+  assert.equal(stateOf(wt, 'q-small').stage, 'review');
+  ok(wt, 'evidence', 'review', 'pass', '--blocking', '0');
+  ok(wt, 'advance');
+  assert.equal(stateOf(wt, 'q-small').stage, 'ship');
+});
+
+test('a quick change over 150 lines outside tests is refused, names escalate, and passes with a recorded call', () => {
+  const { wt, swt } = quickStarted('q-long');
+  landChange(wt, swt, 'q-long', { 'src/big.ts': linesOf(151) });
+  refused(wt, /151 lines outside tests; a quick change may be at most 150[\s\S]*cairn escalate/, 'task', 'done', 'change');
+  ok(wt, 'task', 'done', 'change', '--call', 'one generated table; nothing else changes');
+  assert.match(stateOf(wt, 'q-long').calls[0].why, /generated table/);
+});
+
+test('a quick change touching six files is refused', () => {
+  const { wt, swt } = quickStarted('q-wide');
+  const files: Record<string, string> = {};
+  for (let i = 1; i <= 6; i++) files[`src/q${i}.ts`] = `${i}\n`;
+  landChange(wt, swt, 'q-wide', files);
+  refused(wt, /touched 6 files; a quick change may touch at most 5[\s\S]*cairn escalate/, 'task', 'done', 'change');
+});
+
+test('escalate turns a quick plan into a feature plan at the PRD, keeping the change task', () => {
+  const { wt, swt } = quickStarted('q-grow');
+  landChange(wt, swt, 'q-grow', { 'src/grow.ts': 'g\n' });
+  ok(wt, 'escalate');
+  const s = stateOf(wt, 'q-grow');
+  assert.deepEqual([s.track, s.stage, s.phases[0].tasks[0].id], ['feature', 'prd', 'change']);
+  assert.match(readFileSync(join(dirOf(wt, 'q-grow'), 'decisions.md'), 'utf8'), /bigger than a quick change[\s\S]*task id "change"/);
 });

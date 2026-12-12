@@ -18,7 +18,7 @@ export { cmdPr } from './commands/pr.ts';
 export { cmdPhase, cmdTest } from './commands/phase.ts';
 export { cmdMigrate, legacyLayout } from './commands/migrate.ts';
 export { cmdRecords } from './commands/records.ts';
-export { cmdSystem } from './commands/system.ts';
+export { cmdContext, systemRemoved } from './commands/context.ts';
 export { cmdSuggest } from './commands/suggest.ts';
 export { cmdEvidence, cmdDriftAck } from './commands/evidence.ts';
 export { cmdPause, cmdResume } from './commands/pause.ts';

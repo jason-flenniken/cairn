@@ -47,7 +47,8 @@ export interface Step {
   count?: number;
   at: string;
 }
-export type Track = 'feature' | 'fix';
+/** `quick` is a small change that is not a bug: one task, one review, no PRD; `cairn escalate` turns it into a feature plan. */
+export type Track = 'feature' | 'fix' | 'quick';
 export const LEVELS = ['mvp', 'standard', 'polished'] as const;
 export type Level = (typeof LEVELS)[number];
 export const isLevel = (v: unknown): v is Level => (LEVELS as readonly unknown[]).includes(v);
@@ -296,6 +297,8 @@ export interface State {
   /** What the check, review or ship stage is doing now. Cleared when the stage changes. */
   step?: Step;
   repro?: { cmd: string; tail: string; at: string };
+  /** A quick plan's goal, given when it starts: what changes and what must stay as it is. */
+  intent?: { text: string; at: string };
   configHash?: string;
   /** The setup, test and build commands the user last approved, shown as old → new when they change. */
   approvedCommands?: { setup?: string; test?: string; build?: string; proofSetup?: string; proofServer?: string };
@@ -431,6 +434,8 @@ export interface Config {
    * paths, space-separated). The full `test` suite still runs at phase finish, verify and the merge check.
    */
   testQuick?: string;
+  /** Run a red `test` or `testQuick` once more before reporting it; a pass on the rerun is recorded as flaky. Off unless true. */
+  testRerunOnRed?: boolean;
   build?: string;
   start?: string;
   seed?: string;
@@ -440,6 +445,9 @@ export interface Config {
   worktreeRoot?: string;
   resumeFreshAfterMinutes?: number;
   fixMaxFiles?: number;
+  /** A quick change's ceiling: files changed (default 5) and lines added or removed outside tests (default 150). */
+  quickMaxFiles?: number;
+  quickMaxLines?: number;
   reproTimeoutMinutes?: number;
   /** How long one test run may take before it is stopped and reported as timed out. Default 30. */
   testTimeoutMinutes?: number;

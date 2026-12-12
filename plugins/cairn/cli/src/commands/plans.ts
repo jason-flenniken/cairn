@@ -15,7 +15,9 @@ import { ensureExcluded, excludeScratch, planCtx, planFile, runSetup, template, 
 
 export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
   if (!slug || !SLUG.test(slug)) throw new CliError('usage: cairn new <kebab-case-slug> --title "…"');
-  const track = opts.track === 'fix' ? 'fix' : 'feature';
+  const track = opts.track === 'fix' ? 'fix' : opts.track === 'quick' ? 'quick' : 'feature';
+  const intent = typeof opts.intent === 'string' ? opts.intent.trim() : '';
+  if (track === 'quick' && intent.length < 20) throw new Refusal('a quick plan needs its goal up front', ['cairn new <slug> --track quick --title "…" --intent "<what changes, and what must stay as it is>"']);
   const branch = planBranch(slug, track);
   const existing = planBranchesFor(slug, ctx.top)[0];
   if (existing) throw new Refusal(`a plan named "${slug}" already exists (${existing})`, [`cairn resume ${slug}`, 'or pick another slug']);
@@ -23,7 +25,7 @@ export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
   const mainBranch = ctx.worktrees[0]?.branch ?? ctx.branch;
   let stackedOn: { slug: string; branch: string; tip?: string } | undefined;
   if (opts.after !== undefined) {
-    if (track === 'fix') throw new Refusal('a fix plan cannot start after another plan', ['leave out --after', 'or start a feature plan: leave out --track fix']);
+    if (track !== 'feature') throw new Refusal(`a ${track} plan cannot start after another plan`, ['leave out --after', `or start a feature plan: leave out --track ${track}`]);
     if (typeof opts.after !== 'string' || !opts.after) throw new CliError('usage: cairn new <slug> --after <plan slug>');
     const row = stackBase(ctx, opts.after);
     if (!row) throw new Refusal(`there is no plan named "${opts.after}" to start after`, ['cairn status --all lists the plans']);
@@ -77,8 +79,14 @@ export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
   excludeScratch(ctx.mainRoot);
   const rel = `${PLANS_DIR}/${planDirName(slug, new Date())}`;
   const dir = join(wt, rel);
-  writeText(join(dir, 'decisions.md'), `# Decisions: ${title}\n\nAppend-only. Written by \`cairn decide\` as each decision is made.\n`);
-  const state = newState(slug, title, track, branch, base, track === 'fix' ? 'repro' : 'discover');
+  writeText(join(dir, 'decisions.md'), `# Decisions: ${title}\n\nAppend-only. Written by \`cairn decide\` as each decision is made.\n${track === 'quick' ? `\nIntent: ${intent}\n` : ''}`);
+  const state = newState(slug, title, track, branch, base, track === 'fix' ? 'repro' : track === 'quick' ? 'execute' : 'discover');
+  if (track === 'quick') {
+    // No PRD and no plan file: the intent is the goal, and the whole change is one task.
+    state.intent = { text: intent, at: now() };
+    state.phases = [{ id: 'change', name: 'Change', status: 'in_progress', tasks: [{ id: 'change', name: 'Change', covers: [], blockedBy: [], scope: ['**'], complexity: 'standard', status: 'pending', fixRound: 0 }] }];
+    log(state, 'intent', intent);
+  }
   state.cairnVersion = pluginVersion();
   if (stackedOn) state.stackedOn = stackedOn;
   if (track === 'feature') {

@@ -1,6 +1,6 @@
 # Plan: <title>
 
-> Source: prd.md. Each task is a thin, complete path through every layer, demoable on its own, and fits one context window.
+> Source: prd.md. Each task is a whole piece of work, a complete path through every layer, demoable on its own, and fits one context window.
 
 ## Goal
 One sentence: what this plan builds.
@@ -58,6 +58,10 @@ phases:
 **Interfaces**
 - Consumes: <exact signatures from earlier tasks, or "none">
 - Produces: <exact function names, types, routes, schemas that later tasks rely on>
+
+**Steps**
+<!-- Optional. The smaller steps inside this task, in build order, one line each. The builder commits after each. -->
+1. <step>
 
 <!-- Risky tasks only: list the tests below. Non-risky tasks stop at Interfaces. Each PRD misuse case becomes a Security test on the task that covers it. -->
 

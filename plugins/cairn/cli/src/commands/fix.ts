@@ -14,7 +14,21 @@ import { appendDecision } from './plans.ts';
 const DEFAULT_REPRO_TIMEOUT_MINUTES = 10;
 
 /** A plan on the fast lane: a fix plan with a repro (or about to record one). v0.1 fix plans have neither and keep the feature stages. */
-export const fastLane = (s: State): boolean => s.track === 'fix' && (s.stage === 'repro' || !!s.repro);
+export const fastLane = (s: State): boolean => s.track === 'quick' || (s.track === 'fix' && (s.stage === 'repro' || !!s.repro));
+
+/** The one task of a fast-lane plan: `fix` on the fix track, `change` on the quick one. */
+export const LANE_TASKS = ['fix', 'change'];
+
+const TEST_PATH = /(^|\/)(tests?|__tests__|specs?|e2e|fixtures)\/|\.(test|spec)\.[a-z]+$|_test\.[a-z]+$/;
+
+/** Lines added plus removed from base to head, outside tests and the plan's own folder. A binary file counts as nothing. */
+export const changedLines = (cwd: string, slug: string, base: string, head: string): number =>
+  git(['diff', '--numstat', '-M', base, head, '--', '.', `:!${planRelIn(slug, cwd)}`], cwd)
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => l.split('\t'))
+    .filter(([, , path]) => !TEST_PATH.test(path ?? ''))
+    .reduce((n, [add, del]) => n + (Number(add) || 0) + (Number(del) || 0), 0);
 
 /** Files changed from base to head, a rename counting once. The plan's own folder is cairn's state, not part of the change. */
 export const changedFiles = (cwd: string, slug: string, base: string, head: string): string[] =>
@@ -84,7 +98,7 @@ export function cmdRepro(ctx: Ctx, cmd: string | undefined, opts: Opts): Result 
 export function cmdEscalate(ctx: Ctx, opts: Opts): Result {
   const pc = planCtx(ctx);
   const pre = loadState(pc.plan.dir);
-  if (pre.track !== 'fix') throw new Refusal('only a fix plan can be escalated; this is a feature plan');
+  if (pre.track === 'feature') throw new Refusal('only a fix or quick plan can be escalated; this is a feature plan');
   if (pre.stage === 'closed') throw new Refusal('the plan is closed');
   // The files each started task changed: committed from its base to its branch (or its recorded tip once merged
   // and removed), plus uncommitted work in a running task's worktree. Glob characters become `?` so the scope
@@ -103,13 +117,16 @@ export function cmdEscalate(ctx: Ctx, opts: Opts): Result {
   return mutate(pc, 'escalated to a feature plan', (s) => {
     for (const sl of allTasks(s)) sl.scope = changed.get(sl.id) ?? [];
     const repro = s.repro ? `\`${s.repro.cmd}\` (failed with: ${s.repro.tail})` : 'none recorded';
-    appendDecision(pc, 'Escalate the fix to a feature plan', `The bug "${s.title}" is bigger than a fix. Repro: ${repro}. The fix task and its work are kept; the plan must keep the task id "fix".`, typeof opts.note === 'string' ? opts.note : undefined);
+    const from = s.track;
+    const kept = allTasks(s).find((t) => LANE_TASKS.includes(t.id))?.id ?? (from === 'quick' ? 'change' : 'fix');
+    if (from === 'quick') appendDecision(pc, 'Escalate the quick change to a feature plan', `"${s.title}" is bigger than a quick change. Intent: ${s.intent?.text ?? 'none recorded'}. The task and its work are kept; the plan must keep the task id "${kept}".`, typeof opts.note === 'string' ? opts.note : undefined);
+    else appendDecision(pc, 'Escalate the fix to a feature plan', `The bug "${s.title}" is bigger than a fix. Repro: ${repro}. The fix task and its work are kept; the plan must keep the task id "fix".`, typeof opts.note === 'string' ? opts.note : undefined);
     s.track = 'feature';
     setStage(s, 'prd');
     delete s.evidence.review;
     delete s.approvals.ship;
     delete s.pullRequest;
-    log(s, 'escalated', 'fix → feature plan at prd');
-    return { message: `"${s.title}" is now a feature plan at the PRD stage. The fix task keeps its work, with its scope narrowed to the files it changed. Next: write the PRD.` };
+    log(s, 'escalated', `${from} → feature plan at prd`);
+    return { message: `"${s.title}" is now a feature plan at the PRD stage. The ${kept} task keeps its work, with its scope narrowed to the files it changed. Next: write the PRD.` };
   });
 }

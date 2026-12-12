@@ -60,7 +60,7 @@ export function cmdLevel(ctx: Ctx, value: string | undefined, opts: Opts, io?: P
 /** Every reason the change can't happen, and what it would be; run before the proof and again under the lock. */
 function levelCheck(s: State, to: Level) {
   const from = levelOf(s);
-  if (s.track === 'fix') throw new Refusal('a fix plan has no level', ['levels apply to feature plans']);
+  if (s.track !== 'feature') throw new Refusal(`a ${s.track} plan has no level`, ['levels apply to feature plans']);
   if (s.paused) throw new Refusal('the plan is paused', ['cairn resume']);
   if (s.stage === 'ship' || s.stage === 'learn' || s.stage === 'closed') throw new Refusal(`the level can't change once the plan is at ${s.stage}`);
   const tasks = allTasks(s);
