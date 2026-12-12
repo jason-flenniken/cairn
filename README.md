@@ -635,8 +635,9 @@ Each repo has `.cairn/config.json`, which cairn creates the first time:
 | Key | Meaning |
 |---|---|
 | `setup` | Runs in every new plan or task worktree, for example to install dependencies. |
-| `test` | The full test command. It runs when each phase but the last wraps up and at Check. At Polished it also runs before each task is marked done. Close and the merge check skip it when the same code already passed. |
+| `test` | The full test command. It runs when each phase but the last wraps up and at Check. At Polished it also runs before each task is marked done. Check, close and the merge check skip it when the same code already passed. |
 | `testQuick` | Optional. At Standard it runs instead of `test` when a task is marked done, with `$CAIRN_CHANGED_FILES` set to the task's changed files (for example `npx vitest related --run $CAIRN_CHANGED_FILES`). Changing it mid-build is recorded and needs no approval. |
+| `testRerunOnRed` | Optional, off by default. A failing test run is run once more before anything is sent to fix it; a pass on the rerun is recorded as flaky. |
 | `build` | The build command, run at Check. |
 | `start`, `seed`, `appTypes` | How to run the app, seed its data, and what kind of app it is (`web`, `expo`, `api`). These are recorded for checks that drive the running app; the lean defaults don't use them yet. |
 | `maxParallel` | How many tasks run at once (default 3). A task in review does not count, and a fix round after review is never held back, so the cap can briefly be exceeded by the tasks returning from review. |

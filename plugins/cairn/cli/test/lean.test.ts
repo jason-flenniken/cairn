@@ -978,3 +978,48 @@ test('a reviewer the main session briefs by hand is waited for; a second review 
   assert.match(nextOf(ok(w.wt, 'review', 'record', 'charge', sec).message)!, /^Next: set the task aside: cairn task step charge blocked/);
   assert.equal(w.state().phases[0].tasks[0].fixRound, 1, 'the second attempt is kept for red tests after the merge');
 });
+
+test('cairn test does not run the suite again on code it already passed on; --fresh does', () => {
+  const marks = realpathSync(mkdtempSync(join(tmpdir(), 'cairn-marks-')));
+  roots.push(marks);
+  const w = world({ test: `echo full >> ${marks}/full.txt` });
+  const runs = () => readFileSync(join(marks, 'full.txt'), 'utf8').trim().split('\n').length;
+  ok(w.wt, 'test');
+  assert.equal(runs(), 1);
+  assert.match(ok(w.wt, 'test').message, /green on this code already, not re-run/);
+  assert.equal(runs(), 1);
+  ok(w.wt, 'test', '--fresh');
+  assert.equal(runs(), 2);
+  // New code is new work: the suite runs again.
+  write(join(w.wt, 'src/extra.ts'), 'export const extra = 1;\n');
+  g(w.wt, 'add', '-A');
+  g(w.wt, 'commit', '-q', '-m', 'extra');
+  ok(w.wt, 'test');
+  assert.equal(runs(), 3);
+});
+
+test('testRerunOnRed: a suite that fails once and passes on the rerun is green and logged as flaky; off, it is red', () => {
+  for (const rerun of [true, false]) {
+    const marks = realpathSync(mkdtempSync(join(tmpdir(), 'cairn-marks-')));
+    roots.push(marks);
+    const w = world({ test: `test -f ${marks}/second || { touch ${marks}/second; echo 'fail 1'; exit 1; }`, testRerunOnRed: rerun });
+    const r = ok(w.wt, 'test');
+    if (rerun) {
+      assert.equal(r.data!.ok, true);
+      assert.match(r.message, /flaky: failed once, passed on a rerun/);
+      assert.ok(w.state().log.some((l) => l.event === 'flaky tests'));
+      assert.equal(w.state().lastRed, undefined);
+    } else {
+      assert.equal(r.data!.ok, false);
+      assert.ok(w.state().lastRed);
+    }
+  }
+});
+
+test('testRerunOnRed: a suite that is really broken is still red after its one rerun', () => {
+  const marks = realpathSync(mkdtempSync(join(tmpdir(), 'cairn-marks-')));
+  roots.push(marks);
+  const w = world({ test: `echo run >> ${marks}/runs.txt; echo 'fail 1'; exit 1`, testRerunOnRed: true });
+  assert.equal(ok(w.wt, 'test').data!.ok, false);
+  assert.equal(readFileSync(join(marks, 'runs.txt'), 'utf8').trim().split('\n').length, 2);
+});

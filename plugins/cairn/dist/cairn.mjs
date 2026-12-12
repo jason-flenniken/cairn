@@ -8366,13 +8366,24 @@ function suiteGreenAtHead(pc) {
   const s = loadState(pc.plan.dir);
   return !!s.lastGreen && !s.lastRed && gitOk(["diff", "--quiet", s.lastGreen.commit, "HEAD", "--", ".", ...cairnPathspecExcludes()], pc.plan.worktree);
 }
+function suiteGreenOnTree(pc) {
+  return suiteGreenAtHead(pc) && gitOk(["diff", "--quiet", "HEAD", "--", ".", ...cairnPathspecExcludes()], pc.plan.worktree);
+}
 var reusedRun = (cfg) => cfg.test ? { ok: true, ran: true, cmd: cfg.test, tail: "green on this code already, not re-run" } : void 0;
+function rerunOnRed(cfg, first, again) {
+  if (!cfg.testRerunOnRed || first.ok || !first.ran || first.timedOut || !first.head) return first;
+  const second = again();
+  return second.ok ? { ...second, flaky: first.tail, tail: `${second.tail} (flaky: failed once, passed on a rerun)` } : second;
+}
 function runTests(cfg, cwd) {
-  return cfg.test ? runSuite(cfg.test, cfg, cwd) : void 0;
+  const { test } = cfg;
+  return test ? rerunOnRed(cfg, runSuite(test, cfg, cwd), () => runSuite(test, cfg, cwd)) : void 0;
 }
 function runQuickTests(cfg, cwd, files) {
   if (!cfg.testQuick || !files.length) return runTests(cfg, cwd);
-  return { ...runSuite(cfg.testQuick, cfg, cwd, { CAIRN_CHANGED_FILES: files.join(" ") }), quick: true };
+  const env = { CAIRN_CHANGED_FILES: files.join(" ") };
+  const quick = cfg.testQuick;
+  return { ...rerunOnRed(cfg, runSuite(quick, cfg, cwd, env), () => runSuite(quick, cfg, cwd, env)), quick: true };
 }
 function runSuite(cmd, cfg, cwd, extraEnv = {}, timeoutMinutes) {
   const minutes = timeoutMinutes ?? cfg.testTimeoutMinutes ?? DEFAULT_TEST_TIMEOUT_MINUTES;
@@ -10905,10 +10916,11 @@ function recordTestRun(pc, t, task) {
   if (!t || !t.ok && !t.ran) return t;
   if (t.ok) {
     const full = t.ran && !t.quick && !!t.head;
-    if (loadState(pc.plan.dir).lastRed || full)
+    if (loadState(pc.plan.dir).lastRed || full || t.flaky)
       mutate(pc, void 0, (s) => {
         delete s.lastRed;
         if (full) s.lastGreen = { commit: t.head, at: now() };
+        if (t.flaky) log(s, "flaky tests", `failed once (${t.flaky}), passed on a rerun of the same code${task ? `; task ${task}` : ""}`);
       });
     return t;
   }
@@ -13050,7 +13062,8 @@ function cmdPhase(ctx, action, opts) {
 }
 function cmdTest(ctx, opts) {
   const pc = planCtx(ctx);
-  const tests = recordTestRun(pc, runTests(pc.cfg, pc.plan.worktree));
+  const reused = !opts.fresh && suiteGreenOnTree(pc) ? reusedRun(pc.cfg) : void 0;
+  const tests = reused ?? recordTestRun(pc, runTests(pc.cfg, pc.plan.worktree));
   const build = pc.cfg.build ? runTests({ ...pc.cfg, test: pc.cfg.build }, pc.plan.worktree) : void 0;
   const buildText = build ? ` Build ${build.ok ? "green" : "RED"} (\`${build.cmd}\` \u2192 ${build.tail}).` : "";
   const buildData = build ? { build: { ran: build.ran, ok: build.ok, command: build.cmd, summary: build.tail } } : {};
@@ -15268,7 +15281,7 @@ The user merging it is the sign-off for ${r.milestone}.`, data: { url, draft, ti
 }
 
 // plugins/cairn/cli/src/main.ts
-var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "ready", "clear", "unproven", "blocks-milestone", "plan-only"]);
+var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "ready", "clear", "unproven", "blocks-milestone", "plan-only", "fresh"]);
 var REPEATABLE = /* @__PURE__ */ new Set(["where", "for"]);
 function parseArgs(argv, cwd = process.cwd()) {
   const pos = [];

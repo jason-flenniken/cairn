@@ -51,6 +51,8 @@ export interface TestRun {
   timedOut?: boolean;
   /** True for a `testQuick` run: it never stands in for the full suite. */
   quick?: boolean;
+  /** Set when the run failed once and passed on its one rerun (`testRerunOnRed`): the first run's summary line. */
+  flaky?: string;
 }
 
 /**
@@ -178,11 +180,27 @@ export function suiteGreenAtHead(pc: PlanCtx): boolean {
   return !!s.lastGreen && !s.lastRed && gitOk(['diff', '--quiet', s.lastGreen.commit, 'HEAD', '--', '.', ...cairnPathspecExcludes()], pc.plan.worktree);
 }
 
+/** True when the green run at HEAD also covers the working tree: no tracked file outside cairn's folders is edited. */
+export function suiteGreenOnTree(pc: PlanCtx): boolean {
+  return suiteGreenAtHead(pc) && gitOk(['diff', '--quiet', 'HEAD', '--', '.', ...cairnPathspecExcludes()], pc.plan.worktree);
+}
+
 /** The run `close` and the merge check record when the suite already passed on this code. */
 export const reusedRun = (cfg: Config): TestRun | undefined => (cfg.test ? { ok: true, ran: true, cmd: cfg.test, tail: 'green on this code already, not re-run' } : undefined);
 
+/**
+ * With `testRerunOnRed`, a red run is run once more before anyone is sent to fix it: a suite that then passes on the
+ * same code is flaky, not broken. A timeout or a checkout that moved is not rerun.
+ */
+function rerunOnRed(cfg: Config, first: TestRun, again: () => TestRun): TestRun {
+  if (!cfg.testRerunOnRed || first.ok || !first.ran || first.timedOut || !first.head) return first;
+  const second = again();
+  return second.ok ? { ...second, flaky: first.tail, tail: `${second.tail} (flaky: failed once, passed on a rerun)` } : second;
+}
+
 export function runTests(cfg: Config, cwd: string): TestRun | undefined {
-  return cfg.test ? runSuite(cfg.test, cfg, cwd) : undefined;
+  const { test } = cfg;
+  return test ? rerunOnRed(cfg, runSuite(test, cfg, cwd), () => runSuite(test, cfg, cwd)) : undefined;
 }
 
 /**
@@ -191,7 +209,9 @@ export function runTests(cfg: Config, cwd: string): TestRun | undefined {
  */
 export function runQuickTests(cfg: Config, cwd: string, files: string[]): TestRun | undefined {
   if (!cfg.testQuick || !files.length) return runTests(cfg, cwd);
-  return { ...runSuite(cfg.testQuick, cfg, cwd, { CAIRN_CHANGED_FILES: files.join(' ') }), quick: true };
+  const env = { CAIRN_CHANGED_FILES: files.join(' ') };
+  const quick = cfg.testQuick;
+  return { ...rerunOnRed(cfg, runSuite(quick, cfg, cwd, env), () => runSuite(quick, cfg, cwd, env)), quick: true };
 }
 
 export function runSuite(cmd: string, cfg: Config, cwd: string, extraEnv: Record<string, string> = {}, timeoutMinutes?: number): TestRun {

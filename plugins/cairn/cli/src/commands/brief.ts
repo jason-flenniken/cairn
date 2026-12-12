@@ -274,10 +274,11 @@ export function recordTestRun(pc: PlanCtx, t: TestRun | undefined, task?: string
   if (!t || (!t.ok && !t.ran)) return t;
   if (t.ok) {
     const full = t.ran && !t.quick && !!t.head;
-    if (loadState(pc.plan.dir).lastRed || full)
+    if (loadState(pc.plan.dir).lastRed || full || t.flaky)
       mutate(pc, undefined, (s) => {
         delete s.lastRed;
         if (full) s.lastGreen = { commit: t.head!, at: now() };
+        if (t.flaky) log(s, 'flaky tests', `failed once (${t.flaky}), passed on a rerun of the same code${task ? `; task ${task}` : ''}`);
       });
     return t;
   }

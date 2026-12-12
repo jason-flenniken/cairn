@@ -431,6 +431,8 @@ export interface Config {
    * paths, space-separated). The full `test` suite still runs at phase finish, verify and the merge check.
    */
   testQuick?: string;
+  /** Run a red `test` or `testQuick` once more before reporting it; a pass on the rerun is recorded as flaky. Off unless true. */
+  testRerunOnRed?: boolean;
   build?: string;
   start?: string;
   seed?: string;
