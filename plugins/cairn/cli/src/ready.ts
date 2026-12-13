@@ -1,4 +1,4 @@
-import { scopesOverlap } from './glob.ts';
+import { overlapPair, scopesOverlap } from './glob.ts';
 import type { Phase, Task, State } from './types.ts';
 
 export const currentPhase = (s: State): Phase | undefined => s.phases.find((p) => p.status !== 'done');
@@ -128,3 +128,43 @@ export function criticalPath(phases: Phase[]): Chain {
 
 /** "move-app → … → vercel-deploy → docs": the first id and the last two when the chain is long. */
 export const chainText = (ids: string[]): string => (ids.length <= 4 ? ids : [ids[0], '…', ...ids.slice(-2)]).join(' → ');
+
+export interface ScopeClash {
+  a: string;
+  b: string;
+  /** The glob of `a` that clashes with `b`'s scope. */
+  glob: string;
+}
+
+/**
+ * Pairs of tasks that could run side by side (no `blocked_by` path between them, and phase order lets both be open)
+ * but will not, because their scopes can touch the same file.
+ */
+export function scopeClashes(phases: Phase[]): ScopeClash[] {
+  const tasks = phases.flatMap((p, i) => p.tasks.map((t) => ({ t, phase: i })));
+  const byId = new Map(tasks.map((x) => [x.t.id, x.t]));
+  const needs = new Map<string, Set<string>>();
+  const closure = (id: string): Set<string> => {
+    const seen = needs.get(id);
+    if (seen) return seen;
+    const out = new Set<string>();
+    needs.set(id, out);
+    for (const b of byId.get(id)?.blockedBy ?? []) {
+      out.add(b);
+      for (const c of closure(b)) out.add(c);
+    }
+    return out;
+  };
+  // Two phases are open together when every phase after the earlier one, up to the later one, is marked overlap.
+  const together = (i: number, j: number): boolean => phases.slice(Math.min(i, j) + 1, Math.max(i, j) + 1).every((p) => p.overlap);
+  const out: ScopeClash[] = [];
+  for (let i = 0; i < tasks.length; i++)
+    for (let j = i + 1; j < tasks.length; j++) {
+      const x = tasks[i];
+      const y = tasks[j];
+      if (!together(x.phase, y.phase) || closure(x.t.id).has(y.t.id) || closure(y.t.id).has(x.t.id)) continue;
+      const pair = overlapPair(x.t.scope, y.t.scope);
+      if (pair) out.push({ a: x.t.id, b: y.t.id, glob: pair[0] });
+    }
+  return out;
+}

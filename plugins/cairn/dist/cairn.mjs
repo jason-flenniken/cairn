@@ -7766,16 +7766,50 @@ function globToRegex(glob) {
   return new RegExp(`^${re}$`);
 }
 var matchesAny = (path, globs) => globs.some((g) => globToRegex(g).test(path));
-var staticPrefix = (glob) => glob.split(/[*?[]/)[0];
+var hasWild = (seg) => /[*?]/.test(seg);
+function segmentsOverlap(a, b) {
+  if (a === b) return true;
+  return globToRegex(a).test(b) || globToRegex(b).test(a);
+}
+function segments(glob) {
+  const segs = glob.split("/").filter(Boolean);
+  const last = segs[segs.length - 1] ?? "";
+  if (!hasWild(glob) && !last.slice(1).includes(".")) segs.push("**");
+  return segs;
+}
+var unmodelled = (glob) => glob.includes("[") || glob.split("/").some((seg) => seg.includes("**") && seg !== "**");
+function globsOverlap(x, y) {
+  if (x === y) return true;
+  if (unmodelled(x) || unmodelled(y)) {
+    const px = x.split(/[*?[]/)[0];
+    const py = y.split(/[*?[]/)[0];
+    return globToRegex(x).test(y) || globToRegex(y).test(x) || px.startsWith(py) || py.startsWith(px);
+  }
+  if (globToRegex(x).test(y) || globToRegex(y).test(x)) return true;
+  const a = segments(x);
+  const b = segments(y);
+  const memo = /* @__PURE__ */ new Map();
+  const walk = (i, j) => {
+    const key2 = i * (b.length + 1) + j;
+    const seen = memo.get(key2);
+    if (seen !== void 0) return seen;
+    let r;
+    if (i === a.length && j === b.length) r = true;
+    else if (a[i] === "**") r = walk(i + 1, j) || j < b.length && walk(i, j + 1);
+    else if (b[j] === "**") r = walk(i, j + 1) || i < a.length && walk(i + 1, j);
+    else if (i === a.length || j === b.length) r = false;
+    else r = segmentsOverlap(a[i], b[j]) && walk(i + 1, j + 1);
+    memo.set(key2, r);
+    return r;
+  };
+  return walk(0, 0);
+}
 function scopesOverlap(a, b) {
-  for (const x of a)
-    for (const y of b) {
-      if (globToRegex(x).test(y) || globToRegex(y).test(x)) return true;
-      const px = staticPrefix(x);
-      const py = staticPrefix(y);
-      if (px.startsWith(py) || py.startsWith(px)) return true;
-    }
-  return false;
+  return a.some((x) => b.some((y) => globsOverlap(x, y)));
+}
+function overlapPair(a, b) {
+  for (const x of a) for (const y of b) if (globsOverlap(x, y)) return [x, y];
+  return void 0;
 }
 
 // plugins/cairn/cli/src/ready.ts
@@ -7838,7 +7872,7 @@ function criticalPath(phases) {
     if (i === 0 || phases[i].overlap) return void 0;
     let from = i - 1;
     while (from > 0 && phases[from].overlap) from--;
-    return heaviest(phases.slice(from, i).flatMap((q) => q.tasks.map((t) => t.id)));
+    return heaviest(phases.slice(from, i).flatMap((q2) => q2.tasks.map((t) => t.id)));
   };
   function weigh(id) {
     const known = best.get(id);
@@ -7860,6 +7894,33 @@ function criticalPath(phases) {
   return { tasks, weight: end ? best.get(end).weight : 0, totalWeight: all.reduce((n, t) => n + WEIGHT[t.complexity], 0), count: tasks.length, total: all.length };
 }
 var chainText = (ids2) => (ids2.length <= 4 ? ids2 : [ids2[0], "\u2026", ...ids2.slice(-2)]).join(" \u2192 ");
+function scopeClashes(phases) {
+  const tasks = phases.flatMap((p, i) => p.tasks.map((t) => ({ t, phase: i })));
+  const byId = new Map(tasks.map((x) => [x.t.id, x.t]));
+  const needs = /* @__PURE__ */ new Map();
+  const closure = (id) => {
+    const seen = needs.get(id);
+    if (seen) return seen;
+    const out2 = /* @__PURE__ */ new Set();
+    needs.set(id, out2);
+    for (const b of byId.get(id)?.blockedBy ?? []) {
+      out2.add(b);
+      for (const c of closure(b)) out2.add(c);
+    }
+    return out2;
+  };
+  const together = (i, j) => phases.slice(Math.min(i, j) + 1, Math.max(i, j) + 1).every((p) => p.overlap);
+  const out = [];
+  for (let i = 0; i < tasks.length; i++)
+    for (let j = i + 1; j < tasks.length; j++) {
+      const x = tasks[i];
+      const y = tasks[j];
+      if (!together(x.phase, y.phase) || closure(x.t.id).has(y.t.id) || closure(y.t.id).has(x.t.id)) continue;
+      const pair = overlapPair(x.t.scope, y.t.scope);
+      if (pair) out.push({ a: x.t.id, b: y.t.id, glob: pair[0] });
+    }
+  return out;
+}
 
 // plugins/cairn/cli/src/proof.ts
 import { createHash as createHash2, randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
@@ -8262,7 +8323,7 @@ function stageTimes(s, nowMs = Date.now()) {
     if (e.stage === "closed") return;
     const a = Date.parse(e.at);
     const b = i + 1 < h.length ? Date.parse(h[i + 1].at) : nowMs;
-    const paused = pauses.reduce((sum, [p, q]) => sum + Math.max(0, Math.min(b, q) - Math.max(a, p)), 0);
+    const paused = pauses.reduce((sum, [p, q2]) => sum + Math.max(0, Math.min(b, q2) - Math.max(a, p)), 0);
     out[e.stage] = (out[e.stage] ?? 0) + Math.max(0, b - a - paused);
   });
   return out;
@@ -12937,7 +12998,7 @@ function mergeProgress(next2, prev) {
       p.tasks[i] = { ...s, status: o.status, substep: o.substep, fixRound: o.fixRound, branch: o.branch, worktree: o.worktree, base: o.base, tip: o.tip, tests: o.tests, testedCommit: o.testedCommit, doneAt: o.doneAt, startedAt: o.startedAt, lean: o.lean, note: o.note };
     }
   const lostDone = [...old.values()].filter((s) => s.status !== "pending" && !kept.has(s.id)).map((s) => s.id);
-  for (const p of next2) p.status = phaseStatus(p, prev.find((q) => q.id === p.id)?.status);
+  for (const p of next2) p.status = phaseStatus(p, prev.find((q2) => q2.id === p.id)?.status);
   return { phases: next2, lostDone };
 }
 function phaseStatus(p, prior) {
@@ -13007,6 +13068,9 @@ function cmdPlanLoad(ctx, opts) {
     const chain = criticalPath(s.phases);
     const chainLine2 = chain.total ? `
 Longest chain: ${chain.count} of ${chain.total} tasks (${chainText(chain.tasks)}); at most ${pc.cfg.maxParallel} at once.` : "";
+    const shared = scopeClashes(s.phases);
+    const sharedLine = shared.length ? `
+Shared files: ${shared.length} pair${shared.length === 1 ? "" : "s"} of tasks cannot run side by side (${shared.slice(0, 3).map((c) => `${c.a} and ${c.b}: ${c.glob}`).join("; ")}${shared.length > 3 ? "; \u2026" : ""}). Narrow a scope, or have one task own the shared file.` : "";
     const clashes = crossPlanScopeWarnings(pc.ctx, s.slug, s.phases);
     const opus = allTasks(s).filter((x) => x.model === "opus");
     const small = levelOf(s) === "standard" ? allTasks(s).filter((x) => x.complexity === "simple").map((x) => x.id) : [];
@@ -13015,9 +13079,9 @@ Small tasks: ${small.join(", ")}. Fold each into the task it feeds unless it run
     const opusLine = opus.length ? `
 Opus builds: ${opus.map((x) => `${x.name} (${x.modelReason})`).join(", ")}.` : "";
     return {
-      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? " The re-plan is recorded for the pull request (give the reason with --call)." : ""}${chainLine2}${smallLine}${opusLine}${[...clashes, ...proofs?.warnings ?? []].map((c) => `
+      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? " The re-plan is recorded for the pull request (give the reason with --call)." : ""}${chainLine2}${sharedLine}${smallLine}${opusLine}${[...clashes, ...proofs?.warnings ?? []].map((c) => `
 Warning: ${c}`).join("")}${planOnly ? "\nproofs.md was not read (--plan-only). Next: once the proofs are written and seen failing, cairn plan load loads both." : "\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed."}`,
-      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, ...small.length >= 2 ? { small } : {}, warnings: [...clashes, ...proofs?.warnings ?? []] }
+      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, ...shared.length ? { shared } : {}, ...small.length >= 2 ? { small } : {}, warnings: [...clashes, ...proofs?.warnings ?? []] }
     };
   });
 }
@@ -13128,7 +13192,7 @@ ${buildText.trim()}` : buildText}`, data: { ran: tests.ran, ok: tests.ok, comman
 }
 
 // plugins/cairn/cli/src/devstack.ts
-import { spawnSync as spawnSync6 } from "node:child_process";
+import { spawn as spawn2, spawnSync as spawnSync6 } from "node:child_process";
 import { existsSync as existsSync15 } from "node:fs";
 import { join as join21 } from "node:path";
 var STACKS = [
@@ -13145,6 +13209,13 @@ function teardownDevStacks(worktree, bin) {
     lines.push(r.status === 0 ? `Stopped the task's local ${s.label} stack.` : `Could not stop the task's local ${s.label} stack (\`${s.cmd.join(" ")}\` in ${worktree}): ${(r.stderr || r.error?.message || "").trim().split("\n").pop()}`);
   }
   return lines;
+}
+var hasDevStack = (worktree) => STACKS.some((s) => existsSync15(join21(worktree, s.marker)));
+var q = (x) => `'${x.replace(/'/g, `'\\''`)}'`;
+function teardownInBackground(worktree, after, bin) {
+  const stops = STACKS.filter((s) => existsSync15(join21(worktree, s.marker))).map((s) => `(cd ${q(worktree)} && ${[bin ? bin(s.cmd[0]) : s.cmd[0], ...s.cmd.slice(1)].map(q).join(" ")}) >/dev/null 2>&1`);
+  const script = [...stops, ...after.map((c) => `${c.map(q).join(" ")} >/dev/null 2>&1`)].join("; ");
+  spawn2("sh", ["-c", script], { detached: true, stdio: "ignore" }).unref();
 }
 
 // plugins/cairn/cli/src/commands/tasks.ts
@@ -13315,6 +13386,14 @@ function taskDone(pc, id, opts) {
       data: { phaseComplete: !left, stage: s.stage }
     };
   });
+  if (merged2 && sl.worktree && existsSync16(sl.worktree) && hasDevStack(sl.worktree) && process.env.CAIRN_SYNC_TEARDOWN !== "1") {
+    teardownInBackground(sl.worktree, [
+      ["git", "-C", plan2.worktree, "worktree", "remove", sl.worktree],
+      ["git", "-C", plan2.worktree, "branch", "-d", sl.branch]
+    ]);
+    r.message += "\nStopping the task's local stack and removing its worktree in the background.";
+    return r;
+  }
   if (merged2 && sl.worktree && existsSync16(sl.worktree)) {
     for (const line of teardownDevStacks(sl.worktree)) r.message += `
 ${line}`;
@@ -14429,7 +14508,7 @@ function driftFor(file, cwd) {
 }
 
 // plugins/cairn/cli/src/commands/milestone.ts
-import { spawn as spawn2, spawnSync as spawnSync8 } from "node:child_process";
+import { spawn as spawn3, spawnSync as spawnSync8 } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync as appendFileSync3, closeSync as closeSync5, existsSync as existsSync21, mkdirSync as mkdirSync7, openSync as openSync5, readdirSync as readdirSync10, readSync as readSync3, writeSync as writeSync2 } from "node:fs";
 import { join as join28 } from "node:path";
@@ -15124,7 +15203,7 @@ function launch(ctx, arg, run2, opts) {
   if (inHost) pid = inHost.pid;
   else {
     const out = openSync5(log2, "a");
-    const child = spawn2(claudeBin(), args, { cwd: wt, detached: true, stdio: ["ignore", out, out], env: { ...process.env, ...SESSION_ENV } });
+    const child = spawn3(claudeBin(), args, { cwd: wt, detached: true, stdio: ["ignore", out, out], env: { ...process.env, ...SESSION_ENV } });
     closeSync5(out);
     if (child.pid === void 0) throw new CliError(`could not start ${claudeBin()} for ${plan2.slug} (see ${log2})`);
     child.unref();

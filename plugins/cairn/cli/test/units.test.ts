@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { globToRegex, matchesAny, scopesOverlap } from '../src/glob.ts';
 import { parsePlan } from '../src/plan-parse.ts';
-import { readySet } from '../src/ready.ts';
+import { readySet, scopeClashes } from '../src/ready.ts';
 import { missingSections, uncheckedItems, sections } from '../src/sections.ts';
 import { newState } from '../src/state.ts';
 import { parseArgs } from '../src/main.ts';
@@ -18,7 +18,26 @@ test('globs match and overlap conservatively', () => {
   assert.ok(matchesAny('src/cart/x.ts', ['src/cart']));
   assert.ok(scopesOverlap(['src/cart/**'], ['src/cart/x.ts']));
   assert.ok(!scopesOverlap(['src/cart/**'], ['src/tax/**']));
-  assert.ok(scopesOverlap(['**/*.test.ts'], ['src/a.ts']), 'leading wildcard is treated as overlapping');
+  assert.ok(!scopesOverlap(['**/*.test.ts'], ['src/a.ts']), 'a file the pattern cannot match is no clash');
+  assert.ok(scopesOverlap(['**/*.test.ts'], ['src/a.test.ts']));
+  assert.ok(scopesOverlap(['**/*.test.ts'], ['src/**']));
+  assert.ok(scopesOverlap(['src/cart'], ['src/cart/x.ts']), 'a bare folder covers what is under it');
+  assert.ok(scopesOverlap(['src/cart/'], ['src/**/x.ts']));
+  assert.ok(!scopesOverlap(['src/cart'], ['src/cartoon/x.ts']));
+  assert.ok(scopesOverlap(['package.json'], ['package.json']));
+});
+
+test('two new files in one folder do not clash, a pattern that covers both does', () => {
+  const a = ['supabase/migrations/*_sav468_actor_*.sql'];
+  const b = ['supabase/migrations/*_sav490_try_state_*.sql'];
+  assert.ok(!scopesOverlap(a, b));
+  assert.ok(scopesOverlap(a, ['supabase/migrations/**']));
+  assert.ok(scopesOverlap(a, ['supabase/migrations/*.sql']));
+  assert.ok(scopesOverlap(b, ['supabase/migrations']));
+  assert.ok(!scopesOverlap(['supabase/migrations/*_limits_v12.sql'], b));
+  assert.ok(!scopesOverlap(['apps/api/src/*.ts'], ['apps/app/src/*.ts']));
+  assert.ok(scopesOverlap(['apps/*/src/a.ts'], ['apps/api/src/*.ts']));
+  assert.ok(scopesOverlap(['src/[ab]/x.ts'], ['src/a/y.ts']), 'character classes stay conservative');
 });
 
 test('sections ignore headings inside fenced code', () => {
@@ -71,6 +90,22 @@ test('ready set respects blockers, scope overlap, cap, and pause', () => {
   assert.deepEqual(r.ready.map((x) => x.id), ['a']);
   s.paused = { at: '', mode: 'drain' };
   assert.equal(readySet(s, 3).ready.length, 0);
+});
+
+test('tasks that each add a file to one folder start together, tasks on one file do not', () => {
+  const s = newState('x', 'X', 'feature', 'sdlc/x', 'main');
+  s.stage = 'execute';
+  const sl = (id: string, scope: string[], blockedBy: string[] = []) => ({ id, name: id, covers: [], blockedBy, scope, complexity: 'standard' as const, status: 'pending' as const, fixRound: 0 });
+  s.phases = [
+    { id: 'p', name: 'P', status: 'in_progress', tasks: [sl('a', ['db/migrations/*_a_*.sql', 'src/a/**']), sl('b', ['db/migrations/*_b_*.sql', 'src/b/**']), sl('c', ['db/migrations/*_c_*.sql', 'src/types.ts']), sl('d', ['src/types.ts'])] },
+    { id: 'q', name: 'Q', status: 'pending', tasks: [sl('e', ['src/a/x.ts'], ['a']), sl('f', ['src/b/y.ts'])] },
+  ];
+  assert.deepEqual(readySet(s, 4).ready.map((x) => x.id), ['a', 'b', 'c']);
+  assert.deepEqual(readySet(s, 4).waiting.find((w) => w.task.id === 'd')?.on, ['scope overlap with running work']);
+  // c and d share a file. e depends on a, so that pair is serial anyway; f is in a later phase that is not open with P.
+  assert.deepEqual(scopeClashes(s.phases), [{ a: 'c', b: 'd', glob: 'src/types.ts' }]);
+  s.phases[1].overlap = true;
+  assert.deepEqual(scopeClashes(s.phases).map((c) => `${c.a}-${c.b}`), ['b-f', 'c-d']);
 });
 
 test('arg parsing', () => {

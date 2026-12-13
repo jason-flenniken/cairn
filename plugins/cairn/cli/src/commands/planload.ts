@@ -1,6 +1,6 @@
 import type { Ctx } from '../locate.ts';
 import { mergeProgress, parsePlan } from '../plan-parse.ts';
-import { allTasks, chainText, criticalPath } from '../ready.ts';
+import { allTasks, chainText, criticalPath, scopeClashes } from '../ready.ts';
 import { crossPlanScopeWarnings } from './status.ts';
 import { levelOf, log, setStage } from '../state.ts';
 import { hashText, readText, Refusal } from '../util.ts';
@@ -79,6 +79,11 @@ export function cmdPlanLoad(ctx: Ctx, opts: Opts): Result {
     // Reports only: a serial plan or a shared file is the user's call, never a refusal.
     const chain = criticalPath(s.phases);
     const chainLine = chain.total ? `\nLongest chain: ${chain.count} of ${chain.total} tasks (${chainText(chain.tasks)}); at most ${pc.cfg.maxParallel} at once.` : '';
+    // Tasks with no dependency between them that still cannot run together: they share a file.
+    const shared = scopeClashes(s.phases);
+    const sharedLine = shared.length
+      ? `\nShared files: ${shared.length} pair${shared.length === 1 ? '' : 's'} of tasks cannot run side by side (${shared.slice(0, 3).map((c) => `${c.a} and ${c.b}: ${c.glob}`).join('; ')}${shared.length > 3 ? '; …' : ''}). Narrow a scope, or have one task own the shared file.`
+      : '';
     const clashes = crossPlanScopeWarnings(pc.ctx, s.slug, s.phases);
     const opus = allTasks(s).filter((x) => x.model === 'opus');
     // Each task costs a worktree, a builder and a merge: at Standard, small ones are better folded into a neighbour.
@@ -86,8 +91,8 @@ export function cmdPlanLoad(ctx: Ctx, opts: Opts): Result {
     const smallLine = small.length >= 2 ? `\nSmall tasks: ${small.join(', ')}. Fold each into the task it feeds unless it runs beside real work.` : '';
     const opusLine = opus.length ? `\nOpus builds: ${opus.map((x) => `${x.name} (${x.modelReason})`).join(', ')}.` : '';
     return {
-      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? ' The re-plan is recorded for the pull request (give the reason with --call).' : ''}${chainLine}${smallLine}${opusLine}${[...clashes, ...(proofs?.warnings ?? [])].map((c) => `\nWarning: ${c}`).join('')}${planOnly ? '\nproofs.md was not read (--plan-only). Next: once the proofs are written and seen failing, cairn plan load loads both.' : '\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed.'}`,
-      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, ...(small.length >= 2 ? { small } : {}), warnings: [...clashes, ...(proofs?.warnings ?? [])] },
+      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? ' The re-plan is recorded for the pull request (give the reason with --call).' : ''}${chainLine}${sharedLine}${smallLine}${opusLine}${[...clashes, ...(proofs?.warnings ?? [])].map((c) => `\nWarning: ${c}`).join('')}${planOnly ? '\nproofs.md was not read (--plan-only). Next: once the proofs are written and seen failing, cairn plan load loads both.' : '\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed.'}`,
+      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, ...(shared.length ? { shared } : {}), ...(small.length >= 2 ? { small } : {}), warnings: [...clashes, ...(proofs?.warnings ?? [])] },
     };
   });
 }

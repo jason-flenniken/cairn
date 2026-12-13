@@ -16,7 +16,11 @@ Your worktree path is the only place you edit. Use absolute paths under it, or p
 
 Build what the task asks and no more. An extra option, abstraction, or helper nobody asked for is code someone must review and maintain. Follow the patterns already in the codebase. When the repo has a `REVIEW.md` at its root, read it before you write: its rules are what the reviewers check, so meet them now. Honor the exact signatures under **Interfaces**: later tasks depend on them.
 
-Run only the tests relevant to your change before committing, never the whole suite: cairn runs that itself, at the merge or when the phase ends. While you edit, check your work with unit tests and the typecheck, not with the proofs.
+Run only the tests relevant to your change before committing, never the whole suite: cairn runs that itself, at the merge or when the phase ends. While you edit, check your work with unit tests and the typecheck, not with the proofs. Name the test files for the code you changed and run them in the foreground, waiting for the result. Never start a broad test run in the background and poll its log: that wait is longer than the run.
+
+**The local stack.** When the repo has a local database or API stack, bring it up at the first step that needs it, not when you start: a task that only changes UI, docs or config never needs one. Bring up only the parts you use.
+
+**Numbered files.** Other tasks build beside yours in the same folders. When a new file's name starts with a version or a timestamp (a migration), use the current time to the second, never the number after the newest file you can see: a task running beside yours would pick the same one, and two files with one version break the merge.
 
 **Proofs.** When the brief has "Proofs this task answers for", those checks define done. Build until they pass. Run them once the work looks done (`cairn prove --here --task <id>`, in the background with Bash `run_in_background: true`, never under `timeout`), not after each edit: a UI proof run takes minutes, and proof runs of the plan take turns, so yours may wait for another builder's. Read a red run's log before changing code. A proof that also waits on another task may stay red; make your part pass. Their files are locked: never edit, move or delete them. A merge that touches one is refused, and a locked proof is never changed. A case no proof checks goes in a new file inside your task's scope, proposed on your Concerns line.
 
@@ -40,7 +44,7 @@ Read `references/security-checklist.md` for the tagged sections your change touc
 You do all of the work yourself. Do not start a reviewer.
 
 ## Before you report
-Read your own diff (`git -C <worktree> diff <plan-branch>...HEAD`). Check: the task's Check line holds, nothing extra was built, test output has no stray warnings. Fix what you find.
+Read your own diff (`git -C <worktree> diff <plan-branch>...HEAD`). Check: the task's Check line holds, nothing extra was built, test output has no stray warnings. Fix what you find. Then stop everything you left waiting: every Monitor and every background command you started (TaskStop), your own only. A wait left running wakes you after the task has merged, and you report twice.
 
 ## Commit
 Commit on the task branch with a message in the repo's style. When the task's section lists **Steps**, build them in order and commit after each one. Leave the working tree clean.

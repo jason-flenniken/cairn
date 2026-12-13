@@ -18,7 +18,7 @@ import { syncTickets } from './linear.ts';
 import { linearConfig } from '../linear.ts';
 import { lockedFiles } from '../endproofs.ts';
 import { finishLastPhase, isLastPhase } from './phase.ts';
-import { teardownDevStacks } from '../devstack.ts';
+import { hasDevStack, teardownDevStacks, teardownInBackground } from '../devstack.ts';
 
 const DEFAULT_FIX_MAX_FILES = 8;
 const DEFAULT_QUICK_MAX_FILES = 5;
@@ -213,6 +213,15 @@ function taskDone(pc: PlanCtx, id: string, opts: Opts): Result {
   });
   // Clean up the task worktree and branch once its work is in the plan branch. A local dev stack the task started
   // goes first: once the folder is gone, nothing can find it to stop it.
+  // Stopping a stack takes a while and nothing later needs it gone, so it runs detached, with the removals after it.
+  if (merged && sl.worktree && existsSync(sl.worktree) && hasDevStack(sl.worktree) && process.env.CAIRN_SYNC_TEARDOWN !== '1') {
+    teardownInBackground(sl.worktree, [
+      ['git', '-C', plan.worktree, 'worktree', 'remove', sl.worktree],
+      ['git', '-C', plan.worktree, 'branch', '-d', sl.branch],
+    ]);
+    r.message += "\nStopping the task's local stack and removing its worktree in the background.";
+    return r;
+  }
   if (merged && sl.worktree && existsSync(sl.worktree)) {
     for (const line of teardownDevStacks(sl.worktree)) r.message += `\n${line}`;
     gitOk(['worktree', 'remove', sl.worktree], plan.worktree);
