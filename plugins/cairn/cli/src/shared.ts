@@ -142,7 +142,10 @@ export function mutate<T>(pc: PlanCtx, commitMsg: string | undefined, fn: (s: St
   const r = withLock(pc.plan.dir, () => {
     const s = loadState(pc.plan.dir);
     noteCommands(s, pc.cfg);
+    const from = s.stage;
     const out = fn(s);
+    // The build just ended: a proof that passes from this commit on counts in Check (proofCheckProblems).
+    if (from === 'execute' && s.stage === 'verify') s.buildEnd = gitTry(['rev-parse', 'HEAD'], pc.plan.worktree).out || undefined;
     // A step belongs to one stage: any change of stage clears it.
     if (s.step && s.step.stage !== s.stage) delete s.step;
     saveState(pc.plan.dir, s);

@@ -43,13 +43,22 @@ export function leftOut(s: State): Task[] {
  * The cap counts tasks that hold a builder: implementing or fixing. A task that was set aside holds none.
  * A task in review or merging does not.
  */
+/**
+ * The first tasks may start in the Plan stage, while the proofs are still being seen failing: the plan and the proof
+ * files are both loaded (a full load, not `--plan-only`) and some proof is not locked yet. Merges wait for the lock.
+ */
+export const earlyBuild = (s: State): boolean => s.stage === 'plan' && !s.planOnly && !s.approvals?.plan && !!s.endProofs?.list.length && s.endProofs.list.some((p) => !p.lock);
+
+/** Tasks may start: the build stage, or the early start before the lock. */
+export const buildOpen = (s: State): boolean => s.stage === 'execute' || earlyBuild(s);
+
 export function readySet(s: State, maxParallel: number): ReadyResult {
   const phase = currentPhase(s);
   const done = new Set(allTasks(s).filter((x) => x.status === 'done').map((x) => x.id));
   const inProgress = allTasks(s).filter((x) => x.status === 'in_progress');
   const out = new Set(leftOut(s).map((t) => t.id));
   const result: ReadyResult = { ready: [], inProgress, waiting: [], phase };
-  if (!phase || s.stage !== 'execute' || s.paused) return result;
+  if (!phase || !buildOpen(s) || s.paused) return result;
   let room = Math.max(0, maxParallel - inProgress.filter((x) => HOLDS_BUILDER.has(x.substep)).length);
   const taken = inProgress.map((x) => x.scope);
   const open = [phase];
@@ -166,5 +175,36 @@ export function scopeClashes(phases: Phase[]): ScopeClash[] {
       const pair = overlapPair(x.t.scope, y.t.scope);
       if (pair) out.push({ a: x.t.id, b: y.t.id, glob: pair[0] });
     }
+  return out;
+}
+
+export interface TicketChain {
+  ticket: string;
+  tasks: string[];
+}
+
+/**
+ * Tickets cut into steps that must run one after another: for the tasks of one ticket, the longest run where each is
+ * blocked by the one before. A ticket whose tasks can run side by side has none. Two or more in a row is reported.
+ */
+export function ticketChains(phases: Phase[]): TicketChain[] {
+  const byTicket = new Map<string, Task[]>();
+  for (const t of phases.flatMap((p) => p.tasks)) {
+    const k = t.issue ?? t.ticket;
+    if (k) byTicket.set(k, [...(byTicket.get(k) ?? []), t]);
+  }
+  const out: TicketChain[] = [];
+  for (const [ticket, tasks] of byTicket) {
+    const ids = new Set(tasks.map((t) => t.id));
+    const best = new Map<string, string[]>();
+    // Tasks are listed in plan order, and a blocker comes before what it blocks.
+    for (const t of tasks) {
+      const prev = t.blockedBy.filter((b) => ids.has(b) && best.has(b)).map((b) => best.get(b)!);
+      const longest = prev.reduce<string[]>((a, b) => (b.length > a.length ? b : a), []);
+      best.set(t.id, [...longest, t.id]);
+    }
+    const chain = [...best.values()].reduce<string[]>((a, b) => (b.length > a.length ? b : a), []);
+    if (chain.length >= 2) out.push({ ticket, tasks: chain });
+  }
   return out;
 }

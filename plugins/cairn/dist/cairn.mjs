@@ -7831,13 +7831,15 @@ function leftOut(s) {
   }
   return [...out.values()];
 }
+var earlyBuild = (s) => s.stage === "plan" && !s.planOnly && !s.approvals?.plan && !!s.endProofs?.list.length && s.endProofs.list.some((p) => !p.lock);
+var buildOpen = (s) => s.stage === "execute" || earlyBuild(s);
 function readySet(s, maxParallel) {
   const phase = currentPhase(s);
   const done = new Set(allTasks(s).filter((x) => x.status === "done").map((x) => x.id));
   const inProgress = allTasks(s).filter((x) => x.status === "in_progress");
   const out = new Set(leftOut(s).map((t) => t.id));
   const result = { ready: [], inProgress, waiting: [], phase };
-  if (!phase || s.stage !== "execute" || s.paused) return result;
+  if (!phase || !buildOpen(s) || s.paused) return result;
   let room = Math.max(0, maxParallel - inProgress.filter((x) => HOLDS_BUILDER.has(x.substep)).length);
   const taken = inProgress.map((x) => x.scope);
   const open = [phase];
@@ -7919,6 +7921,26 @@ function scopeClashes(phases) {
       const pair = overlapPair(x.t.scope, y.t.scope);
       if (pair) out.push({ a: x.t.id, b: y.t.id, glob: pair[0] });
     }
+  return out;
+}
+function ticketChains(phases) {
+  const byTicket = /* @__PURE__ */ new Map();
+  for (const t of phases.flatMap((p) => p.tasks)) {
+    const k = t.issue ?? t.ticket;
+    if (k) byTicket.set(k, [...byTicket.get(k) ?? [], t]);
+  }
+  const out = [];
+  for (const [ticket, tasks] of byTicket) {
+    const ids2 = new Set(tasks.map((t) => t.id));
+    const best = /* @__PURE__ */ new Map();
+    for (const t of tasks) {
+      const prev = t.blockedBy.filter((b) => ids2.has(b) && best.has(b)).map((b) => best.get(b));
+      const longest = prev.reduce((a, b) => b.length > a.length ? b : a, []);
+      best.set(t.id, [...longest, t.id]);
+    }
+    const chain = [...best.values()].reduce((a, b) => b.length > a.length ? b : a, []);
+    if (chain.length >= 2) out.push({ ticket, tasks: chain });
+  }
   return out;
 }
 
@@ -8407,7 +8429,9 @@ function mutate(pc, commitMsg, fn) {
   const r = withLock(pc.plan.dir, () => {
     const s = loadState(pc.plan.dir);
     noteCommands(s, pc.cfg);
+    const from = s.stage;
     const out = fn(s);
+    if (from === "execute" && s.stage === "verify") s.buildEnd = gitTry(["rev-parse", "HEAD"], pc.plan.worktree).out || void 0;
     if (s.step && s.step.stage !== s.stage) delete s.step;
     saveState(pc.plan.dir, s);
     return out;
@@ -8547,22 +8571,22 @@ function template(name) {
 }
 
 // plugins/cairn/cli/src/commands/plans.ts
-import { existsSync as existsSync14, readFileSync as readFileSync9 } from "node:fs";
+import { existsSync as existsSync15, readFileSync as readFileSync9 } from "node:fs";
 import { join as join20, resolve as resolve2 } from "node:path";
 
 // plugins/cairn/cli/src/commands/memory.ts
 import { join as join19 } from "node:path";
 
 // plugins/cairn/cli/src/memory.ts
-import { existsSync as existsSync12 } from "node:fs";
+import { existsSync as existsSync13 } from "node:fs";
 import { basename as basename5, join as join18, posix as posix2 } from "node:path";
 
 // plugins/cairn/cli/src/commands/records.ts
-import { existsSync as existsSync11, readdirSync as readdirSync7 } from "node:fs";
+import { existsSync as existsSync12, readdirSync as readdirSync7 } from "node:fs";
 import { basename as basename4, dirname as dirname4, join as join17 } from "node:path";
 
 // plugins/cairn/cli/src/commands/status.ts
-import { existsSync as existsSync10, readFileSync as readFileSync8 } from "node:fs";
+import { existsSync as existsSync11, readFileSync as readFileSync8 } from "node:fs";
 import { join as join16, relative as relative3 } from "node:path";
 
 // plugins/cairn/cli/src/usage.ts
@@ -11446,6 +11470,7 @@ function cmdTrace(ctx, spec, opts) {
 }
 
 // plugins/cairn/cli/src/commands/stages.ts
+import { existsSync as existsSync10 } from "node:fs";
 import { join as join15 } from "node:path";
 
 // plugins/cairn/cli/src/commands/prove.ts
@@ -11541,7 +11566,7 @@ function stopServer(pid, port, root) {
 }
 
 // plugins/cairn/cli/src/commands/prove.ts
-var USAGE3 = 'usage: cairn prove [<id>...] [--task <id>] [--here] [--unproven] | prove load | prove list [--json] | prove judge <id> pass|fail [--note "\u2026"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "\u2026"] [--corrects <wrong-id>] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
+var USAGE3 = 'usage: cairn prove [<id>...] [--task <id>] [--here] [--unproven] [--failed] | prove load | prove list [--json] | prove judge <id> pass|fail [--note "\u2026"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "\u2026"] [--corrects <wrong-id>] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
 var runDir = (pc, id, here) => join13(workDir(pc), "proofs", here ? `here-${basename3(here)}-${id}` : id);
 var DEFAULT_PROOF_TIMEOUT_MINUTES = 10;
 var PROOF_LOCK_WAIT_MS = 90 * 6e4;
@@ -11561,6 +11586,21 @@ function proofState(p, wt, planRel2, baseMerges) {
   if (p.shots?.length && !r.judged) return { state: "unjudged", why: "its screenshots have no verdict" };
   if (r.judged?.result === "fail") return { state: "judged fail", why: `the screenshots were judged wrong${r.judged.note ? `: ${r.judged.note}` : ""}` };
   return { state: "green", why: "" };
+}
+function proofCheckProblems(pc, s) {
+  if (!proofsActive(s)) return [];
+  const list4 = s.endProofs?.list ?? [];
+  if (!list4.length) return ["no proofs are loaded"];
+  const rel = planRelOf(pc.plan);
+  const wt = pc.plan.worktree;
+  return list4.flatMap((p) => {
+    if (p.retired) return [];
+    const st = proofState(p, wt, rel, s.baseMerges ?? []);
+    if (st.state === "green") return [];
+    const r = p.last;
+    const sinceBuild = st.state === "stale" && !!s.buildEnd && !!r?.head && r.result === "pass" && r.files === filesHash(wt, p.files) && gitOk(["merge-base", "--is-ancestor", s.buildEnd, r.head], wt) && (!p.shots?.length || r.judged?.result === "pass");
+    return sinceBuild ? [] : [`${p.id} is ${st.state}: ${st.why}`];
+  });
 }
 function proofProblems(pc, s) {
   if (!proofsActive(s)) return [];
@@ -11710,6 +11750,9 @@ function cmdRun(pc, ctx, pos, opts) {
         if (p.expect === "pass") return p.last?.result === "pass" && p.last.files === h ? skip(p, `already seen passing, not re-run (to run it again: cairn prove ${p.id})`) : true;
         return p.seenRed === h ? skip(p, `already seen failing, not re-run (to run it again: cairn prove ${p.id})`) : true;
       });
+  }
+  if (opts.failed) {
+    pick = pick.filter((p) => p.last?.result === "fail" || p.last?.judged?.result === "fail" ? true : skip(p, "not failing, not re-run"));
   }
   if (opts.unproven) {
     const rel = planRelOf(pc.plan);
@@ -12100,6 +12143,19 @@ function lockPlan(pc, s, opts) {
   s.approvals.plan = { at: now(), via: "agent", hash: s.planHash };
   log(s, "plan locked", `${s.phases.length} phases, ${s.endProofs?.list.length ?? 0} proofs`);
 }
+function refreshEarlyTasks(pc, s) {
+  const failed = [];
+  for (const t of allTasks(s)) {
+    if (!t.earlyStart || t.status !== "in_progress" || !t.worktree || !existsSync10(t.worktree)) continue;
+    if (gitOk(["merge-base", "--is-ancestor", s.branch, "HEAD"], t.worktree)) continue;
+    const m = gitTry(["merge", "--no-edit", s.branch], t.worktree);
+    if (!m.ok) {
+      gitTry(["merge", "--abort"], t.worktree);
+      failed.push(t.id);
+    }
+  }
+  return failed;
+}
 function cmdAdvance(ctx, opts) {
   const pc = planCtx(ctx);
   const decisions = readText(planFile(pc, "decisions.md")) ?? "";
@@ -12109,6 +12165,7 @@ function cmdAdvance(ctx, opts) {
   const tests = closing ? suiteGreenAtHead(pc) ? reusedRun(pc.cfg) : runTests(pc.cfg, pc.plan.worktree) : void 0;
   const followups = closing && pre.linear ? followupsFor(pc, pre.slug) : void 0;
   let to;
+  let stale = [];
   const r = mutate(pc, void 0, (s) => {
     to = nextStage(s);
     if (!to || s.stage === "learn") throw new Refusal(s.stage === "learn" ? "use `cairn close` to finish the plan" : "the plan is closed");
@@ -12127,6 +12184,7 @@ function cmdAdvance(ctx, opts) {
         break;
       case "plan":
         lockPlan(pc, s, opts);
+        stale = refreshEarlyTasks(pc, s);
         break;
       case "execute":
         gate(s.phases.every((p) => p.status === "done"), s, "advance", opts, "not every phase is finished", ["cairn phase finish"]);
@@ -12134,7 +12192,7 @@ function cmdAdvance(ctx, opts) {
       case "verify":
         gate(s.evidence.verify?.result === "pass", s, "advance", opts, "verification has not passed", ['cairn evidence verify pass --note "\u2026"']);
         {
-          const proofs = proofProblems(pc, s);
+          const proofs = proofCheckProblems(pc, s);
           gate(!proofs.length, s, "advance", opts, `the proofs do not show the end state: ${proofs.join("; ")}`, ["cairn prove (and judge any screenshots), fixing until every proof is green"], "what");
         }
         break;
@@ -12159,7 +12217,10 @@ function cmdAdvance(ctx, opts) {
     }
     log(s, "advanced", to);
     if (to === "closed") return { message: `Closed "${s.title}". The record is ${join15(pc.plan.dir, "RECORD.md")}.` };
-    return { message: `Moved to ${to}. ${nextFor(s).text}` };
+    const running = to === "execute" ? allTasks(s).filter((x) => x.status === "in_progress").map((x) => x.id) : [];
+    const early = running.length ? ` Already building: ${running.join(", ")}.` : "";
+    const behind = stale.length ? ` Could not bring the locked proofs into ${stale.join(", ")}: in each task worktree, commit and run git merge ${s.branch}.` : "";
+    return { message: `Moved to ${to}.${early}${behind} ${nextFor(s).text}` };
   });
   if (pc.cfg.autoCommit) commitPath(pc.plan.worktree, planRelOf(pc.plan), `cairn(${pc.plan.slug}): advance to ${to}`);
   return to === "closed" ? closeMemory(pc, r) : r;
@@ -12191,7 +12252,7 @@ function listPlans(ctx) {
     const ref = planRef(slug, ctx.worktrees, b);
     try {
       const rel = resolvePlanDir(slug, { ref: b, cwd: ctx.top });
-      const raw = ref.dir && existsSync10(join16(ref.dir, "state.json")) ? readFileSync8(join16(ref.dir, "state.json"), "utf8") : git(["show", `${b}:${rel}/state.json`], ctx.top);
+      const raw = ref.dir && existsSync11(join16(ref.dir, "state.json")) ? readFileSync8(join16(ref.dir, "state.json"), "utf8") : git(["show", `${b}:${rel}/state.json`], ctx.top);
       const state = parseState(raw);
       if (state.branch !== b) continue;
       rows.push({ state, live: !!ref.dir, worktree: ref.worktree, dir: ref.dir ?? join16(ctx.mainRoot, resolvePlanDir(slug, { root: ctx.mainRoot }) ?? rel ?? planRelIn(slug, ctx.mainRoot)) });
@@ -12392,7 +12453,7 @@ function whyLine(md) {
   const para = body.split(/\n\s*\n/)[0]?.replace(/\s+/g, " ").trim() ?? "";
   return para.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? para;
 }
-var changelogIn = (root, e) => PLANS_DIRS.map((d) => join17(root, d, basename4(e.dir), "changelog.md")).find((p) => existsSync11(p));
+var changelogIn = (root, e) => PLANS_DIRS.map((d) => join17(root, d, basename4(e.dir), "changelog.md")).find((p) => existsSync12(p));
 function changelogEntry(e, root) {
   const path = (root === void 0 ? void 0 : changelogIn(root, e)) ?? e.changelog;
   return path ? stripControl(readText(path) ?? "").trim() : "";
@@ -12417,15 +12478,15 @@ function planEntries(ctx) {
     }
   return [...found.values()].map(({ state, dir }) => {
     let recordPath = join17(dir, "RECORD.md");
-    if (!existsSync11(recordPath)) recordPath = bases.map((b) => join17(b, basename4(dir), "RECORD.md")).find((p) => existsSync11(p)) ?? recordPath;
-    let changelogPath = PLANS_DIRS.map((d) => join17(ctx.top, d, basename4(dir), "changelog.md")).find((p) => existsSync11(p)) ?? join17(dir, "changelog.md");
-    if (!existsSync11(changelogPath)) changelogPath = bases.map((b) => join17(b, basename4(dir), "changelog.md")).find((p) => existsSync11(p)) ?? changelogPath;
+    if (!existsSync12(recordPath)) recordPath = bases.map((b) => join17(b, basename4(dir), "RECORD.md")).find((p) => existsSync12(p)) ?? recordPath;
+    let changelogPath = PLANS_DIRS.map((d) => join17(ctx.top, d, basename4(dir), "changelog.md")).find((p) => existsSync12(p)) ?? join17(dir, "changelog.md");
+    if (!existsSync12(changelogPath)) changelogPath = bases.map((b) => join17(b, basename4(dir), "changelog.md")).find((p) => existsSync12(p)) ?? changelogPath;
     return {
       state,
       dir,
       date: basename4(dir).match(DATE_PREFIX)?.[1] ?? state.created.slice(0, 10),
-      ...existsSync11(recordPath) ? { record: recordPath } : {},
-      ...existsSync11(changelogPath) ? { changelog: changelogPath } : {}
+      ...existsSync12(recordPath) ? { record: recordPath } : {},
+      ...existsSync12(changelogPath) ? { changelog: changelogPath } : {}
     };
   });
 }
@@ -12472,7 +12533,7 @@ function cmdRecords(ctx) {
 var OVERVIEW_REL = `${DOCS_DIR}/OVERVIEW.md`;
 var CHANGELOG_MARK = "<!-- Generated by cairn from each plan's changelog entry and record. Edits here are overwritten. -->";
 var NONE = "None yet.";
-var recordRel = (root, e) => PLANS_DIRS.map((d) => `${d}/${basename5(e.dir)}/RECORD.md`).find((rel) => existsSync12(join18(root, rel)));
+var recordRel = (root, e) => PLANS_DIRS.map((d) => `${d}/${basename5(e.dir)}/RECORD.md`).find((rel) => existsSync13(join18(root, rel)));
 var byNewest = (a, b) => b.date.localeCompare(a.date) || a.state.slug.localeCompare(b.state.slug);
 function renderChangelog(root, plans) {
   const out = ["# Changelog", "", CHANGELOG_MARK, ""];
@@ -12562,7 +12623,7 @@ function cmdIndex(ctx) {
 
 // plugins/cairn/cli/src/host.ts
 import { spawnSync as spawnSync5 } from "node:child_process";
-import { existsSync as existsSync13, realpathSync as realpathSync2 } from "node:fs";
+import { existsSync as existsSync14, realpathSync as realpathSync2 } from "node:fs";
 var orcaBin = () => process.env.CAIRN_ORCA || "orca";
 var parse3 = (s) => {
   try {
@@ -12608,7 +12669,7 @@ function orcaWorktree(repo, o) {
   if (typeof path !== "string") return void 0;
   const head = gitTry(["rev-parse", "--abbrev-ref", "HEAD"], path);
   const at = gitTry(["rev-parse", "HEAD"], path);
-  if (existsSync13(path) && head.out === o.branch && at.out === want.out) return path;
+  if (existsSync14(path) && head.out === o.branch && at.out === want.out) return path;
   orca(["worktree", "rm", "--worktree", `path:${path}`, "--force"]);
   gitTry(["worktree", "remove", "--force", path], o.cwd);
   gitTry(["branch", "-D", o.branch], o.cwd);
@@ -12767,7 +12828,7 @@ Intent: ${intent}
 function cmdProductInit(ctx) {
   const dir = join20(ctx.top, `${DOCS_DIR}/product`);
   const prd = join20(dir, "PRD.md");
-  if (existsSync14(prd)) throw new Refusal(`${DOCS_DIR}/product/PRD.md already exists`, ["edit it with the product procedure instead"]);
+  if (existsSync15(prd)) throw new Refusal(`${DOCS_DIR}/product/PRD.md already exists`, ["edit it with the product procedure instead"]);
   writeText(prd, template("product-prd.md") ?? "# Product PRD\n\n## Vision\n\n## Users\n\n## Non-goals\n\n## Non-functional requirements\n\n## Must not trade off\n\n## Roadmap\n");
   writeText(join20(dir, "decisions", ".gitkeep"), "");
   return { message: `Created ${DOCS_DIR}/product/PRD.md and decisions/ on ${ctx.branch}. Fill it in, then commit.`, data: { path: prd } };
@@ -12995,7 +13056,7 @@ function mergeProgress(next2, prev) {
       const o = old.get(s.id);
       if (!o) continue;
       kept.add(s.id);
-      p.tasks[i] = { ...s, status: o.status, substep: o.substep, fixRound: o.fixRound, branch: o.branch, worktree: o.worktree, base: o.base, tip: o.tip, tests: o.tests, testedCommit: o.testedCommit, doneAt: o.doneAt, startedAt: o.startedAt, lean: o.lean, note: o.note };
+      p.tasks[i] = { ...s, status: o.status, substep: o.substep, fixRound: o.fixRound, branch: o.branch, worktree: o.worktree, base: o.base, tip: o.tip, tests: o.tests, testedCommit: o.testedCommit, doneAt: o.doneAt, startedAt: o.startedAt, lean: o.lean, note: o.note, ...o.earlyStart ? { earlyStart: true } : {} };
     }
   const lostDone = [...old.values()].filter((s) => s.status !== "pending" && !kept.has(s.id)).map((s) => s.id);
   for (const p of next2) p.status = phaseStatus(p, prev.find((q2) => q2.id === p.id)?.status);
@@ -13035,6 +13096,13 @@ function cmdPlanLoad(ctx, opts) {
     if (!["plan", "execute", "verify", "review"].includes(s.stage)) throw new Refusal(`a plan can't be loaded in ${s.stage}`);
     const keptId = s.log.some((l) => l.event === "escalated") ? allTasks(s).find((x) => x.id === "fix" || x.id === "change")?.id : void 0;
     if (keptId && !parsed.phases.some((p) => p.tasks.some((x) => x.id === keptId))) throw new Refusal(`the new plan drops the "${keptId}" task that escalate kept`, [`keep a task with id "${keptId}" in plan.md`]);
+    if (!replanning) {
+      const next2 = new Map(parsed.phases.flatMap((p) => p.tasks).map((x) => [x.id, x]));
+      const same = (a, b) => a.length === b.length && [...a].sort().join("\n") === [...b].sort().join("\n");
+      const moved = allTasks(s).filter((x) => x.status !== "pending" && next2.has(x.id) && !(same(x.scope, next2.get(x.id).scope) && same(x.blockedBy, next2.get(x.id).blockedBy)));
+      if (moved.length)
+        throw new Refusal(`the new plan changes the scope or blockers of tasks that already started: ${moved.map((x) => x.id).join(", ")}`, ["keep their scope and blocked_by as they were in plan.md, or put the change in a new task"]);
+    }
     const { phases, lostDone } = mergeProgress(parsed.phases, s.phases);
     if (lostDone.length) throw new Refusal(`the new plan drops tasks that already started or finished: ${lostDone.join(", ")}`, ["keep them in plan.md"]);
     if (s.linear && isPublished(s.linear)) keepPublishedTickets(s.linear, phases);
@@ -13054,6 +13122,8 @@ function cmdPlanLoad(ctx, opts) {
     }
     s.phases = phases;
     s.planHash = hashText(planMd);
+    if (planOnly) s.planOnly = true;
+    else delete s.planOnly;
     if (proofs && proofsMd) s.endProofs = mergeProofs(s.endProofs, proofs, hashText(proofsMd));
     onPlanLoaded(s);
     if (replanning) {
@@ -13071,6 +13141,9 @@ Longest chain: ${chain.count} of ${chain.total} tasks (${chainText(chain.tasks)}
     const shared = scopeClashes(s.phases);
     const sharedLine = shared.length ? `
 Shared files: ${shared.length} pair${shared.length === 1 ? "" : "s"} of tasks cannot run side by side (${shared.slice(0, 3).map((c) => `${c.a} and ${c.b}: ${c.glob}`).join("; ")}${shared.length > 3 ? "; \u2026" : ""}). Narrow a scope, or have one task own the shared file.` : "";
+    const chained = ticketChains(s.phases);
+    const chainedLine = chained.length ? `
+Chained steps: ${chained.slice(0, 3).map((c) => `${c.ticket} is ${c.tasks.length} tasks in a row (${c.tasks.join(" \u2192 ")})`).join("; ")}${chained.length > 3 ? "; \u2026" : ""}. Fold them into one task, or cut them so they can run side by side.` : "";
     const clashes = crossPlanScopeWarnings(pc.ctx, s.slug, s.phases);
     const opus = allTasks(s).filter((x) => x.model === "opus");
     const small = levelOf(s) === "standard" ? allTasks(s).filter((x) => x.complexity === "simple").map((x) => x.id) : [];
@@ -13079,15 +13152,15 @@ Small tasks: ${small.join(", ")}. Fold each into the task it feeds unless it run
     const opusLine = opus.length ? `
 Opus builds: ${opus.map((x) => `${x.name} (${x.modelReason})`).join(", ")}.` : "";
     return {
-      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? " The re-plan is recorded for the pull request (give the reason with --call)." : ""}${chainLine2}${sharedLine}${smallLine}${opusLine}${[...clashes, ...proofs?.warnings ?? []].map((c) => `
-Warning: ${c}`).join("")}${planOnly ? "\nproofs.md was not read (--plan-only). Next: once the proofs are written and seen failing, cairn plan load loads both." : "\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed."}`,
-      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, ...shared.length ? { shared } : {}, ...small.length >= 2 ? { small } : {}, warnings: [...clashes, ...proofs?.warnings ?? []] }
+      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? " The re-plan is recorded for the pull request (give the reason with --call)." : ""}${chainLine2}${sharedLine}${chainedLine}${smallLine}${opusLine}${[...clashes, ...proofs?.warnings ?? []].map((c) => `
+Warning: ${c}`).join("")}${planOnly ? "\nproofs.md was not read (--plan-only). Next: once the proofs are written and seen failing, cairn plan load loads both." : earlyBuild(s) ? "\nNext: start the first tasks now (cairn task start --ready; they merge after the lock), see every proof fail (cairn prove), then cairn advance. No approval is needed." : "\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed."}`,
+      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, ...shared.length ? { shared } : {}, ...chained.length ? { chained } : {}, ...small.length >= 2 ? { small } : {}, warnings: [...clashes, ...proofs?.warnings ?? []] }
     };
   });
 }
 
 // plugins/cairn/cli/src/commands/tasks.ts
-import { existsSync as existsSync16 } from "node:fs";
+import { existsSync as existsSync17 } from "node:fs";
 import { basename as basename6, join as join22 } from "node:path";
 
 // plugins/cairn/cli/src/commands/phase.ts
@@ -13193,7 +13266,7 @@ ${buildText.trim()}` : buildText}`, data: { ran: tests.ran, ok: tests.ok, comman
 
 // plugins/cairn/cli/src/devstack.ts
 import { spawn as spawn2, spawnSync as spawnSync6 } from "node:child_process";
-import { existsSync as existsSync15 } from "node:fs";
+import { existsSync as existsSync16 } from "node:fs";
 import { join as join21 } from "node:path";
 var STACKS = [
   // plat (Supabase-compatible local stack): `plat dev` writes .plat/; `plat dev --drop` removes its containers and database volume.
@@ -13202,7 +13275,7 @@ var STACKS = [
 function teardownDevStacks(worktree, bin) {
   const lines = [];
   for (const s of STACKS) {
-    if (!existsSync15(join21(worktree, s.marker))) continue;
+    if (!existsSync16(join21(worktree, s.marker))) continue;
     const [cmd, ...args] = s.cmd;
     const r = spawnSync6(bin ? bin(cmd) : cmd, args, { cwd: worktree, encoding: "utf8", timeout: 18e4 });
     if (r.error?.code === "ENOENT") continue;
@@ -13210,10 +13283,10 @@ function teardownDevStacks(worktree, bin) {
   }
   return lines;
 }
-var hasDevStack = (worktree) => STACKS.some((s) => existsSync15(join21(worktree, s.marker)));
+var hasDevStack = (worktree) => STACKS.some((s) => existsSync16(join21(worktree, s.marker)));
 var q = (x) => `'${x.replace(/'/g, `'\\''`)}'`;
 function teardownInBackground(worktree, after, bin) {
-  const stops = STACKS.filter((s) => existsSync15(join21(worktree, s.marker))).map((s) => `(cd ${q(worktree)} && ${[bin ? bin(s.cmd[0]) : s.cmd[0], ...s.cmd.slice(1)].map(q).join(" ")}) >/dev/null 2>&1`);
+  const stops = STACKS.filter((s) => existsSync16(join21(worktree, s.marker))).map((s) => `(cd ${q(worktree)} && ${[bin ? bin(s.cmd[0]) : s.cmd[0], ...s.cmd.slice(1)].map(q).join(" ")}) >/dev/null 2>&1`);
   const script = [...stops, ...after.map((c) => `${c.map(q).join(" ")} >/dev/null 2>&1`)].join("; ");
   spawn2("sh", ["-c", script], { detached: true, stdio: "ignore" }).unref();
 }
@@ -13279,17 +13352,18 @@ function taskStart(pc, id, opts) {
       log(s, "fix reopened", "from review");
     }
     if (sl.status === "done") throw new Refusal(`task "${sl.name}" is already done`);
-    gate(s.stage === "execute" && !s.paused, s, "task start", opts, s.paused ? "the plan is paused" : `the plan is in ${s.stage}, not execute`);
+    const early = earlyBuild(s);
+    gate((s.stage === "execute" || early) && !s.paused, s, "task start", opts, s.paused ? "the plan is paused" : s.stage === "plan" ? "the plan is in plan, and tasks start there only once plan.md and proofs.md are both loaded (cairn plan load, not --plan-only)" : `the plan is in ${s.stage}, not execute`);
     const ready = readySet(s, cfg.maxParallel);
     const waiting = ready.waiting.find((w) => w.task.id === id);
     gate(ready.ready.some((x) => x.id === id), s, "task start", opts, waiting ? `task "${sl.name}" is waiting on ${waiting.on.join(", ")}` : `task "${sl.name}" is not in the current phase`, ["cairn ready"]);
     const base3 = git(["rev-parse", pb], plan2.worktree);
-    if (!existsSync16(path)) {
+    if (!existsSync17(path)) {
       if (branchExists(branch, plan2.worktree)) git(["worktree", "add", "-q", path, branch], plan2.worktree);
       else git(["worktree", "add", "-q", "-b", branch, path, pb], plan2.worktree);
       needsSetup = true;
     }
-    Object.assign(sl, { status: "in_progress", substep: "implementing", fixRound: 0, branch, worktree: path, base: sl.base ?? base3, startedAt: sl.startedAt ?? now(), level: sl.level ?? s.level, lean: sl.startedAt ? sl.lean : !fastLane(s) && levelOf(s) === "standard" || void 0 });
+    Object.assign(sl, { status: "in_progress", substep: "implementing", fixRound: 0, branch, worktree: path, base: sl.base ?? base3, startedAt: sl.startedAt ?? now(), ...early ? { earlyStart: true } : {}, level: sl.level ?? s.level, lean: sl.startedAt ? sl.lean : !fastLane(s) && levelOf(s) === "standard" || void 0 });
     const phase = s.phases.find((p) => p.tasks.includes(sl));
     if (phase.status === "pending") phase.status = "in_progress";
     log(s, "task started", sl.name);
@@ -13331,7 +13405,7 @@ function taskDone(pc, id, opts) {
   if (sl.status !== "in_progress" || !sl.branch) throw new Refusal(`task "${sl.name}" is not running`);
   const pb = pre.branch;
   const merged2 = branchExists(sl.branch, plan2.worktree) && gitOk(["merge-base", "--is-ancestor", sl.branch, pb], plan2.worktree);
-  const dirty = sl.worktree && existsSync16(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
+  const dirty = sl.worktree && existsSync17(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
   const tip = branchExists(sl.branch, plan2.worktree) ? git(["rev-parse", "--short", sl.branch], plan2.worktree) : void 0;
   const commits = tip && sl.base ? Number(git(["rev-list", "--count", `${sl.base}..${sl.branch}`], plan2.worktree)) : 0;
   const planDirty = git(["status", "--porcelain", "--", ".", `:!${planRelOf(plan2)}`], plan2.worktree);
@@ -13386,7 +13460,7 @@ function taskDone(pc, id, opts) {
       data: { phaseComplete: !left, stage: s.stage }
     };
   });
-  if (merged2 && sl.worktree && existsSync16(sl.worktree) && hasDevStack(sl.worktree) && process.env.CAIRN_SYNC_TEARDOWN !== "1") {
+  if (merged2 && sl.worktree && existsSync17(sl.worktree) && hasDevStack(sl.worktree) && process.env.CAIRN_SYNC_TEARDOWN !== "1") {
     teardownInBackground(sl.worktree, [
       ["git", "-C", plan2.worktree, "worktree", "remove", sl.worktree],
       ["git", "-C", plan2.worktree, "branch", "-d", sl.branch]
@@ -13394,7 +13468,7 @@ function taskDone(pc, id, opts) {
     r.message += "\nStopping the task's local stack and removing its worktree in the background.";
     return r;
   }
-  if (merged2 && sl.worktree && existsSync16(sl.worktree)) {
+  if (merged2 && sl.worktree && existsSync17(sl.worktree)) {
     for (const line of teardownDevStacks(sl.worktree)) r.message += `
 ${line}`;
     gitOk(["worktree", "remove", sl.worktree], plan2.worktree);
@@ -13411,6 +13485,8 @@ function preMergeChecks(pc, pre, sl, opts) {
   const { plan: plan2 } = pc;
   const pb = pre.branch;
   if (pre.paused) throw new Refusal("the plan is paused: let running steps finish", ["/cairn:resume continues"]);
+  if (earlyBuild(pre))
+    throw new Refusal(`task "${sl.name}" can't merge yet: the proofs are not locked`, ["see every proof fail (cairn prove), then cairn advance; the task merges after that"]);
   const locked = lockedFiles(pre.endProofs);
   const touched = locked.length && branchExists(sl.branch, plan2.worktree) ? git(["diff", "--name-only", `${pre.branch}...${sl.branch}`, "--", ...locked], plan2.worktree).split("\n").filter(Boolean) : [];
   if (touched.length)
@@ -13424,7 +13500,7 @@ function preMergeChecks(pc, pre, sl, opts) {
     const other = owner.name;
     throw new Refusal(`the plan branch is red from task ${other}'s merge: fix that first`, [`finish "${other}" (its fix brief carries the failing run), then merge this task`, `Full output: ${pre.lastRed.log}`]);
   }
-  const dirty = sl.worktree && existsSync16(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
+  const dirty = sl.worktree && existsSync17(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
   if (dirty) throw new Refusal("the task worktree has uncommitted changes", [`commit or discard them in ${sl.worktree}`]);
   const commits = sl.base ? Number(git(["rev-list", "--count", `${sl.base}..${sl.branch}`], plan2.worktree)) : 0;
   if (commits <= 0) throw new Refusal(`${sl.branch} has no commits since the task started`, ["the implementer commits its work on the task branch, in the task worktree"]);
@@ -13664,17 +13740,17 @@ The user merging it is the sign-off.${s.stage === "ship" ? " Next: cairn advance
 }
 
 // plugins/cairn/cli/src/commands/migrate.ts
-import { existsSync as existsSync17, lstatSync, mkdirSync as mkdirSync6, readdirSync as readdirSync8, renameSync as renameSync4, rmdirSync } from "node:fs";
+import { existsSync as existsSync18, lstatSync, mkdirSync as mkdirSync6, readdirSync as readdirSync8, renameSync as renameSync4, rmdirSync } from "node:fs";
 import { dirname as dirname5, join as join23 } from "node:path";
 var PAIRS = [
   [LEGACY_CAIRN_DIR, CAIRN_DIR],
   [LEGACY_DOCS_DIR, DOCS_DIR]
 ];
 function isCairns(root, old) {
-  if (old === LEGACY_CAIRN_DIR) return existsSync17(join23(root, old, "config.json"));
-  if (existsSync17(join23(root, old, "product"))) return true;
+  if (old === LEGACY_CAIRN_DIR) return existsSync18(join23(root, old, "config.json"));
+  if (existsSync18(join23(root, old, "product"))) return true;
   const plans = join23(root, old, "plans");
-  return existsSync17(plans) && readdirSync8(plans).some((n) => existsSync17(join23(plans, n, "state.json")));
+  return existsSync18(plans) && readdirSync8(plans).some((n) => existsSync18(join23(plans, n, "state.json")));
 }
 var legacyLayout = (root) => PAIRS.map(([old]) => old).filter((p) => isCairns(root, p));
 var tracked = (root, rel) => git(["ls-files", "--", rel], root) !== "";
@@ -13705,7 +13781,7 @@ function plan(root, old, next2, out) {
   for (const n of readdirSync8(join23(root, old))) plan(root, `${old}/${n}`, `${next2}/${n}`, out);
 }
 var prune = (root, dirs) => {
-  for (const d of [...dirs].reverse()) if (existsSync17(join23(root, d)) && !readdirSync8(join23(root, d)).length) rmdirSync(join23(root, d));
+  for (const d of [...dirs].reverse()) if (existsSync18(join23(root, d)) && !readdirSync8(join23(root, d)).length) rmdirSync(join23(root, d));
 };
 function cmdMigrate(ctx) {
   if (ctx.plan) throw new Refusal("run cairn migrate on the main branch, outside any plan");
@@ -13733,7 +13809,7 @@ function cmdMigrate(ctx) {
 }
 
 // plugins/cairn/cli/src/commands/context.ts
-import { existsSync as existsSync18 } from "node:fs";
+import { existsSync as existsSync19 } from "node:fs";
 import { join as join24 } from "node:path";
 var CONTEXT_FILES = ["CLAUDE.md", "AGENTS.md"];
 var BLOCK3 = /<!--\s*cairn:context\s+([0-9a-f]{7,40})\s+(\d{4}-\d{2}-\d{2})\s*-->([\s\S]*?)<!--\s*\/cairn:context\s*-->/;
@@ -13759,17 +13835,17 @@ function contextStatus(top) {
   const head = git(["rev-parse", "--short", "HEAD"], top);
   const known = !!b && gitOk(["merge-base", "--is-ancestor", b.sha, "HEAD"], top);
   return {
-    config: [".cairn/config.json", ".sdlc/config.json"].some((f) => existsSync18(join24(top, f))),
-    reviewRules: existsSync18(join24(top, "REVIEW.md")),
+    config: [".cairn/config.json", ".sdlc/config.json"].some((f) => existsSync19(join24(top, f))),
+    reviewRules: existsSync19(join24(top, "REVIEW.md")),
     block: b ? {
       file: b.file,
       sha: b.sha,
       date: b.date,
       lines: b.lines,
       behind: known ? Number(git(["rev-list", "--count", `${b.sha}..HEAD`], top)) : null,
-      gone: namedPaths(b.body).filter((p) => !existsSync18(join24(top, p)))
+      gone: namedPaths(b.body).filter((p) => !existsSync19(join24(top, p)))
     } : null,
-    target: b?.file ?? CONTEXT_FILES.find((f) => existsSync18(join24(top, f))) ?? CONTEXT_FILES[0],
+    target: b?.file ?? CONTEXT_FILES.find((f) => existsSync19(join24(top, f))) ?? CONTEXT_FILES[0],
     stampLine: openLine(head, (/* @__PURE__ */ new Date()).toLocaleDateString("en-CA"))
   };
 }
@@ -13969,7 +14045,7 @@ function cmdResume(ctx, slug, opts) {
 }
 
 // plugins/cairn/cli/src/commands/hooks.ts
-import { appendFileSync as appendFileSync2, existsSync as existsSync19, readFileSync as readFileSync10, realpathSync as realpathSync3 } from "node:fs";
+import { appendFileSync as appendFileSync2, existsSync as existsSync20, readFileSync as readFileSync10, realpathSync as realpathSync3 } from "node:fs";
 import { dirname as dirname6, isAbsolute as isAbsolute2, join as join26, relative as relative4, resolve as resolve3 } from "node:path";
 
 // plugins/cairn/hooks/mod/guard-rules.ts
@@ -14341,7 +14417,7 @@ function landing(path, cwd) {
   const parts = abs.split("/");
   for (let cut = parts.length; cut >= 1; cut--) {
     const head = parts.slice(0, cut).join("/") || "/";
-    if (!existsSync19(head)) continue;
+    if (!existsSync20(head)) continue;
     const rest = parts.slice(cut).filter((x) => x !== "" && x !== ".");
     if (rest.includes("..")) return void 0;
     return [realpathSync3(head).replace(/\/$/, ""), ...rest].join("/");
@@ -14382,7 +14458,7 @@ function exportPath(envFile = process.env.CLAUDE_ENV_FILE) {
   try {
     const line = `export PATH='${join26(pluginRoot(), "cli", "bin").replaceAll("'", "'\\''")}':"$PATH"
 `;
-    if (existsSync19(envFile) && readFileSync10(envFile, "utf8").includes(line)) return;
+    if (existsSync20(envFile) && readFileSync10(envFile, "utf8").includes(line)) return;
     appendFileSync2(envFile, line);
   } catch {
   }
@@ -14392,7 +14468,7 @@ function mergedLines(ctx) {
     const line = (title) => `cairn: ${title}'s pull request is merged; run /cairn:next to mark its Linear issues Done.`;
     if (ctx.plan) {
       const dir = ctx.plan.dir;
-      const s = dir && existsSync19(join26(dir, "state.json")) ? loadState(dir) : void 0;
+      const s = dir && existsSync20(join26(dir, "state.json")) ? loadState(dir) : void 0;
       return s && awaitsDone(ctx, s, true) ? line(s.title) : "";
     }
     return listPlans(ctx).filter((r) => r.worktree && awaitsDone(ctx, r.state, true)).map((r) => line(r.state.title)).join("\n");
@@ -14404,7 +14480,7 @@ function hookSessionStart(input) {
   exportPath();
   const ctx = context(input.cwd ?? process.cwd());
   const owed = mergedLines(ctx);
-  if (ctx.plan?.dir && existsSync19(join26(ctx.plan.dir, "state.json"))) {
+  if (ctx.plan?.dir && existsSync20(join26(ctx.plan.dir, "state.json"))) {
     const pc = planCtx(ctx);
     const s = loadState(pc.plan.dir);
     if (s.stage === "closed") return startOut("", owed, indexFor(ctx), contextLine(ctx.top));
@@ -14433,7 +14509,7 @@ var ANNOUNCES = [
 ];
 function lastAssistantText(input) {
   if (typeof input.last_assistant_message === "string") return input.last_assistant_message;
-  if (!input.transcript_path || !existsSync19(input.transcript_path)) return "";
+  if (!input.transcript_path || !existsSync20(input.transcript_path)) return "";
   const lines = readFileSync10(input.transcript_path, "utf8").trimEnd().split("\n");
   for (let i = lines.length - 1; i >= 0 && i >= lines.length - 50; i--) {
     try {
@@ -14451,7 +14527,7 @@ function lastAssistantText(input) {
 function hookStop(input) {
   if (input.stop_hook_active) return "";
   const ctx = context(input.cwd ?? process.cwd());
-  if (!ctx.plan?.dir || !existsSync19(join26(ctx.plan.dir, "state.json"))) return "";
+  if (!ctx.plan?.dir || !existsSync20(join26(ctx.plan.dir, "state.json"))) return "";
   const s = loadState(ctx.plan.dir);
   if (s.stage === "closed" || s.paused) return "";
   const text = lastAssistantText(input).trim();
@@ -14471,9 +14547,9 @@ function hookPostEdit(input) {
 function driftFor(file, cwd) {
   const abs = isAbsolute2(file) ? file : resolve3(cwd ?? process.cwd(), file);
   let dir = dirname6(abs);
-  while (!existsSync19(dir) && dirname6(dir) !== dir) dir = dirname6(dir);
+  while (!existsSync20(dir) && dirname6(dir) !== dir) dir = dirname6(dir);
   const ctx = context(dir);
-  if (!ctx.plan?.dir || !existsSync19(join26(ctx.plan.dir, "state.json"))) return "";
+  if (!ctx.plan?.dir || !existsSync20(join26(ctx.plan.dir, "state.json"))) return "";
   const rel = relative4(ctx.top, abs);
   if (rel.startsWith("..") || isAbsolute2(rel)) return "";
   if (isCairnPath(rel) || rel === ".cairn/work" || rel.startsWith(".cairn/work/")) return "";
@@ -14510,7 +14586,7 @@ function driftFor(file, cwd) {
 // plugins/cairn/cli/src/commands/milestone.ts
 import { spawn as spawn3, spawnSync as spawnSync8 } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync as appendFileSync3, closeSync as closeSync5, existsSync as existsSync21, mkdirSync as mkdirSync7, openSync as openSync5, readdirSync as readdirSync10, readSync as readSync3, writeSync as writeSync2 } from "node:fs";
+import { appendFileSync as appendFileSync3, closeSync as closeSync5, existsSync as existsSync22, mkdirSync as mkdirSync7, openSync as openSync5, readdirSync as readdirSync10, readSync as readSync3, writeSync as writeSync2 } from "node:fs";
 import { join as join28 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
@@ -14617,7 +14693,7 @@ function briefText(r, stageOf2 = () => void 0) {
 }
 
 // plugins/cairn/cli/src/sessions.ts
-import { closeSync as closeSync4, existsSync as existsSync20, fstatSync as fstatSync2, openSync as openSync4, readdirSync as readdirSync9, readFileSync as readFileSync11, readSync as readSync2, statSync as statSync3 } from "node:fs";
+import { closeSync as closeSync4, existsSync as existsSync21, fstatSync as fstatSync2, openSync as openSync4, readdirSync as readdirSync9, readFileSync as readFileSync11, readSync as readSync2, statSync as statSync3 } from "node:fs";
 import { homedir } from "node:os";
 import { join as join27 } from "node:path";
 var TAIL_BYTES = 64 * 1024;
@@ -14693,7 +14769,7 @@ function transcriptOf(sessionId) {
   }
   for (const d of dirs) {
     const f = join27(root, d, `${sessionId}.jsonl`);
-    if (existsSync20(f)) return f;
+    if (existsSync21(f)) return f;
   }
   return void 0;
 }
@@ -14763,7 +14839,7 @@ function change(ctx, slug, fn) {
 }
 function load(ctx, slug) {
   const dir = dirOf(ctx);
-  const all = existsSync21(dir) ? readdirSync10(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")) : [];
+  const all = existsSync22(dir) ? readdirSync10(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")) : [];
   const pick = slug ?? (all.length === 1 ? all[0] : void 0);
   if (!pick) throw all.length ? new Refusal(`several milestone runs exist: ${all.join(", ")}`, ["name one: cairn milestone status <slug>"]) : new Refusal("no milestone run has been set up in this repo", ['/cairn:milestone "<milestone name>" writes the brief']);
   const text = readText(fileOf(ctx, pick));
@@ -15381,7 +15457,7 @@ The user merging it is the sign-off for ${r.milestone}.`, data: { url, draft, ti
 }
 
 // plugins/cairn/cli/src/main.ts
-var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "ready", "clear", "unproven", "blocks-milestone", "plan-only", "fresh"]);
+var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "ready", "clear", "unproven", "failed", "blocks-milestone", "plan-only", "fresh"]);
 var REPEATABLE = /* @__PURE__ */ new Set(["where", "for"]);
 function parseArgs(argv, cwd = process.cwd()) {
   const pos = [];
@@ -15423,7 +15499,7 @@ ${v}` : v;
 var USAGE6 = `cairn: plan state for the agent-driven lifecycle. See references/cli.md.
   next | status [--all] [--json [--full]] | new <slug> --title "\u2026" [--level \u2026] [--proofs | --no-proofs] [--from <branch> | --after <plan>] | product init | decide "<q>" "<a>" [--why] | decide --file <path>
   approve prd | pr body|open|not-done | level mvp|standard|polished [--human] | advance [--to <stage>] | plan load [--replan] [--plan-only] | ready
-  prove [<id>...] [--task <id>] [--here] [--unproven] | prove load | prove list | prove judge <id> pass|fail | prove add <id> --covers \u2026 --run "\u2026" --files \u2026 [--corrects <wrong-id>]
+  prove [<id>...] [--task <id>] [--here] [--unproven] [--failed] | prove load | prove list | prove judge <id> pass|fail | prove add <id> --covers \u2026 --run "\u2026" --files \u2026 [--corrects <wrong-id>]
   task start|step|done|merge <id> | task brief <id> [--role build|review|security|fix] [--again] | task report <id> <path> | review record <task-id|branch> <path> | test | step <name> [--count N] | phase finish | evidence verify|review pass|fail | evidence phase | drift ack <path>|--all
   suggest add|list|resolve|merge|decline \u2026
   index | pause [--now] | resume [<slug>] | close | render | records | migrate | context (the project context block, config and review rules)

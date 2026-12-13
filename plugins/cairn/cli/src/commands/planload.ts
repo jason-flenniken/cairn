@@ -1,6 +1,6 @@
 import type { Ctx } from '../locate.ts';
 import { mergeProgress, parsePlan } from '../plan-parse.ts';
-import { allTasks, chainText, criticalPath, scopeClashes } from '../ready.ts';
+import { allTasks, chainText, criticalPath, earlyBuild, scopeClashes, ticketChains } from '../ready.ts';
 import { crossPlanScopeWarnings } from './status.ts';
 import { levelOf, log, setStage } from '../state.ts';
 import { hashText, readText, Refusal } from '../util.ts';
@@ -44,6 +44,14 @@ export function cmdPlanLoad(ctx: Ctx, opts: Opts): Result {
     if (!['plan', 'execute', 'verify', 'review'].includes(s.stage)) throw new Refusal(`a plan can't be loaded in ${s.stage}`);
     const keptId = s.log.some((l) => l.event === 'escalated') ? allTasks(s).find((x) => x.id === 'fix' || x.id === 'change')?.id : undefined;
     if (keptId && !parsed.phases.some((p) => p.tasks.some((x) => x.id === keptId))) throw new Refusal(`the new plan drops the "${keptId}" task that escalate kept`, [`keep a task with id "${keptId}" in plan.md`]);
+    // Tasks that started before the lock are being built from the plan as it was: a reload may not move them.
+    if (!replanning) {
+      const next = new Map(parsed.phases.flatMap((p) => p.tasks).map((x) => [x.id, x]));
+      const same = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
+      const moved = allTasks(s).filter((x) => x.status !== 'pending' && next.has(x.id) && !(same(x.scope, next.get(x.id)!.scope) && same(x.blockedBy, next.get(x.id)!.blockedBy)));
+      if (moved.length)
+        throw new Refusal(`the new plan changes the scope or blockers of tasks that already started: ${moved.map((x) => x.id).join(', ')}`, ['keep their scope and blocked_by as they were in plan.md, or put the change in a new task']);
+    }
     const { phases, lostDone } = mergeProgress(parsed.phases, s.phases);
     if (lostDone.length) throw new Refusal(`the new plan drops tasks that already started or finished: ${lostDone.join(', ')}`, ['keep them in plan.md']);
     // Each task builds one ticket, so a ticket's status in Linear can move when its own tasks do.
@@ -64,6 +72,8 @@ export function cmdPlanLoad(ctx: Ctx, opts: Opts): Result {
     }
     s.phases = phases;
     s.planHash = hashText(planMd);
+    if (planOnly) s.planOnly = true;
+    else delete s.planOnly;
     if (proofs && proofsMd) s.endProofs = mergeProofs(s.endProofs, proofs, hashText(proofsMd));
     onPlanLoaded(s);
     if (replanning) {
@@ -84,6 +94,11 @@ export function cmdPlanLoad(ctx: Ctx, opts: Opts): Result {
     const sharedLine = shared.length
       ? `\nShared files: ${shared.length} pair${shared.length === 1 ? '' : 's'} of tasks cannot run side by side (${shared.slice(0, 3).map((c) => `${c.a} and ${c.b}: ${c.glob}`).join('; ')}${shared.length > 3 ? '; …' : ''}). Narrow a scope, or have one task own the shared file.`
       : '';
+    // One ticket cut into steps that wait on each other: each step costs a builder, a review and a merge, and none runs beside the others.
+    const chained = ticketChains(s.phases);
+    const chainedLine = chained.length
+      ? `\nChained steps: ${chained.slice(0, 3).map((c) => `${c.ticket} is ${c.tasks.length} tasks in a row (${c.tasks.join(' → ')})`).join('; ')}${chained.length > 3 ? '; …' : ''}. Fold them into one task, or cut them so they can run side by side.`
+      : '';
     const clashes = crossPlanScopeWarnings(pc.ctx, s.slug, s.phases);
     const opus = allTasks(s).filter((x) => x.model === 'opus');
     // Each task costs a worktree, a builder and a merge: at Standard, small ones are better folded into a neighbour.
@@ -91,8 +106,8 @@ export function cmdPlanLoad(ctx: Ctx, opts: Opts): Result {
     const smallLine = small.length >= 2 ? `\nSmall tasks: ${small.join(', ')}. Fold each into the task it feeds unless it runs beside real work.` : '';
     const opusLine = opus.length ? `\nOpus builds: ${opus.map((x) => `${x.name} (${x.modelReason})`).join(', ')}.` : '';
     return {
-      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? ' The re-plan is recorded for the pull request (give the reason with --call).' : ''}${chainLine}${sharedLine}${smallLine}${opusLine}${[...clashes, ...(proofs?.warnings ?? [])].map((c) => `\nWarning: ${c}`).join('')}${planOnly ? '\nproofs.md was not read (--plan-only). Next: once the proofs are written and seen failing, cairn plan load loads both.' : '\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed.'}`,
-      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, ...(shared.length ? { shared } : {}), ...(small.length >= 2 ? { small } : {}), warnings: [...clashes, ...(proofs?.warnings ?? [])] },
+      message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? ' The re-plan is recorded for the pull request (give the reason with --call).' : ''}${chainLine}${sharedLine}${chainedLine}${smallLine}${opusLine}${[...clashes, ...(proofs?.warnings ?? [])].map((c) => `\nWarning: ${c}`).join('')}${planOnly ? '\nproofs.md was not read (--plan-only). Next: once the proofs are written and seen failing, cairn plan load loads both.' : earlyBuild(s) ? '\nNext: start the first tasks now (cairn task start --ready; they merge after the lock), see every proof fail (cairn prove), then cairn advance. No approval is needed.' : '\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed.'}`,
+      data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, ...(shared.length ? { shared } : {}), ...(chained.length ? { chained } : {}), ...(small.length >= 2 ? { small } : {}), warnings: [...clashes, ...(proofs?.warnings ?? [])] },
     };
   });
 }

@@ -13,7 +13,7 @@ import { freePort, runSetup, startServer, stopServer } from '../proofenv.ts';
 import { changesSince } from './merge.ts';
 import { workDir } from './brief.ts';
 
-const USAGE = 'usage: cairn prove [<id>...] [--task <id>] [--here] [--unproven] | prove load | prove list [--json] | prove judge <id> pass|fail [--note "…"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "…"] [--corrects <wrong-id>] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
+const USAGE = 'usage: cairn prove [<id>...] [--task <id>] [--here] [--unproven] [--failed] | prove load | prove list [--json] | prove judge <id> pass|fail [--note "…"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "…"] [--corrects <wrong-id>] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
 
 export type ProofState = 'green' | 'red' | 'not run' | 'stale' | 'changed' | 'unjudged' | 'judged fail';
 
@@ -55,6 +55,28 @@ export function proofState(p: EndProof, wt: string, planRel: string, baseMerges:
   if (p.shots?.length && !r.judged) return { state: 'unjudged', why: 'its screenshots have no verdict' };
   if (r.judged?.result === 'fail') return { state: 'judged fail', why: `the screenshots were judged wrong${r.judged.note ? `: ${r.judged.note}` : ''}` };
   return { state: 'green', why: '' };
+}
+
+/**
+ * Why the proofs do not let the plan leave Check. Looser than `proofProblems` in one way: a proof that passed (and had
+ * its screenshots judged right) on a commit at or after the end of the build still counts when only the code has
+ * changed since, so a fix in Check reruns the proofs it was for and not the whole set. Ship runs them all once more.
+ */
+export function proofCheckProblems(pc: PlanCtx, s: State): string[] {
+  if (!proofsActive(s)) return [];
+  const list = s.endProofs?.list ?? [];
+  if (!list.length) return ['no proofs are loaded'];
+  const rel = planRelOf(pc.plan);
+  const wt = pc.plan.worktree;
+  return list.flatMap((p) => {
+    if (p.retired) return [];
+    const st = proofState(p, wt, rel, s.baseMerges ?? []);
+    if (st.state === 'green') return [];
+    const r = p.last;
+    const sinceBuild =
+      st.state === 'stale' && !!s.buildEnd && !!r?.head && r.result === 'pass' && r.files === filesHash(wt, p.files) && gitOk(['merge-base', '--is-ancestor', s.buildEnd, r.head], wt) && (!p.shots?.length || r.judged?.result === 'pass');
+    return sinceBuild ? [] : [`${p.id} is ${st.state}: ${st.why}`];
+  });
 }
 
 /** Why the plan's proofs do not yet show the end state; empty when every proof is green on the current code. */
@@ -241,6 +263,10 @@ function cmdRun(pc: PlanCtx, ctx: Ctx, pos: string[], opts: Opts): Result {
         if (p.expect === 'pass') return p.last?.result === 'pass' && p.last.files === h ? skip(p, `already seen passing, not re-run (to run it again: cairn prove ${p.id})`) : true;
         return p.seenRed === h ? skip(p, `already seen failing, not re-run (to run it again: cairn prove ${p.id})`) : true;
       });
+  }
+  if (opts.failed) {
+    // After a fix: only the proofs that were red, or whose screenshots were judged wrong.
+    pick = pick.filter((p) => (p.last?.result === 'fail' || p.last?.judged?.result === 'fail' ? true : skip(p, 'not failing, not re-run')));
   }
   if (opts.unproven) {
     const rel = planRelOf(pc.plan);

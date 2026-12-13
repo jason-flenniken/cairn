@@ -103,6 +103,8 @@ export interface Task {
   status: TaskStatus;
   substep?: Substep;
   fixRound: number;
+  /** Started while the proofs were still being seen failing, before the plan locked. */
+  earlyStart?: boolean;
   note?: string;
   branch?: string;
   worktree?: string;
@@ -314,6 +316,10 @@ export interface State {
   lastRed?: { at: string; log: string; failing: string[]; task?: string };
   /** The commit the last green full-suite run (not a quick one) ran on; Check's pass needs it to cover the current code. */
   lastGreen?: { commit: string; at: string };
+  /** The last `plan load` read plan.md alone (`--plan-only`): the proofs in state may be behind proofs.md. */
+  planOnly?: boolean;
+  /** The plan branch's commit when the build ended and Check began. A proof that passed at or after it counts in Check. */
+  buildEnd?: string;
   /** Present only on plans that pulled Linear issues in (`cairn linear import`). */
   linear?: LinearLink;
   log: LogEntry[];
