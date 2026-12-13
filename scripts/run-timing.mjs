@@ -85,6 +85,10 @@ function builders(mainTranscript) {
   if (!existsSync(dir)) return console.log(`\nNo subagent transcripts at ${dir}`);
   const kinds = [['stack start', /plat dev(?! --drop)|supabase start|docker compose up/], ['waiting on a background run', /\bsleep \d|\buntil /], ['simulator and browser runs', /maestro|playwright/], ['tests, lint, typecheck', /\b(npm|pnpm|yarn|bun) (run )?(test|lint|typecheck)|vitest|jest|node --test/]];
   const tot = new Map(kinds.map(([k]) => [k, [0, 0]]));
+  // What a wait was for: the wait command's own text, else the last command the builder put in the background.
+  const waitKinds = [['a proof run', /cairn(\.mjs)? prove|proofs?\//], ['simulator or browser', /maestro|playwright|simctl/], ['tests, lint, typecheck', /\b(npm|pnpm|yarn|bun) (run )?(test|lint|typecheck)|vitest|jest|node --test|tsc\b/], ['stack or server', /plat dev|supabase|docker|npm run (web|dev|start)|expo|curl|localhost|lsof/]];
+  const waitOf = (cmd, bg) => (waitKinds.find(([, re]) => re.test(cmd)) ?? waitKinds.find(([, re]) => re.test(bg)) ?? ['other'])[0];
+  const waits = new Map();
   const firstEdit = [];
   let count = 0;
   for (const f of readdirSync(dir).filter((x) => x.endsWith('.jsonl'))) {
@@ -93,7 +97,7 @@ function builders(mainTranscript) {
     if (!/implementer$/.test(meta.agentType ?? '')) continue;
     count++;
     const uses = new Map();
-    let t0, edit;
+    let t0, edit, bg = '';
     for (const line of readFileSync(join(dir, f), 'utf8').split('\n')) {
       let r;
       try { r = JSON.parse(line); } catch { continue; }
@@ -103,11 +107,19 @@ function builders(mainTranscript) {
       t0 ??= ts;
       for (const b of c) {
         if (b.type === 'tool_use' && (b.name === 'Edit' || b.name === 'Write')) edit ??= ts - t0;
-        if (b.type === 'tool_use' && b.name === 'Bash') uses.set(b.id, [ts, b.input?.command ?? '']);
+        if (b.type === 'tool_use' && b.name === 'Bash') {
+          uses.set(b.id, [ts, b.input?.command ?? '', bg]);
+          if (b.input?.run_in_background) bg = b.input.command ?? '';
+        }
         if (b.type === 'tool_result' && uses.has(b.tool_use_id)) {
-          const [st, cmd] = uses.get(b.tool_use_id);
+          const [st, cmd, bgThen] = uses.get(b.tool_use_id);
           const k = kinds.find(([, re]) => re.test(cmd));
           if (k) { const v = tot.get(k[0]); v[0]++; v[1] += ts - st; }
+          if (k?.[0] === 'waiting on a background run') {
+            const w = waitOf(cmd, bgThen);
+            const v = waits.get(w) ?? waits.set(w, { calls: 0, ms: 0, who: new Set() }).get(w);
+            v.calls++; v.ms += ts - st; v.who.add(f);
+          }
         }
       }
     }
@@ -115,6 +127,10 @@ function builders(mainTranscript) {
   }
   console.log(`\nBuilders (${count} runs), time inside commands:`);
   for (const [k, [calls, ms]] of tot) console.log(`  ${k.padEnd(30)} ${String(calls).padStart(4)} calls  ${hm(ms / 60000)}`);
+  if (waits.size) {
+    console.log('  waits, by what was being waited on:');
+    for (const [k, v] of [...waits].sort((a, b) => b[1].ms - a[1].ms)) console.log(`    ${k.padEnd(28)} ${String(v.calls).padStart(4)} calls  ${hm(v.ms / 60000).padStart(4)}  ${v.who.size} builders`);
+  }
   firstEdit.sort((a, b) => a - b);
   if (firstEdit.length) console.log(`  start → first edit: median ${Math.round(firstEdit[firstEdit.length >> 1] / 1000)}s over ${firstEdit.length} builders`);
 }

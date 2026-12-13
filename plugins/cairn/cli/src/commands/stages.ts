@@ -1,5 +1,6 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { commitPath, git } from '../git.ts';
+import { commitPath, git, gitOk, gitTry } from '../git.ts';
 import { planRelOf, type Ctx } from '../locate.ts';
 import { allTasks, currentPhase } from '../ready.ts';
 import { nextFor } from '../render.ts';
@@ -10,7 +11,7 @@ import { CliError, hashText, now, readText, Refusal } from '../util.ts';
 import type { ProofIO } from '../proof.ts';
 import { addHardening, docProblems, gate, mutate, planCtx, planFile, recordProblems, requireHumanProof, reusedRun, runTests, suiteGreenAtHead, testsGate, type Opts, type PlanCtx, type Result, type TestRun } from '../shared.ts';
 import { closeMemory } from './memory.ts';
-import { proofApprovalProblems, proofProblems, proofSummary } from './prove.ts';
+import { proofApprovalProblems, proofCheckProblems, proofSummary } from './prove.ts';
 import { filesHash } from '../endproofs.ts';
 import { fastLane } from './fix.ts';
 import { collectSuggestions, MAX_OPEN_PER_PLAN } from './suggest.ts';
@@ -231,6 +232,24 @@ function lockPlan(pc: PlanCtx, s: State, opts: Opts): void {
   log(s, 'plan locked', `${s.phases.length} phases, ${s.endProofs?.list.length ?? 0} proofs`);
 }
 
+/**
+ * Tasks that started before the lock were cut from the plan branch while proofs were still being fixed. Bring the plan
+ * branch into each one's worktree so the builder runs the locked proof files. Returns the tasks it could not update.
+ */
+function refreshEarlyTasks(pc: PlanCtx, s: State): string[] {
+  const failed: string[] = [];
+  for (const t of allTasks(s)) {
+    if (!t.earlyStart || t.status !== 'in_progress' || !t.worktree || !existsSync(t.worktree)) continue;
+    if (gitOk(['merge-base', '--is-ancestor', s.branch, 'HEAD'], t.worktree)) continue;
+    const m = gitTry(['merge', '--no-edit', s.branch], t.worktree);
+    if (!m.ok) {
+      gitTry(['merge', '--abort'], t.worktree);
+      failed.push(t.id);
+    }
+  }
+  return failed;
+}
+
 export function cmdAdvance(ctx: Ctx, opts: Opts): Result {
   const pc = planCtx(ctx);
   const decisions = readText(planFile(pc, 'decisions.md')) ?? '';
@@ -241,6 +260,7 @@ export function cmdAdvance(ctx: Ctx, opts: Opts): Result {
   const tests = closing ? (suiteGreenAtHead(pc) ? reusedRun(pc.cfg) : runTests(pc.cfg, pc.plan.worktree)) : undefined;
   const followups: FollowupInfo[] | undefined = closing && pre.linear ? followupsFor(pc, pre.slug) : undefined;
   let to: Stage | undefined;
+  let stale: string[] = [];
   const r = mutate(pc, undefined, (s) => {
     to = nextStage(s);
     if (!to || s.stage === 'learn') throw new Refusal(s.stage === 'learn' ? 'use `cairn close` to finish the plan' : 'the plan is closed');
@@ -260,6 +280,7 @@ export function cmdAdvance(ctx: Ctx, opts: Opts): Result {
         break;
       case 'plan':
         lockPlan(pc, s, opts);
+        stale = refreshEarlyTasks(pc, s);
         break;
       case 'execute':
         gate(s.phases.every((p) => p.status === 'done'), s, 'advance', opts, 'not every phase is finished', ['cairn phase finish']);
@@ -267,7 +288,8 @@ export function cmdAdvance(ctx: Ctx, opts: Opts): Result {
       case 'verify':
         gate(s.evidence.verify?.result === 'pass', s, 'advance', opts, 'verification has not passed', ['cairn evidence verify pass --note "…"']);
         {
-          const proofs = proofProblems(pc, s);
+          // After a fix in Check only the proofs it was for run again; the full set runs once on the final code, in Ship.
+          const proofs = proofCheckProblems(pc, s);
           gate(!proofs.length, s, 'advance', opts, `the proofs do not show the end state: ${proofs.join('; ')}`, ['cairn prove (and judge any screenshots), fixing until every proof is green'], 'what');
         }
         break;
@@ -292,7 +314,10 @@ export function cmdAdvance(ctx: Ctx, opts: Opts): Result {
     }
     log(s, 'advanced', to);
     if (to === 'closed') return { message: `Closed "${s.title}". The record is ${join(pc.plan.dir, 'RECORD.md')}.` };
-    return { message: `Moved to ${to}. ${nextFor(s).text}` };
+    const running = to === 'execute' ? allTasks(s).filter((x) => x.status === 'in_progress').map((x) => x.id) : [];
+    const early = running.length ? ` Already building: ${running.join(', ')}.` : '';
+    const behind = stale.length ? ` Could not bring the locked proofs into ${stale.join(', ')}: in each task worktree, commit and run git merge ${s.branch}.` : '';
+    return { message: `Moved to ${to}.${early}${behind} ${nextFor(s).text}` };
   });
   if (pc.cfg.autoCommit) commitPath(pc.plan.worktree, planRelOf(pc.plan), `cairn(${pc.plan.slug}): advance to ${to}`);
   return to === 'closed' ? closeMemory(pc, r) : r;
