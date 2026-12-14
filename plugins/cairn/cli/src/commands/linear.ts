@@ -645,6 +645,12 @@ export function onPrdApproved(pc: PlanCtx, s: State, prdMd: string): void {
 
 /** Moves between stages: In Progress at execute, In Review and the PR link at ship, follow-ups and a project update at close. */
 export function onAdvance(pc: PlanCtx, s: State, from: State['stage'], to: State['stage'], opts: Opts, followups?: FollowupInfo[]): void {
+  // A pass over notes has no Linear issues, but in a repo set up for Linear its follow-ups (notes too big for the
+  // pass among them) are filed there at close, as for any plan linked to Linear.
+  if (!s.linear && s.source === 'notes' && to === 'closed') {
+    const cfg = linearConfig(pc.cfg);
+    if (cfg) s.linear = emptyLink(cfg.team);
+  }
   const l = s.linear;
   if (!l) return;
   const cfg = linearConfig(pc.cfg);

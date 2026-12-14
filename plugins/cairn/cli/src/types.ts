@@ -305,6 +305,8 @@ export interface State {
   repro?: { cmd: string; tail: string; at: string };
   /** A quick plan's goal, given when it starts: what changes and what must stay as it is. */
   intent?: { text: string; at: string };
+  /** `notes`: a pass over the user's own notes (/cairn:pass), kept in the plan folder as notes.md. */
+  source?: 'notes';
   configHash?: string;
   /** The setup, test and build commands the user last approved, shown as old → new when they change. */
   approvedCommands?: { setup?: string; test?: string; build?: string; proofSetup?: string; proofServer?: string };

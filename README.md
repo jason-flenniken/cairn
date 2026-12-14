@@ -136,6 +136,7 @@ When you're unsure what to do, run **`/cairn:next`**. It does the one correct ne
 | `/cairn:status` | Shows every plan: stage, what's done, what's next, what's blocked, what's waiting on you. |
 | `/cairn:pause` / `/cairn:resume` | Pauses cleanly with a handoff note, and later picks up exactly there. |
 | `/cairn:fix <bug>` | The short lane for one bug: failing repro first, then the fix, then a short record. |
+| `/cairn:pass <notes or file>` | A polish pass over your own testing notes: each note becomes a bug fix or a change on one list you approve, notes too big for a pass go to Linear, and the rest builds hands-off to one pull request with Standard rules. |
 | `/cairn:quick <change>` | The short lane for a small change that is not a bug: a stated intent, one task, one review, a short record. No PRD. `/cairn:new` offers it when a short read of the code shows the work is small. |
 | `/cairn:new <issues>` | Starts a plan from Linear issues: `SAV-100` (an epic), `SAV-101,SAV-102`, a Linear issue URL, `milestone:"…"` or `project:"…"` (`--from-linear` in front still works). See [Linear](#linear). |
 | `/cairn:spec [<issues> or <file>]` | Turns a product brainstorm (this conversation, pasted text or a file) into cairn-ready Linear epics and sub-issues, or makes existing tickets cairn-ready. See [Specced tickets](#specced-tickets). |
@@ -487,6 +488,16 @@ The guards and approval proof aren't a sandbox (see Trust model above). The sand
 - **Resume** (`/cairn:resume`, or the pane's Resume button) gives a short recap and continues with only the unfinished steps.
 - **Fresh start after a long wait.** The model's cache of the conversation lasts about an hour. Come back later than that and the next turn re-sends the whole conversation, often 300K tokens, at the higher write price. So when a session working on a plan has sat idle over an hour and holds more than 120K tokens, the mod starts a fresh conversation instead: it clears, runs `/cairn:resume <plan>` (everything the plan needs is on disk), then sends what you typed, or the pane approval, into the new conversation. A toast says it happened. Under an hour, or with a small conversation, the session simply continues.
 - **Setup notice.** At session start, if your plugins and MCP servers already fill more than 60K tokens before any work, a toast says so once: that load is re-read on every turn.
+
+## Polish passes
+
+The build gets you a foundation. Then you use the app yourself and write down what's broken and what should change. `/cairn:pass` takes those notes, pasted or as a file, and turns them into one pull request:
+
+1. **One list to approve.** cairn reads each note and the code it points at, then sorts it. A **bug** becomes a fix; a bug in logic or data (a wrong total, lost data, a crash) gets a failing test first. A **change** to a flow, screen or copy becomes a requirement with a check you'd recognise. A note it can't read gets its best guess as an `Assumed:` line. A note **too big for a pass** (a new feature, a rework across screens) is moved out. You approve or revise that list. It is the PRD, and the only approval.
+2. **Hands-off build.** Standard rules and no proofs. Tasks are grouped by screen or area, and the branch review checks every note's check.
+3. **Moved-out notes** become follow-ups. In a repo set up for Linear, they're filed there when the pass closes, so you can spec them later with `/cairn:spec` or `/cairn:new`.
+
+There is no discover interview and no level question: the notes are the discovery.
 
 ## The bug-fix lane
 

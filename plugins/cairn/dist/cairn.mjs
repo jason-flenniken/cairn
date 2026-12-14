@@ -10288,6 +10288,10 @@ function onPrdApproved(pc, s, prdMd) {
   }
 }
 function onAdvance(pc, s, from, to, opts, followups) {
+  if (!s.linear && s.source === "notes" && to === "closed") {
+    const cfg2 = linearConfig(pc.cfg);
+    if (cfg2) s.linear = emptyLink(cfg2.team);
+  }
   const l = s.linear;
   if (!l) return;
   const cfg = linearConfig(pc.cfg);
@@ -12765,6 +12769,14 @@ function cmdNew(ctx, slug, opts) {
   const track = opts.track === "fix" ? "fix" : opts.track === "quick" ? "quick" : "feature";
   const intent = typeof opts.intent === "string" ? opts.intent.trim() : "";
   if (track === "quick" && intent.length < 20) throw new Refusal("a quick plan needs its goal up front", ['cairn new <slug> --track quick --title "\u2026" --intent "<what changes, and what must stay as it is>"']);
+  let notes;
+  if (opts.notes !== void 0) {
+    if (track !== "feature") throw new Refusal(`notes start a pass, which is a feature plan, not a ${track} plan`, [`leave out --track ${track}`]);
+    if (typeof opts.level === "string" && opts.level !== "standard") throw new Refusal("a pass over notes builds with Standard rules", ["leave out --level"]);
+    const n = String(opts.notes);
+    notes = n === "-" ? typeof opts.stdin === "string" ? opts.stdin : "" : readText(join20(ctx.cwd, n)) ?? readText(n) ?? "";
+    if (!notes.trim()) throw new CliError(n === "-" ? "--notes - needs the notes piped in" : `cannot read the notes at ${n}`);
+  }
   const branch = planBranch(slug, track);
   const existing = planBranchesFor(slug, ctx.top)[0];
   if (existing) throw new Refusal(`a plan named "${slug}" already exists (${existing})`, [`cairn resume ${slug}`, "or pick another slug"]);
@@ -12787,6 +12799,7 @@ function cmdNew(ctx, slug, opts) {
   const title = typeof opts.title === "string" ? opts.title : slug;
   const cfg = loadConfig(ctx.top, ctx.mainRoot);
   if (typeof opts.level === "string" && !isLevel(opts.level)) throw new Refusal(`"${opts.level}" is not a level: use ${LEVELS.join(", ")}`);
+  if (track === "feature" && notes !== void 0) opts = { ...opts, level: "standard" };
   if (track === "feature" && typeof opts.level !== "string")
     throw new Refusal("a plan starts only after the user has been asked how much rigor it needs; missing --level mvp|standard|polished", [
       "ask the user the level question (procedures/new.md, step 4)",
@@ -12820,8 +12833,14 @@ function cmdNew(ctx, slug, opts) {
 Append-only. Written by \`cairn decide\` as each decision is made.
 ${track === "quick" ? `
 Intent: ${intent}
-` : ""}`);
-  const state = newState(slug, title, track, branch, base3, track === "fix" ? "repro" : track === "quick" ? "execute" : "discover");
+` : ""}${notes !== void 0 ? "\nSource: the user's notes in notes.md. Each note is a requirement, an assumption, or moved out.\n" : ""}`);
+  if (notes !== void 0) writeText(join20(dir, "notes.md"), notes.endsWith("\n") ? notes : `${notes}
+`);
+  const state = newState(slug, title, track, branch, base3, track === "fix" ? "repro" : track === "quick" ? "execute" : notes !== void 0 ? "prd" : "discover");
+  if (notes !== void 0) {
+    state.source = "notes";
+    log(state, "source", "notes");
+  }
   if (track === "quick") {
     state.intent = { text: intent, at: now() };
     state.phases = [{ id: "change", name: "Change", status: "in_progress", tasks: [{ id: "change", name: "Change", covers: [], blockedBy: [], scope: ["**"], complexity: "standard", status: "pending", fixRound: 0 }] }];
@@ -15547,7 +15566,7 @@ ${v}` : v;
   return { pos, opts };
 }
 var USAGE6 = `cairn: plan state for the agent-driven lifecycle. See references/cli.md.
-  next | status [--all] [--json [--full]] | new <slug> --title "\u2026" [--level \u2026] [--proofs | --no-proofs] [--from <branch> | --after <plan>] | product init | decide "<q>" "<a>" [--why] | decide --file <path>
+  next | status [--all] [--json [--full]] | new <slug> --title "\u2026" [--level \u2026] [--proofs | --no-proofs] [--notes <file> | --notes -] [--from <branch> | --after <plan>] | product init | decide "<q>" "<a>" [--why] | decide --file <path>
   approve prd | pr body|open|not-done | level mvp|standard|polished [--human] | advance [--to <stage>] | plan load [--replan] [--plan-only] | ready
   prove [<id>...] [--task <id>] [--here] [--unproven] [--failed] | prove load | prove list | prove judge <id> pass|fail | prove add <id> --covers \u2026 --run "\u2026" --files \u2026 [--corrects <wrong-id>]
   task start|step|done|merge <id> | task brief <id> [--role build|review|security|fix] [--again] | task report <id> <path> | review record <task-id|branch> <path> | test | step <name> [--count N] | phase finish | evidence verify|review pass|fail | evidence phase | drift ack <path>|--all
@@ -15698,7 +15717,8 @@ function main(argv) {
   }
   const json = argv.includes("--json");
   try {
-    const reads = argv[0] === "linear" && argv[1] === "import" || argv[0] === "milestone" && argv[1] === "new";
+    const notesIn = argv[0] === "new" && argv.some((x, i) => x === "--notes" && argv[i + 1] === "-");
+    const reads = argv[0] === "linear" && argv[1] === "import" || argv[0] === "milestone" && argv[1] === "new" || notesIn;
     const piped = reads && !argv.some((x) => x === "--file" || x.startsWith("--file=")) && !process.stdin.isTTY;
     const r = run(argv, process.cwd(), piped ? readFileSync12(0, "utf8") : void 0);
     if (json || r.message !== "") process.stdout.write((json ? JSON.stringify({ ok: true, message: r.message, ...r.data }, null, 2) : r.message) + "\n");
