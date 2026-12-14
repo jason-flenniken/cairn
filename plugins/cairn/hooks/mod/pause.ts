@@ -133,7 +133,7 @@ const said = (r: { stdout: string; stderr: string }): string => (r.stderr.trim()
 type Plan = { state: PlanState; worktree: string; ready?: Ready; dir?: string }
 
 
-/** The session's plan from `cairn status --json`; elsewhere, the session's own plan from `status --all` (never a guess among several). */
+/** The session's plan from `cairn status --json`; elsewhere, the session's own plan from `status --all` (never a plan it did not work on). */
 export async function plan($: EngineInterface): Promise<Plan | string> {
   const r = await cairn($, ['status', '--json'], quick)
   const json = r.json as { state?: PlanState; planWorktree?: string; planDir?: string; ready?: Ready } | undefined

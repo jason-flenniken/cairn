@@ -215,6 +215,9 @@ async function wakeMerged($: EngineInterface, v: CairnView): Promise<void> {
   wakeChat($, `cairn: ${clean(own.state.title ?? own.state.slug)}'s pull request is merged. Run cairn next in its worktree to mark its Linear issues Done.`)
 }
 
+// The session's stored plan when the view was last read: a claim by a command that changed no file reads it again.
+let ownAsked: string | undefined
+
 /** Re-reads every plan into the view; false, keeping the last good view, when the read failed. */
 async function refresh($: EngineInterface): Promise<boolean> {
   const plans = await readPlans($)
@@ -226,6 +229,7 @@ async function refresh($: EngineInterface): Promise<boolean> {
   }
   // The session's own plan only: with several plans running, a guess would show (and approve) another session's.
   const next: CairnView = { plans, here: await ownPlan($, plans) }
+  ownAsked = await lastOwnPlan($)
   await update($, view, () => next)
   await fetchRun($).catch(() => undefined)
   await showStatus($, next)
@@ -279,6 +283,8 @@ async function poll($: EngineInterface): Promise<void> {
     await trackGit($, common, await isWorking($)).catch(() => undefined)
     // A run bound by a command that changed no file is read now.
     if ((await ownRun($)) !== runAsked) seen = undefined
+    // So is the session's plan, claimed by a command that changed no file (`cd <worktree> && cairn status`).
+    if ((await lastOwnPlan($)) !== ownAsked) seen = undefined
     // Sessions write their transcripts, not plan files: while any plan builds, read the run again every 10 s.
     const driven = await read($, run)
     if (driven !== null && driven.lanes.some(l => l.where === 'running') && (await $.clock.now()) - runReadAt >= RUN_EVERY_MS) await fetchRun($).catch(() => undefined)
@@ -709,8 +715,9 @@ export function install(on: On): void {
 
     return frame(e, [
       !isInline && tabs,
-      // A closed plan still shows while it waits on a stop (the ship approved again after code changed).
-      here !== undefined && (isActive(here) || here.ready !== undefined)
+      // The session's own plan, closed too: it closes before its pull request merges, and the session's agents
+      // (the Linear updates after the merge) still work for it.
+      here !== undefined
         ? await planLines(here)
         : driven !== null
           ? focused !== undefined
