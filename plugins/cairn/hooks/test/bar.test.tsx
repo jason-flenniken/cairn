@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { CairnPlanState } from '../../types/index.d.ts'
 import { stageSteps, type BarLine } from '../mod/bar.tsx'
-import { MAIN, mount, mountAs, PANE_PROPS, plan, ready, row, start, task, withLevel, world, WT, type Row } from './world.tsx'
+import { claim, MAIN, mount, mountAs, PANE_PROPS, plan, ready, row, start, task, withLevel, world, WT, type Row } from './world.tsx'
 
 type El = { type: string; props: Record<string, unknown>; children: (El | string)[] }
 
@@ -129,8 +129,13 @@ describe('the bar on every tab (FR-01)', () => {
   ] as const
   for (const [where, cwd, make, hasTip] of INLINE_CASES) {
     test(`inline, ${where}, the pane with its bar line stays within 7 rows`, async ($, on) => {
-      world(on, { cwd, rows: where.includes('another plan') ? [make(), row(plan({ slug: 'other', title: 'Other' }), '/repo/.claude/worktrees/sdlc-other')] : [make()] })
+      const { clock } = world(on, { cwd, rows: where.includes('another plan') ? [make(), row(plan({ slug: 'other', title: 'Other' }), '/repo/.claude/worktrees/sdlc-other')] : [make()] })
       await start($, cwd)
+      // From the repo root the plan is the session's only once a cairn command names its worktree.
+      if (cwd === MAIN) {
+        await claim($)
+        await clock.advance(2_000)
+      }
       const ui = await mountAs($, { placement: 'inline' })
       expect(rowsOf((await ui.findAll({ type: 'Box' }))[0] as El)).toBeLessThanOrEqual(7)
       // The tip goes only when the bar line leaves it no room.

@@ -141,21 +141,23 @@ const isOpen = (r: OwnRow | undefined) => r !== undefined && r.state?.stage !== 
 
 /**
  * The session's plan: the stored one while it is listed and not closed; else the one whose worktree the session's
- * folder is in (which then becomes the stored one); else the only plan not closed. Never a guess among several.
- * A stored plan wins over the folder, so a session that changes folder into another plan's worktree keeps its own.
+ * folder is in (which then becomes the stored one); else the stored one closed, while it is listed: a plan closes
+ * before its pull request merges. Never a plan the session did not work on, even when only one other is open:
+ * that one is another session's. A stored plan wins over the folder, so a session that changes folder into
+ * another plan's worktree keeps its own.
  */
 export async function ownPlan($: EngineInterface, rows: readonly OwnRow[]): Promise<string | undefined> {
   // Driving a run, the session's folder is the main checkout and every open plan is one of the run's: none is its own.
   if ((await ownRun($)) !== undefined) return undefined
   const stored = await storedPlan($)
-  if (stored !== undefined && isOpen(rows.find(r => r.state?.slug === stored))) return stored
+  const storedRow = stored === undefined ? undefined : rows.find(r => r.state?.slug === stored)
+  if (isOpen(storedRow)) return stored
   const here = hereSlug(rows, await $.session.cwd().catch(() => ''))
   if (here !== undefined) {
-    await store($, here, true)
+    if (here !== stored) await store($, here, true)
     return here
   }
-  const open = rows.filter(r => r.worktree !== undefined && isOpen(r))
-  return open.length === 1 ? open[0]?.state?.slug : undefined
+  return storedRow === undefined ? undefined : stored
 }
 
 /**
@@ -166,7 +168,8 @@ export async function claimPlan($: EngineInterface, slug: string, rows: readonly
   if ((await ownRun($)) !== undefined) return ownPlan($, rows)
   const here = hereSlug(rows, await $.session.cwd().catch(() => ''))
   const stored = await storedPlan($)
-  const isHeld = here !== undefined || (stored !== undefined && isOpen(rows.find(r => r.state?.slug === stored)))
+  // A closed plan holds nothing, whether stored or the one whose worktree holds the session's folder.
+  const isHeld = [here, stored].some(s => s !== undefined && isOpen(rows.find(r => r.state?.slug === s)))
   if (!isHeld && rows.some(r => r.state?.slug === slug)) {
     // Two questions answered at once may both find no plan held: the first to land keeps it.
     const key = await storeKey($)

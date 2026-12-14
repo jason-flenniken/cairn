@@ -107,7 +107,7 @@ describe('a merged plan wakes the chat once', () => {
   })
 
   test('a session with no plan of its own is not told about another session\'s merged plan', async ($, on) => {
-    // The only plan open is shown as a guess, but this session never worked on it.
+    // The only plan open is another session's: this session never worked on it.
     const { clock } = world(on, { rows: [merged()], cwd: '/repo' })
     const c = chat(on)
     await start($, '/repo')
