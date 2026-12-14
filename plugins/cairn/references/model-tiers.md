@@ -23,7 +23,7 @@ Opus builds a task only when the plan marks it (`model: opus` with a `model_reas
 | security-reviewer (risky tasks, and the whole branch) | sonnet | high |
 | Explore (research) | sonnet | default |
 | researcher | sonnet | default |
-| acceptance-checker (Polished only) | sonnet | default |
+| acceptance-checker (MVP and Polished; at Standard the branch review covers it) | sonnet | default |
 | proof-writer | sonnet (opus at Polished) | medium (high at Polished) |
 | visual-checker | sonnet | default |
 | recorder | sonnet | low |
