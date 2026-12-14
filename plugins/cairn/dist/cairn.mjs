@@ -11722,6 +11722,14 @@ function runBatch(pc, s, pick, cwd, here, onDone) {
 }
 var progress2 = (line) => process.stderr.write(`cairn prove \xB7 ${line}
 `);
+function proofsRan(pc, id) {
+  const pre = findTask(loadState(pc.plan.dir), id);
+  if (!pre?.proofsLater) return;
+  mutate(pc, void 0, (s) => {
+    const t = findTask(s, id);
+    if (t?.proofsLater && s.approvals.plan) delete t.proofsLater;
+  });
+}
 function cmdRun(pc, ctx, pos, opts) {
   const s0 = loadState(pc.plan.dir);
   const list4 = s0.endProofs?.list ?? [];
@@ -11739,7 +11747,10 @@ function cmdRun(pc, ctx, pos, opts) {
     const t = findTask(s0, opts.task);
     if (!t) throw new Refusal(`no task "${opts.task}" in this plan`);
     pick = pick.filter((p) => t.covers.some((c) => p.covers.includes(c)));
-    if (!pick.length && !retiredPicked.length) return { message: `No proof covers what task "${t.name}" builds.` };
+    if (!pick.length && !retiredPicked.length) {
+      if (opts.here) proofsRan(pc, t.id);
+      return { message: `No proof covers what task "${t.name}" builds.` };
+    }
   }
   const here = !!opts.here;
   const cwd = here ? topLevel(ctx.cwd) : pc.plan.worktree;
@@ -11778,6 +11789,7 @@ function cmdRun(pc, ctx, pos, opts) {
       });
   }) : [];
   if (!here && runs.length) mutate(pc, "proofs ran", (s) => log(s, "proofs ran", runs.map(({ p, r }) => `${p.id} ${r.result}`).join(", ")));
+  if (here && typeof opts.task === "string" && runs.length === pick.length) proofsRan(pc, opts.task);
   const green = runs.filter((x) => x.r.result === "pass").length;
   const lines = runs.map(({ p, r, ms }) => {
     const waits = r.result === "fail" && !isDue(p, tasks) ? ` (expected for now: waits on ${tasksFor(p, tasks).filter((t) => t.status !== "done").map((t) => t.id).join(", ")})` : "";
@@ -12233,7 +12245,10 @@ function cmdAdvance(ctx, opts) {
   if (to === "execute") {
     const early = allTasks(loadState(pc.plan.dir)).filter((t) => t.earlyStart && t.status === "in_progress");
     for (const t of early) writeBrief(pc, t.id, "build");
-    if (early.length) r.message += ` Their briefs now list the locked proofs: tell each builder still running to read its brief again (SendMessage).`;
+    const building = early.filter((t) => t.substep === void 0 || t.substep === "implementing" || t.substep === "fixing");
+    const reported = early.filter((t) => t.proofsLater && !building.includes(t));
+    if (building.length) r.message += ` Their briefs now list the locked proofs: tell each builder still running (${building.map((t) => t.id).join(", ")}) to read its brief again (SendMessage).`;
+    if (reported.length) r.message += ` Reported before their proofs were written: ${reported.map((t) => t.id).join(", ")}. Before each merges, run its proofs in its worktree (cairn prove --here --task <id>, in the background); a red one that is not "expected for now" goes back to its builder as a fix round.`;
   }
   return to === "closed" ? closeMemory(pc, r) : r;
 }
@@ -13068,7 +13083,7 @@ function mergeProgress(next2, prev) {
       const o = old.get(s.id);
       if (!o) continue;
       kept.add(s.id);
-      p.tasks[i] = { ...s, status: o.status, substep: o.substep, fixRound: o.fixRound, branch: o.branch, worktree: o.worktree, base: o.base, tip: o.tip, tests: o.tests, testedCommit: o.testedCommit, doneAt: o.doneAt, startedAt: o.startedAt, lean: o.lean, note: o.note, ...o.earlyStart ? { earlyStart: true } : {} };
+      p.tasks[i] = { ...s, status: o.status, substep: o.substep, fixRound: o.fixRound, branch: o.branch, worktree: o.worktree, base: o.base, tip: o.tip, tests: o.tests, testedCommit: o.testedCommit, doneAt: o.doneAt, startedAt: o.startedAt, lean: o.lean, note: o.note, ...o.earlyStart ? { earlyStart: true } : {}, ...o.proofsLater ? { proofsLater: true } : {} };
     }
   const lostDone = [...old.values()].filter((s) => s.status !== "pending" && !kept.has(s.id)).map((s) => s.id);
   for (const p of next2) p.status = phaseStatus(p, prev.find((q2) => q2.id === p.id)?.status);
@@ -13376,7 +13391,7 @@ function taskStart(pc, id, opts) {
       else git(["worktree", "add", "-q", "-b", branch, path, pb], plan2.worktree);
       needsSetup = true;
     }
-    Object.assign(sl, { status: "in_progress", substep: "implementing", fixRound: 0, branch, worktree: path, base: sl.base ?? base3, startedAt: sl.startedAt ?? now(), ...early ? { earlyStart: true } : {}, level: sl.level ?? s.level, lean: sl.startedAt ? sl.lean : !fastLane(s) && levelOf(s) === "standard" || void 0 });
+    Object.assign(sl, { status: "in_progress", substep: "implementing", fixRound: 0, branch, worktree: path, base: sl.base ?? base3, startedAt: sl.startedAt ?? now(), ...early ? { earlyStart: true } : {}, ...early && s.planOnly && !sl.startedAt ? { proofsLater: true } : {}, level: sl.level ?? s.level, lean: sl.startedAt ? sl.lean : !fastLane(s) && levelOf(s) === "standard" || void 0 });
     const phase = s.phases.find((p) => p.tasks.includes(sl));
     if (phase.status === "pending") phase.status = "in_progress";
     log(s, "task started", sl.name);
@@ -13500,6 +13515,10 @@ function preMergeChecks(pc, pre, sl, opts) {
   if (pre.paused) throw new Refusal("the plan is paused: let running steps finish", ["/cairn:resume continues"]);
   if (earlyBuild(pre))
     throw new Refusal(`task "${sl.name}" can't merge yet: the proofs are not locked`, ["once the proofs are written and seen failing (cairn plan load, cairn prove), cairn advance locks them; the task merges after that"]);
+  if (sl.proofsLater)
+    throw new Refusal(`task "${sl.name}" started before its proofs were written and has not run them`, [
+      `run them in its worktree: cd ${sl.worktree ?? "<task worktree>"} && cairn prove --here --task ${sl.id} (in the background); a red proof that is not "expected for now" goes back to the builder as a fix round, then merge`
+    ]);
   const locked = lockedFiles(pre.endProofs);
   const touched = locked.length && branchExists(sl.branch, plan2.worktree) ? git(["diff", "--name-only", `${pre.branch}...${sl.branch}`, "--", ...locked], plan2.worktree).split("\n").filter(Boolean) : [];
   if (touched.length)

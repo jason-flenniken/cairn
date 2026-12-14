@@ -325,7 +325,10 @@ export function cmdAdvance(ctx: Ctx, opts: Opts): Result {
   if (to === 'execute') {
     const early = allTasks(loadState(pc.plan.dir)).filter((t) => t.earlyStart && t.status === 'in_progress');
     for (const t of early) writeBrief(pc, t.id, 'build');
-    if (early.length) r.message += ` Their briefs now list the locked proofs: tell each builder still running to read its brief again (SendMessage).`;
+    const building = early.filter((t) => t.substep === undefined || t.substep === 'implementing' || t.substep === 'fixing');
+    const reported = early.filter((t) => t.proofsLater && !building.includes(t));
+    if (building.length) r.message += ` Their briefs now list the locked proofs: tell each builder still running (${building.map((t) => t.id).join(', ')}) to read its brief again (SendMessage).`;
+    if (reported.length) r.message += ` Reported before their proofs were written: ${reported.map((t) => t.id).join(', ')}. Before each merges, run its proofs in its worktree (cairn prove --here --task <id>, in the background); a red one that is not "expected for now" goes back to its builder as a fix round.`;
   }
   return to === 'closed' ? closeMemory(pc, r) : r;
 }

@@ -145,11 +145,16 @@ test('tasks start once the plan is loaded, merge only after the lock, and a fix 
   const locked = ok(wt, 'advance');
   assert.equal(state().stage, 'execute');
   assert.match(locked.message, /Already building: total\./);
-  assert.match(locked.message, /briefs now list the locked proofs: tell each builder still running to read its brief again/);
+  assert.match(locked.message, /briefs now list the locked proofs: tell each builder still running \(total\) to read its brief again/);
   assert.match(readFileSync(join(taskWt, 'proofs/total.sh'), 'utf8'), /# fixed/);
   const relocked = readFileSync(join(wt, '.cairn/work/shop/briefs/total-build.md'), 'utf8');
   assert.match(relocked, /\*\*total\*\* \(FR-01\): `sh proofs\/total\.sh`/, 'the lock rewrote the early brief with its proofs');
   assert.doesNotMatch(relocked, /Not written yet/);
+  // It started before its proofs existed: they run in its worktree before it may land.
+  assert.equal(task('total').proofsLater, true);
+  refused(wt, /started before its proofs were written and has not run them/, 'task', 'merge', 'total');
+  assert.match(ok(taskWt, 'prove', '--here', '--task', 'total').message, /1 of 1 pass/);
+  assert.equal(task('total').proofsLater, undefined);
   ok(wt, 'task', 'merge', 'total');
 
   const cartWt = ok(wt, 'task', 'start', 'cart').data!.worktree as string;
