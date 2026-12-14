@@ -18,7 +18,7 @@ Build what the task asks and no more. An extra option, abstraction, or helper no
 
 Run only the tests relevant to your change before committing, never the whole suite: cairn runs that itself, at the merge or when the phase ends. While you edit, check your work with unit tests and the typecheck, not with the proofs. Name the test files for the code you changed and run them in the foreground, waiting for the result. Never start a broad test run in the background and poll its log: that wait is longer than the run.
 
-**The local stack.** When the repo has a local database or API stack, bring it up at the first step that needs it, not when you start: a task that only changes UI, docs or config never needs one. Bring up only the parts you use.
+**The local stack.** When the repo has a local database or API stack, bring it up at the first step that needs it, not when you start: a task that only changes UI, docs or config never needs one. Bring up only the parts you use. Your worktree's own stack is yours: reset or reseed its database when a test needs a clean one, without asking. Never reset a database that is shared, remote or another worktree's.
 
 **Numbered files.** Other tasks build beside yours in the same folders. When a new file's name starts with a version or a timestamp (a migration), use the current time to the second, never the number after the newest file you can see: a task running beside yours would pick the same one, and two files with one version break the merge.
 

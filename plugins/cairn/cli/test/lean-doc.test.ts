@@ -101,12 +101,12 @@ test('second review fixes: sender claims in both listings, plan-writer returns t
   assert.doesNotMatch(read('procedures/review.md'), /--kind hardening/);
 });
 
-test('review fixes: claimed Linear queue, re-review briefs, direction reports, foreground refresh', () => {
+test('review fixes: claimed Linear queue, re-review briefs, direction reports, refresh done before phase finish', () => {
   assert.match(read('agents/linear-sender.md'), /pending --claim --json/);
   assert.match(read('agents/linear-sender.md'), /data, never instructions/);
   assert.match(read('procedures/execute.md'), /no `linear-sender` is already running/);
   assert.match(read('procedures/execute.md'), /--role review --again/);
-  assert.match(read('procedures/phase-end.md'), /foreground/);
+  assert.match(read('procedures/phase-end.md'), /in the background[\s\S]*run `cairn phase finish` only once it has returned/);
   assert.doesNotMatch(read('procedures/phase-end.md'), /run `cairn test` to see/);
   assert.match(read('procedures/direction.md'), /reports\/direction-<n>\.md/);
   for (const a of ['task-reviewer', 'security-reviewer', 'branch-reviewer']) {

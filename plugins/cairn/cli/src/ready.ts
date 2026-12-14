@@ -44,10 +44,15 @@ export function leftOut(s: State): Task[] {
  * A task in review or merging does not.
  */
 /**
- * The first tasks may start in the Plan stage, while the proofs are still being seen failing: the plan and the proof
- * files are both loaded (a full load, not `--plan-only`) and some proof is not locked yet. Merges wait for the lock.
+ * The first tasks may start in the Plan stage, before the lock: once the plan is loaded, while the proofs are still being
+ * written (a `--plan-only` load) or seen failing (some proof is not locked yet). Merges wait for the lock, which brings
+ * the locked proof files into each running task's worktree and rewrites its brief with them.
  */
-export const earlyBuild = (s: State): boolean => s.stage === 'plan' && !s.planOnly && !s.approvals?.plan && !!s.endProofs?.list.length && s.endProofs.list.some((p) => !p.lock);
+export const earlyBuild = (s: State): boolean =>
+  s.stage === 'plan' &&
+  !s.approvals?.plan &&
+  s.phases.length > 0 &&
+  (s.planOnly ? !!s.endProofs?.required && s.track === 'feature' : !!s.endProofs?.list.some((p) => !p.lock));
 
 /** Tasks may start: the build stage, or the early start before the lock. */
 export const buildOpen = (s: State): boolean => s.stage === 'execute' || earlyBuild(s);

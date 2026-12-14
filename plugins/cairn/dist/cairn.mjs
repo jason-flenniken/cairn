@@ -7831,7 +7831,7 @@ function leftOut(s) {
   }
   return [...out.values()];
 }
-var earlyBuild = (s) => s.stage === "plan" && !s.planOnly && !s.approvals?.plan && !!s.endProofs?.list.length && s.endProofs.list.some((p) => !p.lock);
+var earlyBuild = (s) => s.stage === "plan" && !s.approvals?.plan && s.phases.length > 0 && (s.planOnly ? !!s.endProofs?.required && s.track === "feature" : !!s.endProofs?.list.some((p) => !p.lock));
 var buildOpen = (s) => s.stage === "execute" || earlyBuild(s);
 function readySet(s, maxParallel) {
   const phase = currentPhase(s);
@@ -10884,6 +10884,13 @@ function securityBlock(pc) {
 var priorMustFix = (sl, report) => (sl.mustFix ?? []).filter((x) => x.report === report);
 function proofsBlock(s, sl) {
   const mine = proofsOfTask(s.endProofs, sl, allTasks(s));
+  if (!mine.length && s.planOnly && s.stage === "plan" && !s.approvals?.plan)
+    return [
+      "## Proofs this task answers for",
+      "",
+      "Not written yet: the proof-writer is writing them while you build. When the plan locks, cairn brings the proof files into your worktree and rewrites this brief with your proofs, and you are told. Until then, build to the PRD requirements your task covers. Before you report, read this brief again: if it lists proofs by then, run them as it says.",
+      ""
+    ];
   if (!mine.length) return [];
   const wrong = (p) => replacementOf(s.endProofs?.list ?? [], p.id);
   return [
@@ -12223,6 +12230,11 @@ function cmdAdvance(ctx, opts) {
     return { message: `Moved to ${to}.${early}${behind} ${nextFor(s).text}` };
   });
   if (pc.cfg.autoCommit) commitPath(pc.plan.worktree, planRelOf(pc.plan), `cairn(${pc.plan.slug}): advance to ${to}`);
+  if (to === "execute") {
+    const early = allTasks(loadState(pc.plan.dir)).filter((t) => t.earlyStart && t.status === "in_progress");
+    for (const t of early) writeBrief(pc, t.id, "build");
+    if (early.length) r.message += ` Their briefs now list the locked proofs: tell each builder still running to read its brief again (SendMessage).`;
+  }
   return to === "closed" ? closeMemory(pc, r) : r;
 }
 function cmdClose(ctx, opts) {
@@ -13153,7 +13165,8 @@ Small tasks: ${small.join(", ")}. Fold each into the task it feeds unless it run
 Opus builds: ${opus.map((x) => `${x.name} (${x.modelReason})`).join(", ")}.` : "";
     return {
       message: `Loaded ${s.phases.length} phases and ${allTasks(s).length} tasks.${replanning ? " The re-plan is recorded for the pull request (give the reason with --call)." : ""}${chainLine2}${sharedLine}${chainedLine}${smallLine}${opusLine}${[...clashes, ...proofs?.warnings ?? []].map((c) => `
-Warning: ${c}`).join("")}${planOnly ? "\nproofs.md was not read (--plan-only). Next: once the proofs are written and seen failing, cairn plan load loads both." : earlyBuild(s) ? "\nNext: start the first tasks now (cairn task start --ready; they merge after the lock), see every proof fail (cairn prove), then cairn advance. No approval is needed." : "\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed."}`,
+Warning: ${c}`).join("")}${planOnly ? `
+proofs.md was not read (--plan-only).${earlyBuild(s) ? " Next: start the first tasks now (cairn task start --ready; they merge after the lock). Once the proofs are written and seen failing, cairn plan load loads both." : " Next: once the proofs are written and seen failing, cairn plan load loads both."}` : earlyBuild(s) ? "\nNext: start the first tasks now (cairn task start --ready; they merge after the lock), see every proof fail (cairn prove), then cairn advance. No approval is needed." : "\nNext: see every proof fail (cairn prove), then cairn advance. No approval is needed."}`,
       data: { phases: s.phases.map((p) => ({ id: p.id, name: p.name, tasks: p.tasks.map((x) => x.id) })), chain, ...shared.length ? { shared } : {}, ...chained.length ? { chained } : {}, ...small.length >= 2 ? { small } : {}, warnings: [...clashes, ...proofs?.warnings ?? []] }
     };
   });
@@ -13353,7 +13366,7 @@ function taskStart(pc, id, opts) {
     }
     if (sl.status === "done") throw new Refusal(`task "${sl.name}" is already done`);
     const early = earlyBuild(s);
-    gate((s.stage === "execute" || early) && !s.paused, s, "task start", opts, s.paused ? "the plan is paused" : s.stage === "plan" ? "the plan is in plan, and tasks start there only once plan.md and proofs.md are both loaded (cairn plan load, not --plan-only)" : `the plan is in ${s.stage}, not execute`);
+    gate((s.stage === "execute" || early) && !s.paused, s, "task start", opts, s.paused ? "the plan is paused" : s.stage === "plan" ? "the plan is in plan, and tasks start there only once plan.md is loaded and the proofs are not locked yet" : `the plan is in ${s.stage}, not execute`);
     const ready = readySet(s, cfg.maxParallel);
     const waiting = ready.waiting.find((w) => w.task.id === id);
     gate(ready.ready.some((x) => x.id === id), s, "task start", opts, waiting ? `task "${sl.name}" is waiting on ${waiting.on.join(", ")}` : `task "${sl.name}" is not in the current phase`, ["cairn ready"]);
@@ -13486,7 +13499,7 @@ function preMergeChecks(pc, pre, sl, opts) {
   const pb = pre.branch;
   if (pre.paused) throw new Refusal("the plan is paused: let running steps finish", ["/cairn:resume continues"]);
   if (earlyBuild(pre))
-    throw new Refusal(`task "${sl.name}" can't merge yet: the proofs are not locked`, ["see every proof fail (cairn prove), then cairn advance; the task merges after that"]);
+    throw new Refusal(`task "${sl.name}" can't merge yet: the proofs are not locked`, ["once the proofs are written and seen failing (cairn plan load, cairn prove), cairn advance locks them; the task merges after that"]);
   const locked = lockedFiles(pre.endProofs);
   const touched = locked.length && branchExists(sl.branch, plan2.worktree) ? git(["diff", "--name-only", `${pre.branch}...${sl.branch}`, "--", ...locked], plan2.worktree).split("\n").filter(Boolean) : [];
   if (touched.length)

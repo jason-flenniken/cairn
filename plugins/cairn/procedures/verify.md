@@ -18,10 +18,15 @@ Run `cairn status --json`. The stage must be `verify`. Any other stage: say whic
 ## 1a. The last phase's wrap-up
 The last phase finished without a suite run or an on-track check: they run here, once. When you arrive from the build, say in one line that every task is merged and the plan is in Check, running the full suite first.
 
-- When `cairn status --json` shows `state.linear`, re-read the plan's issues first, exactly as `procedures/phase-end.md` step 1 describes, unless the plan reached Check through `cairn phase finish` after that refresh just ran (the `linear-sender` "phase-end refresh" in the foreground, then each change decided by you, as that step says). `cairn evidence verify pass` refuses while a change is not handled; when you have chosen for each, run it with `--call "<what you chose, and why>"`.
+- When `cairn status --json` shows `state.linear`, re-read the plan's issues first, exactly as `procedures/phase-end.md` step 1 describes, unless the plan reached Check through `cairn phase finish` after that refresh just ran (the `linear-sender` "phase-end refresh", returned before `cairn phase finish`, then each change decided by you, as that step says). `cairn evidence verify pass` refuses while a change is not handled; when you have chosen for each, run it with `--call "<what you chose, and why>"`.
 - Polished: the last phase's on-track check runs after the tests, in step 2a.
 
 **Done when:** Linear changes are handled, or there is no Linear link.
+
+## 1b. Start the whole-branch review now
+The whole-branch review of the Review stage does not need Check's results, so it runs beside Check instead of after it. Write the commit it reviews and the already-reported list, in one Bash call: `cd <plan worktree> && mkdir -p <work folder>/briefs && git rev-parse HEAD > <work folder>/briefs/review-head && cairn suggest list --json > <work folder>/briefs/already-reported.json` (`<work folder>` is `<plan worktree>/.cairn/work/<slug>/`). Then dispatch the two reviewers exactly as `procedures/review.md` step 2 describes (the same models, prompts and report paths), each in the background (`run_in_background: true`), and carry on with step 2 without waiting. Do not record their reports here and do not fix their findings in Check: the Review stage does both. A Check fix may land while they read; the Review stage has the re-review cover it. On a host that runs one agent at a time, skip this step: the Review stage dispatches them.
+
+**Done when:** both reviewers are running, or the host runs one agent at a time.
 
 ## 2. Tests and build
 Run `cd <plan worktree> && cairn step testing && cairn test` in one call. It runs the repo's test command (and the build command when `build` is set) and prints the counts and the failure tail; a red run's full output goes to the log named after "Full output:". With no test command, it says so; continue. When the suite already passed on exactly this code (a Polished merge, or nothing changed since the last run), it says so and does not run it again; `cairn test --fresh` forces a run.

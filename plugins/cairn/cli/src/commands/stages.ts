@@ -11,6 +11,7 @@ import { CliError, hashText, now, readText, Refusal } from '../util.ts';
 import type { ProofIO } from '../proof.ts';
 import { addHardening, docProblems, gate, mutate, planCtx, planFile, recordProblems, requireHumanProof, reusedRun, runTests, suiteGreenAtHead, testsGate, type Opts, type PlanCtx, type Result, type TestRun } from '../shared.ts';
 import { closeMemory } from './memory.ts';
+import { writeBrief } from './brief.ts';
 import { proofApprovalProblems, proofCheckProblems, proofSummary } from './prove.ts';
 import { filesHash } from '../endproofs.ts';
 import { fastLane } from './fix.ts';
@@ -320,6 +321,12 @@ export function cmdAdvance(ctx: Ctx, opts: Opts): Result {
     return { message: `Moved to ${to}.${early}${behind} ${nextFor(s).text}` };
   });
   if (pc.cfg.autoCommit) commitPath(pc.plan.worktree, planRelOf(pc.plan), `cairn(${pc.plan.slug}): advance to ${to}`);
+  // Tasks that started before the lock got a brief without their proofs (or with proofs that changed since): rewrite it.
+  if (to === 'execute') {
+    const early = allTasks(loadState(pc.plan.dir)).filter((t) => t.earlyStart && t.status === 'in_progress');
+    for (const t of early) writeBrief(pc, t.id, 'build');
+    if (early.length) r.message += ` Their briefs now list the locked proofs: tell each builder still running to read its brief again (SendMessage).`;
+  }
   return to === 'closed' ? closeMemory(pc, r) : r;
 }
 

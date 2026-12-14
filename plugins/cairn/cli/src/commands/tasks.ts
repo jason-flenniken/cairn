@@ -86,7 +86,7 @@ function taskStart(pc: PlanCtx, id: string, opts: Opts): Result {
     }
     if (sl.status === 'done') throw new Refusal(`task "${sl.name}" is already done`);
     const early = earlyBuild(s);
-    gate((s.stage === 'execute' || early) && !s.paused, s, 'task start', opts, s.paused ? 'the plan is paused' : s.stage === 'plan' ? 'the plan is in plan, and tasks start there only once plan.md and proofs.md are both loaded (cairn plan load, not --plan-only)' : `the plan is in ${s.stage}, not execute`);
+    gate((s.stage === 'execute' || early) && !s.paused, s, 'task start', opts, s.paused ? 'the plan is paused' : s.stage === 'plan' ? 'the plan is in plan, and tasks start there only once plan.md is loaded and the proofs are not locked yet' : `the plan is in ${s.stage}, not execute`);
     const ready = readySet(s, cfg.maxParallel);
     const waiting = ready.waiting.find((w) => w.task.id === id);
     gate(ready.ready.some((x) => x.id === id), s, 'task start', opts, waiting ? `task "${sl.name}" is waiting on ${waiting.on.join(', ')}` : `task "${sl.name}" is not in the current phase`, ['cairn ready']);
@@ -250,7 +250,7 @@ function preMergeChecks(pc: PlanCtx, pre: State, sl: Task, opts: Opts): void {
   if (pre.paused) throw new Refusal('the plan is paused: let running steps finish', ['/cairn:resume continues']);
   // A proof must be seen failing on the plan branch before any of the build lands there.
   if (earlyBuild(pre))
-    throw new Refusal(`task "${sl.name}" can't merge yet: the proofs are not locked`, ['see every proof fail (cairn prove), then cairn advance; the task merges after that']);
+    throw new Refusal(`task "${sl.name}" can't merge yet: the proofs are not locked`, ['once the proofs are written and seen failing (cairn plan load, cairn prove), cairn advance locks them; the task merges after that']);
   // Proofs are add-only after the plan approval: a task that edits or deletes a locked proof file does not merge.
   const locked = lockedFiles(pre.endProofs);
   const touched = locked.length && branchExists(sl.branch!, plan.worktree) ? git(['diff', '--name-only', `${pre.branch}...${sl.branch}`, '--', ...locked], plan.worktree).split('\n').filter(Boolean) : [];

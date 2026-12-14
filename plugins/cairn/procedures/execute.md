@@ -25,7 +25,7 @@ Read `level` from `cairn status --json` (once, at the start); `references/levels
 Run `cd <plan worktree> && cairn status --json` once. The stage must be `execute`. Any other stage: say which and run `cairn next --json`. Stop this procedure.
 - Paused: tell the user the plan is paused and stop. `/cairn:resume` continues it.
 - Note the plan slug, the plan branch, the plan worktree path (`planWorktree` in the status output), and the current phase.
-- Tasks may already be running: the plan stage starts the first ones while the proofs are seen failing (`procedures/plan.md` step 3a). Treat them like any running task; a builder that finished before the lock is waiting at its merge, so run `cairn task merge <id>` for it now.
+- Tasks may already be running: the plan stage starts the first ones as soon as the plan is loaded, while the proofs are written and seen failing (`procedures/plan.md` step 3). Treat them like any running task; a builder that finished before the lock is waiting at its merge, so run `cairn task merge <id>` for it now.
 
 **Done when:** the stage is `execute`, the plan is not paused, and you hold the four values above.
 

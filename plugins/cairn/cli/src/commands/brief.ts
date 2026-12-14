@@ -127,6 +127,14 @@ const priorMustFix = (sl: Task, report: string): MustFix[] => (sl.mustFix ?? [])
 /** The proofs this task answers for: the done line it builds toward, read-only. */
 function proofsBlock(s: State, sl: Task): string[] {
   const mine = proofsOfTask(s.endProofs, sl, allTasks(s));
+  // Started from a plan-only load: the proof-writer is still writing the proofs, and the lock rewrites this brief.
+  if (!mine.length && s.planOnly && s.stage === 'plan' && !s.approvals?.plan)
+    return [
+      '## Proofs this task answers for',
+      '',
+      'Not written yet: the proof-writer is writing them while you build. When the plan locks, cairn brings the proof files into your worktree and rewrites this brief with your proofs, and you are told. Until then, build to the PRD requirements your task covers. Before you report, read this brief again: if it lists proofs by then, run them as it says.',
+      '',
+    ];
   if (!mine.length) return [];
   const wrong = (p: EndProof) => replacementOf(s.endProofs?.list ?? [], p.id);
   return [
