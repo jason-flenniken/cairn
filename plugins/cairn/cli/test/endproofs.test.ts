@@ -97,6 +97,24 @@ before(() => {
 });
 after(() => rmSync(repo, { recursive: true, force: true }));
 
+test('a Standard plan raised to Polished after its plan loaded, before any task started, needs its proofs before the build', () => {
+  const wt = ok(repo, 'new', 'raised', '--level', 'standard', '--title', 'Raised').data!.worktree as string;
+  const dir = pd(wt, 'raised');
+  const state = () => JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
+  assert.equal(state().endProofs, undefined);
+  ok(wt, 'decide', 'q', 'a');
+  ok(wt, 'advance');
+  write(join(dir, 'prd.md'), PRD);
+  byUser(wt, 'approve', 'prd');
+  ok(wt, 'advance');
+  write(join(dir, 'plan.md'), PLAN);
+  ok(wt, 'plan', 'load');
+  assert.match(byUser(wt, 'level', 'polished').message, /Proofs are on/);
+  assert.equal(state().endProofs.required, true);
+  refused(wt, /proofs\.md does not exist/, 'plan', 'load');
+  refused(wt, /proofs/, 'advance');
+});
+
 test('proofs: required before the build, seen red, locked at the advance, add-only, and green before check and ship', () => {
   const wt = ok(repo, 'new', 'shop', '--level', 'standard', '--title', 'Shop', '--proofs').data!.worktree as string;
   const dir = pd(wt, 'shop');

@@ -42,7 +42,7 @@ The fresh-eyes challenge and the builder check feed the one round of questions a
 
 ## Changing the level
 
-The level can go up at any stage before ship, and down only before any task has started. Before any task starts, proofs follow it: a raise to Polished turns them on, a lowering from Polished turns them off (proofs already written stay and still count). After a task starts, the proofs choice stays as it is. After the plan is created, only the user changes it. The model never runs `cairn level` on its own, and never suggests a change mid-run: the run is hands-off after the PRD approval (`references/autonomy.md`). When the user asks for a change, this is how it goes.
+The level can go up at any stage before ship, and down only before any task has started. Before any task starts, proofs follow it: a raise to Polished turns them on, a lowering from Polished turns them off (proofs already written stay and still count). After a task starts, the proofs choice stays as it is. After a raise that turns proofs on, the plan stage writes them: dispatch the proof-writer and load them as `procedures/plan.md` steps 3 and 3a describe, then `cairn advance` locks them. After the plan is created, only the user changes it. The model never runs `cairn level` on its own, and never suggests a change mid-run: the run is hands-off after the PRD approval (`references/autonomy.md`). When the user asks for a change, this is how it goes.
 
 - When the user asks for more depth, or for a different level, read `modActive` from `cairn status --json`.
   - True: ask with AskUserQuestion. The question text includes `[cairn:level <slug>]`, with the plan slug from the status output. Options are exactly `MVP`, `Standard`, `Polished`, and optionally `Cancel`. The mod applies the pick.
