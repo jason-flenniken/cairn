@@ -39,7 +39,7 @@ Spec sections or requirement ids this comes from.   (optional)
 Labels: `cairn-spec`, plus `foundational` when the epic sets an approach later work builds on (the plan must name the approach chosen and the ones rejected, and the user approves it).
 
 ## Sub-issue: one requirement
-A child of the epic. One behaviour, small enough to build and review on its own. It becomes one PRD requirement, tagged with its key, and its own task or tasks.
+A child of the epic. One behaviour, small enough to build and review on its own. It becomes one PRD requirement, tagged with its key. At Polished it gets its own task or tasks; at MVP and Standard it may share a task with related tickets.
 
 ```
 ## What

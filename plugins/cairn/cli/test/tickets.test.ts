@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { onPhaseFinished, syncTickets } from '../src/commands/linear.ts';
+import { onAdvance, onPhaseFinished, syncTickets } from '../src/commands/linear.ts';
+import type { PlanCtx } from '../src/shared.ts';
 import { issueProgress, prdLinearProblems, requirementOwners, settled, taskTickets } from '../src/linear.ts';
 import type { LinearIssue, LinearLink, Phase, State, Task } from '../src/types.ts';
 
@@ -50,6 +51,14 @@ test('tickets: progress per ticket, with "in review" once every task of it is re
   assert.equal(issueProgress(s).get('SAV-1'), 'built');
 });
 
+test('tickets: a task that builds several tickets moves each of them', () => {
+  const issues = [issue('SAV-1'), issue('SAV-2'), issue('SAV-3')];
+  const s = plan([task('ab', [], { issue: 'SAV-1', issues: ['SAV-1', 'SAV-2'], status: 'in_progress', substep: 'implementing' }), task('c', [], { issue: 'SAV-3' })], issues);
+  assert.deepEqual(Object.fromEntries(issueProgress(s)), { 'SAV-1': 'in progress', 'SAV-2': 'in progress', 'SAV-3': 'not started' });
+  s.phases[0].tasks[0].status = 'done';
+  assert.equal(issueProgress(s).get('SAV-2'), 'built');
+});
+
 test('tickets: each ticket moves on its own as its tasks do', () => {
   const issues = [issue('SAV-1'), issue('SAV-2'), issue('SAV-3', { stateType: 'completed' })];
   const s = plan(
@@ -94,4 +103,18 @@ test('tickets: a ticket in a Completed-type review status still counts as not do
   assert.equal(settled({ stateType: 'completed', stateName: 'Done' }, cfg), true);
   assert.equal(settled({ stateType: 'completed', stateName: 'In Review' }, { team: 'SAV' }), true, 'no review status configured: completed is done');
   assert.equal(settled({ stateType: 'started', stateName: 'In Review' }, cfg), false);
+});
+
+test('a pass over notes files its follow-ups in Linear at close when the repo is set up for Linear', () => {
+  const fu = [{ key: 'pass:s1', text: 'Rework onboarding into three screens', area: 'ux', hardening: false }];
+  const mk = () => ({ slug: 'pass', title: 'Pass', branch: 'feature/pass', stage: 'ship', track: 'feature', source: 'notes', phases: [] }) as unknown as State;
+  const withLinear = mk();
+  onAdvance({ cfg: { linear: { team: 'SAV' } } } as unknown as PlanCtx, withLinear, 'ship', 'closed', {}, fu);
+  assert.deepEqual(withLinear.linear!.outbox.map((w) => [w.kind, w.target]), [['createIssue', 'pass:s1']]);
+  const noLinear = mk();
+  onAdvance({ cfg: {} } as unknown as PlanCtx, noLinear, 'ship', 'closed', {}, fu);
+  assert.equal(noLinear.linear, undefined, 'without Linear they stay in cairn');
+  const plain = { ...mk(), source: undefined } as unknown as State;
+  onAdvance({ cfg: { linear: { team: 'SAV' } } } as unknown as PlanCtx, plain, 'ship', 'closed', {}, fu);
+  assert.equal(plain.linear, undefined, 'an ordinary plan without Linear issues is unchanged');
 });

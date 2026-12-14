@@ -259,6 +259,22 @@ test('linear take: puts a released issue back, fixing the comment it left behind
   g(repo, 'branch', '-D', 'feature/take-back');
 });
 
+test('linear: at Polished each task builds one ticket', () => {
+  const wt = ok(repo, 'new', 'strict', '--level', 'polished', '--no-proofs', '--title', 'Strict').data!.worktree as string;
+  const dir = pd(wt, 'strict');
+  run(['linear', 'import'], wt, JSON.stringify(EPIC));
+  ok(wt, 'decide', 'Scope?', 'The whole epic');
+  ok(wt, 'advance');
+  write(join(dir, 'prd.md'), PRD_FULL);
+  byUser(wt, 'approve', 'prd');
+  sync(wt);
+  ok(wt, 'advance');
+  write(join(dir, 'plan.md'), PLAN(true).replace('covers: [FR-03]', 'covers: [FR-02, FR-03]'));
+  refused(wt, /at Polished each task builds one ticket, and task "receipt" covers requirements of SAV-102 and SAV-103/, 'plan', 'load');
+  g(repo, 'worktree', 'remove', '--force', wt);
+  g(repo, 'branch', '-D', 'feature/strict');
+});
+
 test('linear: an epic from import to merged, with every check and queued write', () => {
   const wt = ok(repo, 'new', 'checkout', '--level', 'standard', '--no-proofs', '--title', 'Checkout').data!.worktree as string;
   const dir = pd(wt, 'checkout');
@@ -306,8 +322,12 @@ test('linear: an epic from import to merged, with every check and queued write',
 
   // plan: tasks follow issue order
   ok(wt, 'advance');
+  // Below Polished, related tickets may share a task: it builds both, and each moves when that task does.
   write(join(dir, 'plan.md'), PLAN(true).replace('covers: [FR-03]', 'covers: [FR-02, FR-03]'));
-  refused(wt, /each task builds one ticket, and task "receipt" covers requirements of SAV-102 and SAV-103/, 'plan', 'load');
+  ok(wt, 'plan', 'load');
+  const receipt = state().phases.flatMap((p) => p.tasks).find((t) => t.id === 'receipt')!;
+  assert.equal(receipt.issue, 'SAV-102');
+  assert.deepEqual(receipt.issues, ['SAV-102', 'SAV-103']);
   write(join(dir, 'plan.md'), PLAN(false));
   refused(wt, /task "pay" \(SAV-102\) must come after task "form" \(SAV-101\)/, 'plan', 'load');
   write(join(dir, 'plan.md'), PLAN(true));

@@ -312,6 +312,8 @@ export const settled = (i: Pick<LinearIssue, 'stateType' | 'stateName'> | undefi
 
 /** A plan loaded with one ticket per task (`task.issue`): its tickets move one at a time. Older plans move together. */
 export const hasTicketTasks = (s: State): boolean => allTasks(s).some((t) => !!t.issue);
+/** The tickets a task builds: several when related tickets share one task, else its one ticket. */
+export const ticketsOf = (t: { issue?: string; issues?: string[] }): string[] => t.issues ?? (t.issue ? [t.issue] : []);
 
 /** A plan cairn put in Linear itself (`cairn linear publish`): its tickets come from the plan, not from [KEY] tags in the PRD. */
 export const isPublished = (l: LinearLink | undefined): boolean => !!l?.outbox.some((w) => w.publish);
@@ -567,7 +569,7 @@ export function issueProgress(s: State): Map<string, IssueProgress> {
   const fixLane = s.track === 'quick' || (s.track === 'fix' && !!s.repro);
   const byTicket = hasTicketTasks(s);
   const leaf = (i: LinearIssue): IssueProgress => {
-    const mine = fixLane ? tasks : byTicket ? tasks.filter((t) => t.issue === i.key) : tasks.filter((t) => t.covers.some((c) => i.requirements?.includes(c)));
+    const mine = fixLane ? tasks : byTicket ? tasks.filter((t) => ticketsOf(t).includes(i.key)) : tasks.filter((t) => t.covers.some((c) => i.requirements?.includes(c)));
     if (shipped && (mine.length || fixLane)) return 'shipped';
     if (!mine.length) return 'not started';
     if (mine.every((t) => t.status === 'done')) return 'built';

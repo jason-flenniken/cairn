@@ -56,7 +56,7 @@ const recordCheck = (pc: PlanCtx, track: Track) =>
 
 /** The checks for closing a plan: the record and green tests. */
 function closeGates(pc: PlanCtx, s: State, opts: Opts, record: { problems: string[]; fix: string }, tests: TestRun | undefined): void {
-  const open = collectSuggestions(pc.ctx).filter((x) => x.open && !x.hardening && x.slug === s.slug);
+  const open = collectSuggestions(pc.ctx).filter((x) => x.open && !x.hardening && !x.moved && x.slug === s.slug);
   gate(
     open.length <= MAX_OPEN_PER_PLAN,
     s,
@@ -259,7 +259,7 @@ export function cmdAdvance(ctx: Ctx, opts: Opts): Result {
   const closing = fastLane(pre) && pre.stage === 'ship';
   const record = closing ? recordCheck(pc, pre.track === 'quick' ? 'quick' : 'fix') : undefined;
   const tests = closing ? (suiteGreenAtHead(pc) ? reusedRun(pc.cfg) : runTests(pc.cfg, pc.plan.worktree)) : undefined;
-  const followups: FollowupInfo[] | undefined = closing && pre.linear ? followupsFor(pc, pre.slug) : undefined;
+  const followups: FollowupInfo[] | undefined = closing && (pre.linear || pre.source === 'notes') ? followupsFor(pc, pre.slug) : undefined;
   let to: Stage | undefined;
   let stale: string[] = [];
   const r = mutate(pc, undefined, (s) => {
@@ -338,7 +338,7 @@ export function cmdClose(ctx: Ctx, opts: Opts): Result {
   const record = recordCheck(pc, 'feature');
   const tests = suiteGreenAtHead(pc) ? reusedRun(pc.cfg) : runTests(pc.cfg, pc.plan.worktree);
   const pre = loadState(pc.plan.dir);
-  const followups = pre.linear ? followupsFor(pc, pre.slug) : [];
+  const followups = pre.linear || pre.source === 'notes' ? followupsFor(pc, pre.slug) : [];
   const r = mutate(pc, 'closed', (s) => {
     gate(s.stage === 'learn', s, 'close', opts, `the plan is in ${s.stage}, not learn`);
     closeGates(pc, s, opts, record, tests);

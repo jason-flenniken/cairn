@@ -18,7 +18,7 @@ When the plan has proofs (`cairn prove list`), review fixes may have changed the
 **Done when:** the stage is `ship`, the verify and review evidence are recorded, and the proof run (when one was needed) is running in the background.
 
 ## 2. Tidy the follow-ups
-A plan closes with at most 5 open recommended follow-ups from itself. Run `cairn suggest list --open --json` and look at the ones whose key starts with `<slug>:`.
+A plan closes with at most 5 open recommended follow-ups from itself. Notes a pass moved out (`kind: moved`) don't count and are never dismissed or merged here: they are what the user asked to keep. Run `cairn suggest list --open --json` and look at the ones whose key starts with `<slug>:`.
 - Group related ones into a high-level item (for example many missing-test notes become "add more detailed tests for the pane"): `cairn suggest merge <key> <key>... --area <a> --text "<high-level item>"`. The merged ones show as merged; the new item is the one left open.
 - Duplicates: merge them too. Trivia: `cairn suggest resolve <key> --dismiss --note "<reason>"`.
 - Hardening items (marked `[hardening]`) are not counted toward the 5 and are merged only with each other.

@@ -92,6 +92,8 @@ export interface Task {
   covers: string[];
   /** The Linear ticket this task builds, set at plan load from the requirements it covers (or the plan's epic). */
   issue?: string;
+  /** Every ticket this task builds, when it builds more than one (below Polished, related tickets share a task); `issue` is the first. */
+  issues?: string[];
   /** A plan with no Linear tickets yet: the ticket this task goes under when the plan is put in Linear (`ticket:` in plan.md). */
   ticket?: string;
   blockedBy: string[];
@@ -246,8 +248,12 @@ export interface Suggestion {
   merges?: string[];
   dismissed?: boolean;
   note?: string;
-  /** A hardening item is a follow-up an MVP plan leaves behind: it skips the close cap, the open count and expiry. */
-  kind?: 'hardening';
+  /**
+   * A hardening item is a follow-up an MVP plan leaves behind: it skips the close cap, the open count and expiry.
+   * A moved item is a note a pass moved out as too big: it skips the close cap and expiry too, and is always filed in
+   * Linear at close (unless filing is off).
+   */
+  kind?: 'hardening' | 'moved';
   /** The test command a failing-suite hardening item is about; at most one stays open per command. */
   testCmd?: string;
   /** The Linear issue this follow-up was filed as, once sent. */
@@ -303,6 +309,8 @@ export interface State {
   repro?: { cmd: string; tail: string; at: string };
   /** A quick plan's goal, given when it starts: what changes and what must stay as it is. */
   intent?: { text: string; at: string };
+  /** `notes`: a pass over the user's own notes (/cairn:pass), kept in the plan folder as notes.md. */
+  source?: 'notes';
   configHash?: string;
   /** The setup, test and build commands the user last approved, shown as old → new when they change. */
   approvedCommands?: { setup?: string; test?: string; build?: string; proofSetup?: string; proofServer?: string };

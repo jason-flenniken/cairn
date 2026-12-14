@@ -91,7 +91,7 @@ export function parseArgs(argv: string[], cwd = process.cwd()): { pos: string[];
 }
 
 const USAGE = `cairn: plan state for the agent-driven lifecycle. See references/cli.md.
-  next | status [--all] [--json [--full]] | new <slug> --title "…" [--level …] [--proofs | --no-proofs] [--from <branch> | --after <plan>] | product init | decide "<q>" "<a>" [--why] | decide --file <path>
+  next | status [--all] [--json [--full]] | new <slug> --title "…" [--level …] [--proofs | --no-proofs] [--notes <file> | --notes -] [--from <branch> | --after <plan>] | product init | decide "<q>" "<a>" [--why] | decide --file <path>
   approve prd | pr body|open|not-done | level mvp|standard|polished [--human] | advance [--to <stage>] | plan load [--replan] [--plan-only] | ready
   prove [<id>...] [--task <id>] [--here] [--unproven] [--failed] | prove load | prove list | prove judge <id> pass|fail | prove add <id> --covers … --run "…" --files … [--corrects <wrong-id>]
   task start|step|done|merge <id> | task brief <id> [--role build|review|security|fix] [--again] | task report <id> <path> | review record <task-id|branch> <path> | test | step <name> [--count N] | phase finish | evidence verify|review pass|fail | evidence phase | drift ack <path>|--all
@@ -249,8 +249,9 @@ function main(argv: string[]): number {
   }
   const json = argv.includes('--json');
   try {
-    // Only an import and a milestone brief read stdin, and only when something is piped in and no --file is given.
-    const reads = (argv[0] === 'linear' && argv[1] === 'import') || (argv[0] === 'milestone' && argv[1] === 'new');
+    // Only an import, a milestone brief and a pass's notes (`new --notes -`) read stdin, and only when something is piped in and no --file is given.
+    const notesIn = argv[0] === 'new' && argv.some((x, i) => x === '--notes' && argv[i + 1] === '-');
+    const reads = (argv[0] === 'linear' && argv[1] === 'import') || (argv[0] === 'milestone' && argv[1] === 'new') || notesIn;
     const piped = reads && !argv.some((x) => x === '--file' || x.startsWith('--file=')) && !process.stdin.isTTY;
     const r = run(argv, process.cwd(), piped ? readFileSync(0, 'utf8') : undefined);
     // An empty message prints nothing at all (cairn index with no closed plans), not a blank line.

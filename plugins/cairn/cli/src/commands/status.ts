@@ -15,7 +15,7 @@ import { formatUsage, planUsage } from '../usage.ts';
 import { restack } from './merge.ts';
 import { prdEditedSinceApproval, readyCheck, readyFor } from './stages.ts';
 import { collectSuggestions, openSuggestionCount, type ListedSuggestion } from './suggest.ts';
-import { isFoundational, linearConfig, takenIssues } from '../linear.ts';
+import { isFoundational, linearConfig, takenIssues, ticketsOf } from '../linear.ts';
 import { allTasks } from '../ready.ts';
 import { branchReviewerOf, taskReviewOf } from '../builder.ts';
 import { awaitsDone, mergedAwaitingDone, mergedPlansAwaitingDone, pendingCount, queueDone } from './linear.ts';
@@ -113,7 +113,7 @@ export function taskIssuesOf(s: State): Record<string, string[]> | undefined {
   if (!l || !l.issues.length) return undefined;
   const taken = takenIssues(l);
   // A plan loaded with one ticket per task names it; an older plan matches the requirements each task covers.
-  if (allTasks(s).some((t) => t.issue)) return Object.fromEntries(allTasks(s).map((t) => [t.name, t.issue ? [t.issue] : []]));
+  if (allTasks(s).some((t) => t.issue)) return Object.fromEntries(allTasks(s).map((t) => [t.name, ticketsOf(t)]));
   return Object.fromEntries(allTasks(s).map((t) => [t.name, taken.filter((i) => i.requirements?.some((r) => t.covers.includes(r))).map((i) => i.key)]));
 }
 

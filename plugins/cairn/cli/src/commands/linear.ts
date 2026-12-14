@@ -645,6 +645,12 @@ export function onPrdApproved(pc: PlanCtx, s: State, prdMd: string): void {
 
 /** Moves between stages: In Progress at execute, In Review and the PR link at ship, follow-ups and a project update at close. */
 export function onAdvance(pc: PlanCtx, s: State, from: State['stage'], to: State['stage'], opts: Opts, followups?: FollowupInfo[]): void {
+  // A pass over notes has no Linear issues, but in a repo set up for Linear its follow-ups (notes too big for the
+  // pass among them) are filed there at close, as for any plan linked to Linear.
+  if (!s.linear && s.source === 'notes' && to === 'closed') {
+    const cfg = linearConfig(pc.cfg);
+    if (cfg) s.linear = emptyLink(cfg.team);
+  }
   const l = s.linear;
   if (!l) return;
   const cfg = linearConfig(pc.cfg);
@@ -687,6 +693,8 @@ export interface FollowupInfo {
   text: string;
   area: string;
   hardening: boolean;
+  /** A note a pass moved out as too big: always filed, unless filing is off. */
+  moved?: boolean;
   /** Must be fixed before the plan's milestone closes: filed into that milestone. */
   blocksMilestone?: boolean;
   linear?: string;
@@ -697,7 +705,7 @@ export function followupsFor(pc: PlanCtx, slug: string): FollowupInfo[] {
   try {
     return collectSuggestions(pc.ctx)
       .filter((x) => x.open && x.slug === slug)
-      .map((x) => ({ key: x.key, text: x.text, area: x.area, hardening: x.hardening, ...(x.blocksMilestone ? { blocksMilestone: true } : {}), ...(x.linear ? { linear: x.linear } : {}) }));
+      .map((x) => ({ key: x.key, text: x.text, area: x.area, hardening: x.hardening, ...(x.moved ? { moved: true } : {}), ...(x.blocksMilestone ? { blocksMilestone: true } : {}), ...(x.linear ? { linear: x.linear } : {}) }));
   } catch {
     return [];
   }
@@ -709,7 +717,7 @@ export function followupsFor(pc: PlanCtx, slug: string): FollowupInfo[] {
  */
 export function followupsToFile(mode: 'ordinary' | 'all' | 'none' | undefined, followups: FollowupInfo[]): { filed: FollowupInfo[]; keptHardening: number } {
   const m = mode ?? 'ordinary';
-  const filed = m === 'none' ? [] : m === 'all' ? followups : followups.filter((f) => !f.hardening || f.blocksMilestone);
+  const filed = m === 'none' ? [] : m === 'all' ? followups : followups.filter((f) => !f.hardening || f.blocksMilestone || f.moved);
   return { filed, keptHardening: m === 'all' ? 0 : followups.filter((f) => f.hardening && !f.blocksMilestone && !f.linear).length };
 }
 
@@ -754,7 +762,7 @@ function onClose(pc: PlanCtx, s: State, followups: FollowupInfo[]): void {
       payload: {
         team: l.team,
         title: f.text.split('\n')[0].slice(0, 120),
-        description: `${f.text}\n\nFollow-up from cairn plan "${s.title}" (\`${s.branch}\`)${parent ? ` for ${parent}` : ''}, ${f.hardening ? 'hardening' : f.area}.${f.blocksMilestone ? `\n\nMust be fixed before${l.milestone ? ` ${l.milestone}` : ' the milestone'} closes.` : ''}`,
+        description: f.moved ? `${f.text}\n\nNoted while testing, and moved out of the polish pass "${s.title}" (\`${s.branch}\`) as too big for a pass.` : `${f.text}\n\nFollow-up from cairn plan "${s.title}" (\`${s.branch}\`)${parent ? ` for ${parent}` : ''}, ${f.hardening ? 'hardening' : f.area}.${f.blocksMilestone ? `\n\nMust be fixed before${l.milestone ? ` ${l.milestone}` : ' the milestone'} closes.` : ''}`,
         ...place,
         ...(parent ? { relatedTo: [parent] } : {}),
       },

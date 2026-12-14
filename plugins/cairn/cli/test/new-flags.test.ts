@@ -1,7 +1,7 @@
 import './no-auto-gc.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -87,4 +87,31 @@ test('a fix plan needs neither flag', () => {
   const r = run(['new', 'crash', '--track', 'fix', '--title', 'Crash'], repo);
   assert.equal(r.data!.level, null);
   assert.equal(r.data!.proofs, null);
+});
+
+test('a pass over notes: Standard rules, starts at the PRD, keeps the notes; --notes - reads stdin', () => {
+  const repo = makeRepo();
+  writeFileSync(join(repo, 'my-notes.md'), '- Save button does nothing on Safari\n- Move filters above the list\n');
+  const r = run(['new', 'pass-1', '--title', 'Pass 1', '--notes', 'my-notes.md'], repo);
+  assert.equal(r.data!.level, 'standard');
+  assert.equal(r.data!.proofs, false);
+  const wt = r.data!.worktree as string;
+  const dir = r.data!.dir as string;
+  assert.match(readFileSync(join(dir, 'notes.md'), 'utf8'), /Save button does nothing/);
+  const s = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
+  assert.equal(s.stage, 'prd');
+  assert.equal(s.source, 'notes');
+  assert.match(readFileSync(join(dir, 'decisions.md'), 'utf8'), /Source: the user's notes in notes\.md/);
+  assert.ok(wt);
+  const p = run(['new', 'pass-2', '--title', 'Pass 2', '--notes', '-'], repo, '- Typo on the settings page\n');
+  assert.match(readFileSync(join(p.data!.dir as string, 'notes.md'), 'utf8'), /Typo on the settings page/);
+});
+
+test('a pass refuses another level, a fix track, and empty notes', () => {
+  const repo = makeRepo();
+  writeFileSync(join(repo, 'n.md'), '- one note\n');
+  assert.throws(() => run(['new', 'p1', '--notes', 'n.md', '--level', 'polished'], repo), refusal(/Standard rules/));
+  assert.throws(() => run(['new', 'p2', '--notes', 'n.md', '--track', 'fix'], repo), refusal(/feature plan/));
+  assert.throws(() => run(['new', 'p3', '--notes', '-'], repo, '  \n'), /needs the notes piped in/);
+  assert.throws(() => run(['new', 'p4', '--notes', 'missing.md'], repo), /cannot read the notes/);
 });
