@@ -9,6 +9,7 @@ Take the default and record it. The pull request lists each one under "Calls mad
 - A fix attempt: fix, never ask "fix it?". Red tests, a red proof, an unmet requirement and a review finding go straight to a fix implementer.
 - A retry: an unreachable registry or a flaky network call gets one retry. If it still fails, note it (`cairn suggest add`) and go on.
 - Re-plan, split a task, change a setup, test or build command, stub a dependency that lives outside the plan: do it and record it. The CLI records a changed command by itself.
+- Reset the plan worktree's own local stack: its local database, containers and test data belong to the run and hold nothing the user needs. Reset, reseed or restart them without asking (`npm run db:reset` and the like, run in the plan worktree or a task worktree of this plan). Ask nothing either way: a database that is shared, remote, or another worktree's is never reset, and the step that needed it is recorded as not done instead.
 
 ## Part of the goal that cannot be met: record it, and go on
 When a requirement, a proof, a green suite or a review finding is still unmet after the allowed fix attempts (two per task, two for the verify stage, two for the review stage), write it down and keep going. The pull request opens as a draft that lists it under "Not done".

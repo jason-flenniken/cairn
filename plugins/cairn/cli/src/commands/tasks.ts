@@ -86,7 +86,7 @@ function taskStart(pc: PlanCtx, id: string, opts: Opts): Result {
     }
     if (sl.status === 'done') throw new Refusal(`task "${sl.name}" is already done`);
     const early = earlyBuild(s);
-    gate((s.stage === 'execute' || early) && !s.paused, s, 'task start', opts, s.paused ? 'the plan is paused' : s.stage === 'plan' ? 'the plan is in plan, and tasks start there only once plan.md and proofs.md are both loaded (cairn plan load, not --plan-only)' : `the plan is in ${s.stage}, not execute`);
+    gate((s.stage === 'execute' || early) && !s.paused, s, 'task start', opts, s.paused ? 'the plan is paused' : s.stage === 'plan' ? 'the plan is in plan, and tasks start there only once plan.md is loaded and the proofs are not locked yet' : `the plan is in ${s.stage}, not execute`);
     const ready = readySet(s, cfg.maxParallel);
     const waiting = ready.waiting.find((w) => w.task.id === id);
     gate(ready.ready.some((x) => x.id === id), s, 'task start', opts, waiting ? `task "${sl.name}" is waiting on ${waiting.on.join(', ')}` : `task "${sl.name}" is not in the current phase`, ['cairn ready']);
@@ -97,7 +97,7 @@ function taskStart(pc: PlanCtx, id: string, opts: Opts): Result {
       else git(['worktree', 'add', '-q', '-b', branch, path, pb], plan.worktree);
       needsSetup = true;
     }
-    Object.assign(sl, { status: 'in_progress', substep: 'implementing', fixRound: 0, branch, worktree: path, base: sl.base ?? base, startedAt: sl.startedAt ?? now(), ...(early ? { earlyStart: true } : {}), level: sl.level ?? s.level, lean: sl.startedAt ? sl.lean : (!fastLane(s) && levelOf(s) === 'standard') || undefined });
+    Object.assign(sl, { status: 'in_progress', substep: 'implementing', fixRound: 0, branch, worktree: path, base: sl.base ?? base, startedAt: sl.startedAt ?? now(), ...(early ? { earlyStart: true } : {}), ...(early && s.planOnly && !sl.startedAt ? { proofsLater: true } : {}), level: sl.level ?? s.level, lean: sl.startedAt ? sl.lean : (!fastLane(s) && levelOf(s) === 'standard') || undefined });
     const phase = s.phases.find((p) => p.tasks.includes(sl))!;
     if (phase.status === 'pending') phase.status = 'in_progress';
     log(s, 'task started', sl.name);
@@ -250,7 +250,12 @@ function preMergeChecks(pc: PlanCtx, pre: State, sl: Task, opts: Opts): void {
   if (pre.paused) throw new Refusal('the plan is paused: let running steps finish', ['/cairn:resume continues']);
   // A proof must be seen failing on the plan branch before any of the build lands there.
   if (earlyBuild(pre))
-    throw new Refusal(`task "${sl.name}" can't merge yet: the proofs are not locked`, ['see every proof fail (cairn prove), then cairn advance; the task merges after that']);
+    throw new Refusal(`task "${sl.name}" can't merge yet: the proofs are not locked`, ['once the proofs are written and seen failing (cairn plan load, cairn prove), cairn advance locks them; the task merges after that']);
+  // Started before its proofs existed: its builder never saw them, so they run in its worktree before it lands.
+  if (sl.proofsLater)
+    throw new Refusal(`task "${sl.name}" started before its proofs were written and has not run them`, [
+      `run them in its worktree: cd ${sl.worktree ?? '<task worktree>'} && cairn prove --here --task ${sl.id} (in the background); a red proof that is not "expected for now" goes back to the builder as a fix round, then merge`,
+    ]);
   // Proofs are add-only after the plan approval: a task that edits or deletes a locked proof file does not merge.
   const locked = lockedFiles(pre.endProofs);
   const touched = locked.length && branchExists(sl.branch!, plan.worktree) ? git(['diff', '--name-only', `${pre.branch}...${sl.branch}`, '--', ...locked], plan.worktree).split('\n').filter(Boolean) : [];

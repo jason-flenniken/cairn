@@ -74,7 +74,21 @@ function report(file) {
   if (!tasks.length) return;
   console.log(`  tasks ${tasks.length}, ${Math.round(taskMin)} task-minutes, ${(taskMin / (build || 1)).toFixed(2)} running on average; at once: ${Object.keys(at).sort().map((k) => `${k}→${Math.round(at[k])}m`).join(' ')}`);
   console.log(`  review and fixes ${Math.round(reviewMin)}m (${Math.round((100 * reviewMin) / (taskMin || 1))}% of task time), ${fixed.size} of ${tasks.length} tasks had a fix round`);
-  if (loaded && locked) console.log(`  plan loaded → build start ${min(P(locked.at) - P(loaded.at))}m`);
+  const proofsLoaded = (s.log ?? []).find((e) => e.event === 'proofs loaded');
+  const firstStart = (s.log ?? []).find((e) => e.event === 'task started');
+  if (loaded && (locked || firstStart)) {
+    const start = firstStart && (!locked || P(firstStart.at) < P(locked.at)) ? firstStart : locked;
+    const at = (e) => (e ? `+${min(P(e.at) - P(loaded.at))}m` : 'never');
+    console.log(`  plan loaded → first task start ${min(P(start.at) - P(loaded.at))}m (proofs loaded ${at(proofsLoaded)}, locked ${at(locked)})`);
+  }
+  // Each proof run, by stage: how many proofs it ran. A run in Check or Ship that names most of the set is a full rerun.
+  const runs = [];
+  let st = '';
+  for (const e of s.log ?? []) {
+    if (e.event === 'advanced') st = e.detail ?? st;
+    if (e.event === 'proofs ran') runs.push(`${st === 'execute' ? 'build' : st === 'verify' ? 'check' : st}:${(e.detail ?? '').split(', ').length}`);
+  }
+  if (runs.length) console.log(`  proof runs (stage:proofs): ${runs.join(' ')}`);
   console.log(`  replay with today's rules: cap ${cap} → ${replay(s, scopesOverlap, cap)}m, cap ${cap + 2} → ${replay(s, scopesOverlap, cap + 2)}m, no scope check → ${replay(s, () => false, cap)}m (actual build ${Math.round(build)}m)`);
   if (showTasks) for (const t of tasks) console.log(`    ${t.id.padEnd(28)} ${min(P(t.doneAt) - P(t.startedAt))}m${fixed.has(t.name) ? '  fix round' : ''}`);
 }
@@ -106,7 +120,8 @@ function builders(mainTranscript) {
       const ts = P(r.timestamp);
       t0 ??= ts;
       for (const b of c) {
-        if (b.type === 'tool_use' && (b.name === 'Edit' || b.name === 'Write')) edit ??= ts - t0;
+        // A first write: Edit or Write, or a Bash heredoc or tee into a file (some builders write that way).
+        if (b.type === 'tool_use' && (b.name === 'Edit' || b.name === 'Write' || (b.name === 'Bash' && /\bcat\s*>{1,2}\s*[\w./$-]+\.\w+|\btee\s+(-a\s+)?[\w./$-]+\.\w+|apply_patch/.test(b.input?.command ?? '')))) edit ??= ts - t0;
         if (b.type === 'tool_use' && b.name === 'Bash') {
           uses.set(b.id, [ts, b.input?.command ?? '', bg]);
           if (b.input?.run_in_background) bg = b.input.command ?? '';

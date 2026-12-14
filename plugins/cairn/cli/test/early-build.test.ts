@@ -93,7 +93,7 @@ before(() => {
 });
 after(() => rmSync(repo, { recursive: true, force: true }));
 
-test('tasks start once plan and proofs are loaded, merge only after the lock, and a fix in Check reruns only the proofs it was for', () => {
+test('tasks start once the plan is loaded, merge only after the lock, and a fix in Check reruns only the proofs it was for', () => {
   const wt = ok(repo, 'new', 'shop', '--level', 'standard', '--title', 'Shop', '--proofs').data!.worktree as string;
   const dir = pd(wt, 'shop');
   const state = () => JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
@@ -104,26 +104,27 @@ test('tasks start once plan and proofs are loaded, merge only after the lock, an
   byUser(wt, 'approve', 'prd');
   ok(wt, 'advance');
 
-  // The plan alone is not enough: the builder's brief needs its proofs.
+  // The plan alone is enough: the first task starts in the Plan stage while the proofs are still being written.
   write(join(dir, 'plan.md'), plan());
   const planOnly = ok(wt, 'plan', 'load', '--plan-only');
   assert.match(planOnly.message, /Chained steps: Shop is 2 tasks in a row \(total → cart\)\. Fold them into one task/);
   assert.deepEqual(planOnly.data!.chained, [{ ticket: 'Shop', tasks: ['total', 'cart'] }]);
-  refused(wt, /tasks start there only once plan\.md and proofs\.md are both loaded/, 'task', 'start', 'total');
-
-  // With both loaded the first task starts in the Plan stage, with its proofs in the brief.
-  write(join(wt, 'proofs/total.sh'), 'test -f src/total.txt\n');
-  write(join(wt, 'proofs/cart.sh'), 'test -f src/cart.txt && cp src/cart.txt "$CAIRN_SHOTS/cart.png"\n');
-  write(join(dir, 'proofs.md'), PROOFS);
-  commit(wt, 'proofs');
-  assert.match(ok(wt, 'plan', 'load').message, /start the first tasks now/);
+  assert.match(planOnly.message, /--plan-only\)\. Next: start the first tasks now/);
   const started = ok(wt, 'task', 'start', '--ready');
   assert.match(started.message, /Start: total /);
   assert.equal(state().stage, 'plan');
   assert.equal(task('total').earlyStart, true);
   assert.equal(task('cart').status, 'pending', 'a blocked task waits as in the build');
   const taskWt = task('total').worktree as string;
-  assert.match(readFileSync(ok(wt, 'task', 'brief', 'total').data!.path as string, 'utf8'), /## Proofs this task answers for/);
+  const early = readFileSync(ok(wt, 'task', 'brief', 'total').data!.path as string, 'utf8');
+  assert.match(early, /## Proofs this task answers for\n\nNot written yet/);
+
+  // The proofs land and are loaded with the plan; the brief now lists them.
+  write(join(wt, 'proofs/total.sh'), 'test -f src/total.txt\n');
+  write(join(wt, 'proofs/cart.sh'), 'test -f src/cart.txt && cp src/cart.txt "$CAIRN_SHOTS/cart.png"\n');
+  write(join(dir, 'proofs.md'), PROOFS);
+  commit(wt, 'proofs');
+  assert.match(ok(wt, 'plan', 'load').message, /start the first tasks now/);
 
   // The builder finishes first: nothing merges before the proofs are seen failing and locked.
   write(join(taskWt, 'src/total.txt'), '42\n');
@@ -144,7 +145,16 @@ test('tasks start once plan and proofs are loaded, merge only after the lock, an
   const locked = ok(wt, 'advance');
   assert.equal(state().stage, 'execute');
   assert.match(locked.message, /Already building: total\./);
+  assert.match(locked.message, /briefs now list the locked proofs: tell each builder still running \(total\) to read its brief again/);
   assert.match(readFileSync(join(taskWt, 'proofs/total.sh'), 'utf8'), /# fixed/);
+  const relocked = readFileSync(join(wt, '.cairn/work/shop/briefs/total-build.md'), 'utf8');
+  assert.match(relocked, /\*\*total\*\* \(FR-01\): `sh proofs\/total\.sh`/, 'the lock rewrote the early brief with its proofs');
+  assert.doesNotMatch(relocked, /Not written yet/);
+  // It started before its proofs existed: they run in its worktree before it may land.
+  assert.equal(task('total').proofsLater, true);
+  refused(wt, /started before its proofs were written and has not run them/, 'task', 'merge', 'total');
+  assert.match(ok(taskWt, 'prove', '--here', '--task', 'total').message, /1 of 1 pass/);
+  assert.equal(task('total').proofsLater, undefined);
   ok(wt, 'task', 'merge', 'total');
 
   const cartWt = ok(wt, 'task', 'start', 'cart').data!.worktree as string;

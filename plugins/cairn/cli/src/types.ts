@@ -103,8 +103,10 @@ export interface Task {
   status: TaskStatus;
   substep?: Substep;
   fixRound: number;
-  /** Started while the proofs were still being seen failing, before the plan locked. */
+  /** Started before the plan locked, while the proofs were still being written or seen failing. */
   earlyStart?: boolean;
+  /** Started before its proofs were written (a plan-only load): it may not merge until they have run in its worktree after the lock (`cairn prove --here --task`). */
+  proofsLater?: boolean;
   note?: string;
   branch?: string;
   worktree?: string;

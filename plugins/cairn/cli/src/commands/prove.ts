@@ -227,6 +227,16 @@ function runBatch(pc: PlanCtx, s: State, pick: EndProof[], cwd: string, here: bo
 /** A line on stderr while the run goes on, so a run read from a log or cut off partway still shows how far it got. */
 const progress = (line: string) => process.stderr.write(`cairn prove · ${line}\n`);
 
+/** A task that started before its proofs were written has now run them in its worktree, after the lock: it may merge. */
+function proofsRan(pc: PlanCtx, id: string): void {
+  const pre = findTask(loadState(pc.plan.dir), id);
+  if (!pre?.proofsLater) return;
+  mutate(pc, undefined, (s) => {
+    const t = findTask(s, id);
+    if (t?.proofsLater && s.approvals.plan) delete t.proofsLater;
+  });
+}
+
 function cmdRun(pc: PlanCtx, ctx: Ctx, pos: string[], opts: Opts): Result {
   const s0 = loadState(pc.plan.dir);
   const list = s0.endProofs?.list ?? [];
@@ -244,7 +254,10 @@ function cmdRun(pc: PlanCtx, ctx: Ctx, pos: string[], opts: Opts): Result {
     const t = findTask(s0, opts.task);
     if (!t) throw new Refusal(`no task "${opts.task}" in this plan`);
     pick = pick.filter((p) => t.covers.some((c) => p.covers.includes(c)));
-    if (!pick.length && !retiredPicked.length) return { message: `No proof covers what task "${t.name}" builds.` };
+    if (!pick.length && !retiredPicked.length) {
+      if (opts.here) proofsRan(pc, t.id);
+      return { message: `No proof covers what task "${t.name}" builds.` };
+    }
   }
   const here = !!opts.here;
   const cwd = here ? topLevel(ctx.cwd) : pc.plan.worktree;
@@ -288,6 +301,7 @@ function cmdRun(pc: PlanCtx, ctx: Ctx, pos: string[], opts: Opts): Result {
       })
     : [];
   if (!here && runs.length) mutate(pc, 'proofs ran', (s) => log(s, 'proofs ran', runs.map(({ p, r }) => `${p.id} ${r.result}`).join(', ')));
+  if (here && typeof opts.task === 'string' && runs.length === pick.length) proofsRan(pc, opts.task);
   const green = runs.filter((x) => x.r.result === 'pass').length;
   const lines = runs.map(({ p, r, ms }) => {
     const waits = r.result === 'fail' && !isDue(p, tasks) ? ` (expected for now: waits on ${tasksFor(p, tasks).filter((t) => t.status !== 'done').map((t) => t.id).join(', ')})` : '';

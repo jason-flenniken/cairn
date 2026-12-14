@@ -32,16 +32,18 @@ The two writers work from the PRD and the research, not from each other's file: 
 
 You never edit `plan.md` yourself, nor `proofs.md`. When the longest chain is over half the tasks, send the plan-writer one line asking for a contract-first split, and let it reload. When its return carries a `Chained steps:` line with no reason beside it, send it back once: fold those steps into one task, or cut them so they run side by side. Decide each writer's questions yourself, record each with `cairn decide "Assumed: …"`, and send the answers back with SendMessage (or a fresh writer of the same role with the same paths, when it has ended).
 
-At Polished, do step 4 (the fresh read) as soon as the plan-writer returns, while the proof-writer is still working: the plan has to be settled before step 3a starts tasks from it.
+At Polished, do step 4 (the fresh read) as soon as the plan-writer returns, while the proof-writer is still working: the plan has to be settled before tasks start from it.
+
+**Start the first tasks as soon as the plan is settled.** Do not wait for the proof-writer: it usually takes far longer than the plan-writer. Once the plan-writer's last load exited 0, its questions are decided and sent back, any send-back above has been reloaded, and (at Polished) the fresh read is applied, its load ends with "start the first tasks now". Run `cd <plan worktree> && cairn task start --ready` and dispatch an implementer for each `Start:` line, exactly as `procedures/execute.md` step 2 does. They build while the proofs are written and seen failing. Their briefs say the proofs are not written yet; the lock in step 6 rewrites each brief with its proofs. Nothing merges yet: `cairn task merge` refuses until the advance in step 6 locks the proofs, so a builder that finishes early is reviewed as usual and waits at the merge. From here on, do not change a started task's scope or blockers in `plan.md`: the reload refuses it. On a host that runs one agent at a time, skip this paragraph.
 
 On a host that runs one agent at a time (`references/hosts.md`), run the proof-writer first, then the plan-writer, with the same briefs.
 
-**Done when:** both writers returned, every question they raised is decided, and the plan-writer's load exited 0.
+**Done when:** both writers returned, every question they raised is decided, the plan-writer's load exited 0, and the first ready tasks are building.
 
 ## 3a. Load both, and see the proofs fail
 Only with proofs. Run `cd <plan worktree> && cairn plan load`. It loads `plan.md` and `proofs.md` together and keeps what each proof's runs showed. A refusal about `plan.md` goes to the plan-writer, and one about `proofs.md` or a proof file goes to the proof-writer (SendMessage, or a fresh one with the same paths); each fixes it and reloads.
 
-**Start the first tasks now.** The load ends with "start the first tasks now" when it can: run `cd <plan worktree> && cairn task start --ready` and dispatch an implementer for each `Start:` line, exactly as `procedures/execute.md` step 2 does, in the same message as the next command here. They build while the proofs are seen failing. Nothing merges yet: `cairn task merge` refuses until the advance in step 6 locks the proofs, so a builder that finishes early is reviewed as usual and waits at the merge. Do not change a started task's scope or blockers in `plan.md`: the reload refuses it. On a host that runs one agent at a time, skip this paragraph.
+**More tasks may be ready.** The tasks started in step 3 keep building. When this load ends with "start the first tasks now", run `cd <plan worktree> && cairn task start --ready` again, in the same message as the next command here, and dispatch an implementer for each new `Start:` line; one that finished is waiting at its merge. On a host that runs one agent at a time, skip this paragraph.
 
 Then run `cairn prove` in the background (Bash `run_in_background: true`) and wait for it: a proof already seen failing on the same files is not run again, so it usually reports nothing to run. When it ran a proof that fails for the wrong reason, or passes, send that to the proof-writer to fix, then load and run again. `cairn advance` refuses until each new proof has been seen failing (a guard, `expect: pass`, has been seen passing).
 
@@ -63,6 +65,6 @@ Only when `.cairn/config.json` has a `linear` block and `cairn status --json` sh
 ## 6. Advance
 Run `cairn status --json` and check there are no warnings about `plan.md`. If `plan.md` or `proofs.md` changed since loading, run `cd <plan worktree> && cairn plan load` yourself (the full load: a writer's reload may be plan-only) and check again; send a refusal to the writer whose file it names.
 
-Then run `cairn advance`. It locks the plan and the proofs; there is no approval. It brings the locked proof files into the worktree of each task that already started, and names any it could not update. Tell the user in one line that the plan is loaded (the phases and task count) and the build is running. Do not ask for anything and do not wait.
+Then run `cairn advance`. It locks the plan and the proofs; there is no approval. It brings the locked proof files into the worktree of each task that already started, rewrites its brief with its proofs, and names any it could not update. Send each builder still running one line with SendMessage: its brief now lists its proofs, so read the brief's proofs section again and run them before reporting. Tell the user in one line that the plan is loaded (the phases and task count) and the build is running. Do not ask for anything and do not wait.
 
 **Done when:** the stage is `execute`. Then run `cairn next --json`. Follow the procedure it names.
