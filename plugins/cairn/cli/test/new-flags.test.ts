@@ -37,13 +37,16 @@ test('a feature plan without --level is refused, and nothing is created', () => 
   assert.doesNotMatch(branches(repo), /feature\/a/);
 });
 
-test('a feature plan without --proofs or --no-proofs is refused', () => {
+test('without a proofs flag, the level decides: Polished proves its end state, MVP and Standard do not', () => {
   const repo = makeRepo();
-  assert.throws(() => run(['new', 'b', '--title', 'B', '--level', 'standard'], repo), refusal(/--proofs or --no-proofs/));
-  assert.doesNotMatch(branches(repo), /feature\/b/);
+  for (const [slug, level, on] of [['b1', 'mvp', false], ['b2', 'standard', false], ['b3', 'polished', true]] as const) {
+    const r = run(['new', slug, '--title', slug, '--level', level], repo);
+    assert.equal(r.data!.proofs, on, level);
+    assert.match(r.message, on ? /Proofs: on/ : /Proofs: off \(only Polished/);
+  }
 });
 
-test('the refusal names the questions to ask and the rerun', () => {
+test('the refusal names the level question and the rerun', () => {
   const repo = makeRepo();
   try {
     run(['new', 'c', '--title', 'C'], repo);
@@ -51,9 +54,9 @@ test('the refusal names the questions to ask and the rerun', () => {
   } catch (e) {
     assert.ok(e instanceof Refusal);
     assert.match(e.message, /--level/);
-    assert.match(e.message, /--proofs or --no-proofs/);
+    assert.doesNotMatch(e.message, /--proofs/);
     const text = JSON.stringify(e);
-    assert.match(text, /level question and the proofs question/);
+    assert.match(text, /the level question/);
     assert.match(text, /cairn new c again/);
   }
 });

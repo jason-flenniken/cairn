@@ -103,6 +103,28 @@ test('AE4: lowering after a task started refuses, even after a re-plan moved the
   assert.equal(stateOf(wt).level, 'polished');
 });
 
+test('proofs follow the level before any task starts: on at a raise to Polished, off at a lowering from it', () => {
+  const wt = mkPlan('standard');
+  assert.equal(stateOf(wt).endProofs, undefined);
+  assert.match(lvl(wt, 'polished').message, /Proofs are on/);
+  assert.equal(stateOf(wt).endProofs.required, true);
+  assert.match(lvl(wt, 'standard').message, /Proofs are off\./);
+  assert.equal(stateOf(wt).endProofs, undefined);
+  // Proofs already written stay and still count after a lowering.
+  lvl(wt, 'polished');
+  edit(wt, (s) => s.endProofs.list.push({ id: 'p1', covers: ['FR-01'], run: 'true', files: [] }));
+  assert.match(lvl(wt, 'mvp').message, /already written stay/);
+  assert.equal(stateOf(wt).endProofs.required, false);
+  assert.equal(stateOf(wt).endProofs.list.length, 1);
+});
+
+test('a raise to Polished after a task started leaves proofs off', () => {
+  const wt = mkPlan('standard');
+  withTasks(wt, [task('a', 'in_progress', { startedAt: '2026-01-01T00:00:00Z' })]);
+  assert.match(lvl(wt, 'polished').message, /Proofs stay off/);
+  assert.equal(stateOf(wt).endProofs, undefined);
+});
+
 test('AE7: raising an approved plan at the plan stage clears the plan approval', () => {
   const wt = mkPlan('mvp');
   edit(wt, (s) => {

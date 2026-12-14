@@ -22,7 +22,7 @@ import { workDir } from './brief.ts';
 import { approvePrdByBrief, cmdAdvance } from './stages.ts';
 import { listPlans } from './status.ts';
 
-const USAGE = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished (--proofs | --no-proofs) [--slug <slug>]
+const USAGE = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished [--proofs | --no-proofs] [--slug <slug>]
   | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | launch <plan> [--run <slug>] [--call "…"] | wait [<slug>] [--timeout <sec>] | land <plan> [--run <slug>]
   | open <plan> [--run <slug>] | feed <log file> (stdin)
   | hold <plan> --why "…" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
@@ -136,11 +136,12 @@ function create(ctx: Ctx, opts: Opts): Result {
   if (ctx.plan) throw new Refusal(`a milestone run is set up from the main checkout, not inside plan ${ctx.plan.slug}`, [`cd ${ctx.mainRoot}, then run this again`]);
   const cfg = linearConfig(loadConfig(ctx.top, ctx.mainRoot));
   if (!cfg) throw new Refusal('Linear is not set up for this repo: .cairn/config.json has no "linear" block', ['add "linear": { "team": "<team key, e.g. SAV>" } to .cairn/config.json, then retry']);
-  if (typeof opts.level !== 'string' || !isLevel(opts.level) || (!opts.proofs && !opts['no-proofs']) || (opts.proofs && opts['no-proofs']))
-    throw new Refusal('a milestone run starts only after the user has been asked how much rigor its plans need and whether to prove the end state', [
-      'ask the user both questions once, for the whole milestone (procedures/milestone.md, step 3)',
-      `then pass --level <${LEVELS.join('|')}> and --proofs or --no-proofs`,
+  if (typeof opts.level !== 'string' || !isLevel(opts.level))
+    throw new Refusal('a milestone run starts only after the user has been asked how much rigor its plans need', [
+      'ask the user the level question once, for the whole milestone (procedures/milestone.md, step 3)',
+      `then pass --level <${LEVELS.join('|')}>`,
     ]);
+  if (opts.proofs && opts['no-proofs']) throw new CliError('use --proofs or --no-proofs, not both');
   const doc = readPlanImport(parseJson(inputText(ctx, opts), 'the milestone'));
   if (!doc.milestone) throw new CliError('the milestone JSON needs "milestone": the milestone\'s name in Linear');
   const slug = typeof opts.slug === 'string' ? opts.slug : doc.milestone.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
@@ -173,7 +174,8 @@ function create(ctx: Ctx, opts: Opts): Result {
     branch: `milestone/${slug}`,
     base,
     level: opts.level as Level,
-    proofs: opts.proofs === true,
+    // The level decides proofs, as for one plan; --proofs / --no-proofs override it.
+    proofs: opts.proofs === true || (opts.level === 'polished' && !opts['no-proofs']),
     plans,
     out,
     issues: doc.issues,

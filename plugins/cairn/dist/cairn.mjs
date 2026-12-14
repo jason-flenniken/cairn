@@ -12785,21 +12785,15 @@ function cmdNew(ctx, slug, opts) {
   const title = typeof opts.title === "string" ? opts.title : slug;
   const cfg = loadConfig(ctx.top, ctx.mainRoot);
   if (typeof opts.level === "string" && !isLevel(opts.level)) throw new Refusal(`"${opts.level}" is not a level: use ${LEVELS.join(", ")}`);
-  if (opts.proofs && opts["no-proofs"]) throw new CliError("use --proofs or --no-proofs, not both");
-  if (track === "feature") {
-    const needLevel = typeof opts.level !== "string";
-    const needProofs = !opts.proofs && !opts["no-proofs"];
-    if (needLevel || needProofs) {
-      const missing = [...needLevel ? ["--level mvp|standard|polished"] : [], ...needProofs ? ["--proofs or --no-proofs"] : []];
-      throw new Refusal(`a plan starts only after the user has been asked how much rigor it needs and whether to prove the end state; missing ${missing.join(" and ")}`, [
-        "ask the user the level question and the proofs question (procedures/new.md, steps 4 and 4a)",
-        `then run cairn new ${slug} again with both flags: --level <mvp|standard|polished> and --proofs or --no-proofs`,
-        "do no other work until the plan exists"
-      ]);
-    }
-  }
+  if (track === "feature" && typeof opts.level !== "string")
+    throw new Refusal("a plan starts only after the user has been asked how much rigor it needs; missing --level mvp|standard|polished", [
+      "ask the user the level question (procedures/new.md, step 4)",
+      `then run cairn new ${slug} again with --level <mvp|standard|polished>`,
+      "do no other work until the plan exists"
+    ]);
   const level = opts.level;
-  const proofs = opts.proofs === true;
+  if (opts.proofs && opts["no-proofs"]) throw new CliError("use --proofs or --no-proofs, not both");
+  const proofs = track === "feature" && (opts.proofs === true || level === "polished" && !opts["no-proofs"]);
   let wt;
   let made;
   if (opts["no-worktree"]) {
@@ -12846,7 +12840,7 @@ Intent: ${intent}
     message: [
       `Started plan "${title}" on ${branch} (from ${base3}${stackedOn ? `, stacked on plan ${stackedOn.slug}` : ""}).${setup}`,
       `Worktree: ${wt}${made !== void 0 ? " (made by Orca, so the plan shows on its board)" : ""}`,
-      ...track === "feature" ? [proofs ? "Proofs: on. The plan approval needs runnable proofs of the end state, seen failing." : "Proofs: off."] : [],
+      ...track === "feature" ? [proofs ? "Proofs: on. The plan approval needs runnable proofs of the end state, seen failing." : "Proofs: off (only Polished proves its end state)."] : [],
       `The plan is ready. Continue with /cairn:next from where you are.`
     ].join("\n"),
     data: { slug, branch, base: base3, worktree: wt, dir, level: track === "feature" ? level : null, proofs: track === "feature" ? proofs : null, ...stackedOn ? { stackedOn } : {} }
@@ -12911,7 +12905,8 @@ function cmdLevel(ctx, value, opts, io) {
     if (same) return { message };
     s.level = to;
     log(s, "level changed", `${from} -> ${to}`);
-    if (lowering) return { message: `Level lowered to ${LEVEL_LABEL[to]}.`, data: { level: to } };
+    const proofs = proofsFollow(s, from, to, started);
+    if (lowering) return { message: `Level lowered to ${LEVEL_LABEL[to]}.${proofs}`, data: { level: to } };
     if (!started && s.approvals.plan) {
       delete s.approvals.plan;
       if (s.stage === "execute") setStage(s, "plan");
@@ -12936,8 +12931,24 @@ function cmdLevel(ctx, value, opts, io) {
       t.level = to;
       delete t.lean;
     }
-    return { message: `Level raised to ${LEVEL_LABEL[to]}.${filed ? ` ${filed} started task(s) got a hardening item.` : ""}`, data: { level: to, hardening: filed } };
+    return { message: `Level raised to ${LEVEL_LABEL[to]}.${proofs}${filed ? ` ${filed} started task(s) got a hardening item.` : ""}`, data: { level: to, hardening: filed } };
   });
+}
+function proofsFollow(s, from, to, started) {
+  const on = !!s.endProofs?.required;
+  if (to === "polished" && !on) {
+    if (started) return " Proofs stay off: a task has already started.";
+    s.endProofs = { list: [], notProvable: [], ...s.endProofs, required: true };
+    log(s, "proofs", "on");
+    return " Proofs are on: the plan stage writes them before the build.";
+  }
+  if (from === "polished" && to !== "polished" && on && !started) {
+    if (s.endProofs.list.length) s.endProofs.required = false;
+    else delete s.endProofs;
+    log(s, "proofs", "off");
+    return s.endProofs ? " Proofs are off; the ones already written stay and still count." : " Proofs are off.";
+  }
+  return "";
 }
 function levelCheck(s, to) {
   const from = levelOf(s);
@@ -14852,7 +14863,7 @@ function readSession(a, nowMs = Date.now()) {
 }
 
 // plugins/cairn/cli/src/commands/milestone.ts
-var USAGE5 = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished (--proofs | --no-proofs) [--slug <slug>]
+var USAGE5 = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished [--proofs | --no-proofs] [--slug <slug>]
   | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | launch <plan> [--run <slug>] [--call "\u2026"] | wait [<slug>] [--timeout <sec>] | land <plan> [--run <slug>]
   | open <plan> [--run <slug>] | feed <log file> (stdin)
   | hold <plan> --why "\u2026" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
@@ -14948,11 +14959,12 @@ function create(ctx, opts) {
   if (ctx.plan) throw new Refusal(`a milestone run is set up from the main checkout, not inside plan ${ctx.plan.slug}`, [`cd ${ctx.mainRoot}, then run this again`]);
   const cfg = linearConfig(loadConfig(ctx.top, ctx.mainRoot));
   if (!cfg) throw new Refusal('Linear is not set up for this repo: .cairn/config.json has no "linear" block', ['add "linear": { "team": "<team key, e.g. SAV>" } to .cairn/config.json, then retry']);
-  if (typeof opts.level !== "string" || !isLevel(opts.level) || !opts.proofs && !opts["no-proofs"] || opts.proofs && opts["no-proofs"])
-    throw new Refusal("a milestone run starts only after the user has been asked how much rigor its plans need and whether to prove the end state", [
-      "ask the user both questions once, for the whole milestone (procedures/milestone.md, step 3)",
-      `then pass --level <${LEVELS.join("|")}> and --proofs or --no-proofs`
+  if (typeof opts.level !== "string" || !isLevel(opts.level))
+    throw new Refusal("a milestone run starts only after the user has been asked how much rigor its plans need", [
+      "ask the user the level question once, for the whole milestone (procedures/milestone.md, step 3)",
+      `then pass --level <${LEVELS.join("|")}>`
     ]);
+  if (opts.proofs && opts["no-proofs"]) throw new CliError("use --proofs or --no-proofs, not both");
   const doc = readPlanImport(parseJson(inputText(ctx, opts), "the milestone"));
   if (!doc.milestone) throw new CliError(`the milestone JSON needs "milestone": the milestone's name in Linear`);
   const slug = typeof opts.slug === "string" ? opts.slug : doc.milestone.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
@@ -14983,7 +14995,8 @@ function create(ctx, opts) {
     branch: `milestone/${slug}`,
     base: base3,
     level: opts.level,
-    proofs: opts.proofs === true,
+    // The level decides proofs, as for one plan; --proofs / --no-proofs override it.
+    proofs: opts.proofs === true || opts.level === "polished" && !opts["no-proofs"],
     plans,
     out,
     issues: doc.issues,
