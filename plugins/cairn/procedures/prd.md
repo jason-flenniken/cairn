@@ -22,6 +22,15 @@ When `state.linear.spec.ok` and `decisions.md` records "Spec from tickets" as "B
 
 **Done when:** `prd.md` exists, built from the tickets. Go to step 2b at Polished, or to step 3 below it.
 
+## 1b. From notes (only on a pass)
+When `cairn status --json` shows `state.source` as `notes` (a plan started by `/cairn:pass`), the user's notes are the source: there was no discover. Run `cd <plan worktree> && cairn step drafting`, sent in the same message as the dispatch of one `prd-writer` agent (`model: opus`, `description` "Build · notes list") with paths only: the plan folder, `notes.md` in it, `decisions.md`, the repo path, `docs/cairn/product/PRD.md` when it exists, the level, and the template `${CLAUDE_PLUGIN_ROOT}/templates/prd.md`. Tell it this is a pass over the user's notes. Its prompt says how to sort them. Skip steps 2 and 2b.
+
+At step 3, present the list instead of the usual summary: how many notes became bugs, changes, and moved out; each moved-out note in one line with why it is too big; and every `Assumed:` line (the writer's reading of an unclear note). The user approves or revises that list.
+
+After the approval (step 4), before `cairn advance`, file each line under `## Moved out` as a follow-up: `cd <plan worktree> && cairn suggest add --kind moved --area ux --text "<the note>"` (another area when the note is plainly about tests, security, performance, quality or docs). Moved notes never count toward the close limit and never expire. In a repo set up for Linear they become Linear issues when the pass closes; otherwise they stay in cairn's follow-ups. Say in one line how many were moved out and where they go.
+
+**Done when:** `prd.md` exists, written from the notes. Go to step 3.
+
 ## 2. Brief the writer
 Run `cd <plan worktree> && cairn step drafting` (so the pane does not offer the PRD for approval while it is written), sent in the same message as the dispatch of the `prd-writer` agent (`model: opus`, `description` "Build · PRD") with a brief of paths, no pasted content: the plan folder (`docs/cairn/plans/<date>-<slug>/` in the plan worktree), `decisions.md`, the research files in the work folder (`research/*.md`), `issues/` when `state.linear` is set, `docs/cairn/product/PRD.md` when it exists, the level, and the template `${CLAUDE_PLUGIN_ROOT}/templates/prd.md`. The writer reads them, writes `prd.md`, and returns at most 10 lines: a summary, any questions for the user, and the path.
 

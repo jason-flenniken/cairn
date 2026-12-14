@@ -9375,9 +9375,10 @@ function collectSuggestions(ctx, at = Date.now()) {
       const key2 = `${s.slug}:${x.id}`;
       const declined = declines.get(key2) ?? 0;
       const hardening = x.kind === "hardening";
+      const moved = x.kind === "moved";
       const old = at - Date.parse(x.at) > MAX_AGE_DAYS * 864e5;
-      const status = closed.has(key2) ? "closed" : merged2.has(key2) ? "merged" : !hardening && (declined >= MAX_DECLINES || old) ? "expired" : "open";
-      return { ...x, slug: s.slug, key: key2, open: status === "open", status, declined, hardening, blocksMilestone: !!x.blocksMilestone || blocked.has(key2) };
+      const status = closed.has(key2) ? "closed" : merged2.has(key2) ? "merged" : !hardening && !moved && (declined >= MAX_DECLINES || old) ? "expired" : "open";
+      return { ...x, slug: s.slug, key: key2, open: status === "open", status, declined, hardening, moved, blocksMilestone: !!x.blocksMilestone || blocked.has(key2) };
     })
   );
 }
@@ -9388,7 +9389,7 @@ function openSuggestionCount(ctx) {
     return 0;
   }
 }
-var USAGE = "usage: cairn suggest add --area <a> [--where <glob>]... (--text <t> | --text-file <f>) [--from <f>] [--kind hardening] [--blocks-milestone] | list [--open] [--for <glob>]... [--json] | resolve <slug>:<id> [--dismiss] [--note <t>] | merge <key> <key>... --area <a> [--where <glob>]... --text <t> [--blocks-milestone] | decline <key>... | block <key>...";
+var USAGE = "usage: cairn suggest add --area <a> [--where <glob>]... (--text <t> | --text-file <f>) [--from <f>] [--kind hardening|moved] [--blocks-milestone] | list [--open] [--for <glob>]... [--json] | resolve <slug>:<id> [--dismiss] [--note <t>] | merge <key> <key>... --area <a> [--where <glob>]... --text <t> [--blocks-milestone] | decline <key>... | block <key>...";
 function cmdSuggest(ctx, action, arg, opts, more = []) {
   if (action === "add") return suggestAdd(ctx, opts);
   if (action === "list") return suggestList(ctx, opts);
@@ -9406,15 +9407,15 @@ function suggestAdd(ctx, opts) {
   const area2 = String(opts.area ?? "");
   if (!SUGGESTION_AREAS.includes(area2)) throw new CliError(`--area must be one of ${SUGGESTION_AREAS.join(", ")}`);
   const kind = opts.kind === void 0 ? void 0 : String(opts.kind);
-  if (kind !== void 0 && kind !== "hardening") throw new CliError("--kind must be hardening");
-  const from = String(opts.from ?? (kind ? "mvp" : "implementer"));
+  if (kind !== void 0 && kind !== "hardening" && kind !== "moved") throw new CliError("--kind must be hardening or moved");
+  const from = String(opts.from ?? (kind === "hardening" ? "mvp" : kind === "moved" ? "user" : "implementer"));
   if (!SUGGESTION_SOURCES.includes(from)) throw new CliError(`--from must be one of ${SUGGESTION_SOURCES.join(", ")}`);
   const text = typeof opts.text === "string" ? opts.text.trim() : "";
   if (!text) throw new CliError("--text or --text-file is required");
-  if (kind && !list(opts.where).length) throw new CliError("--kind hardening needs at least one --where glob: the item is found later by path");
+  if (kind === "hardening" && !list(opts.where).length) throw new CliError("--kind hardening needs at least one --where glob: the item is found later by path");
   const pc = planCtx(ctx);
   return mutate(pc, void 0, (s) => {
-    const { id } = logFollowUp(s, { area: area2, text, where: list(opts.where), from, ...kind ? { kind: "hardening" } : {}, ...opts["blocks-milestone"] ? { blocksMilestone: true } : {} });
+    const { id } = logFollowUp(s, { area: area2, text, where: list(opts.where), from, ...kind ? { kind } : {}, ...opts["blocks-milestone"] ? { blocksMilestone: true } : {} });
     return { message: `${s.slug}:${id}`, data: { id, key: `${s.slug}:${id}` } };
   });
 }
@@ -10288,6 +10289,10 @@ function onPrdApproved(pc, s, prdMd) {
   }
 }
 function onAdvance(pc, s, from, to, opts, followups) {
+  if (!s.linear && s.source === "notes" && to === "closed") {
+    const cfg2 = linearConfig(pc.cfg);
+    if (cfg2) s.linear = emptyLink(cfg2.team);
+  }
   const l = s.linear;
   if (!l) return;
   const cfg = linearConfig(pc.cfg);
@@ -10322,14 +10327,14 @@ function onAdvance(pc, s, from, to, opts, followups) {
 }
 function followupsFor(pc, slug) {
   try {
-    return collectSuggestions(pc.ctx).filter((x) => x.open && x.slug === slug).map((x) => ({ key: x.key, text: x.text, area: x.area, hardening: x.hardening, ...x.blocksMilestone ? { blocksMilestone: true } : {}, ...x.linear ? { linear: x.linear } : {} }));
+    return collectSuggestions(pc.ctx).filter((x) => x.open && x.slug === slug).map((x) => ({ key: x.key, text: x.text, area: x.area, hardening: x.hardening, ...x.moved ? { moved: true } : {}, ...x.blocksMilestone ? { blocksMilestone: true } : {}, ...x.linear ? { linear: x.linear } : {} }));
   } catch {
     return [];
   }
 }
 function followupsToFile(mode, followups) {
   const m = mode ?? "ordinary";
-  const filed = m === "none" ? [] : m === "all" ? followups : followups.filter((f) => !f.hardening || f.blocksMilestone);
+  const filed = m === "none" ? [] : m === "all" ? followups : followups.filter((f) => !f.hardening || f.blocksMilestone || f.moved);
   return { filed, keptHardening: m === "all" ? 0 : followups.filter((f) => f.hardening && !f.blocksMilestone && !f.linear).length };
 }
 function followUpParent(l) {
@@ -10363,7 +10368,9 @@ function onClose(pc, s, followups) {
       payload: {
         team: l.team,
         title: f.text.split("\n")[0].slice(0, 120),
-        description: `${f.text}
+        description: f.moved ? `${f.text}
+
+Noted while testing, and moved out of the polish pass "${s.title}" (\`${s.branch}\`) as too big for a pass.` : `${f.text}
 
 Follow-up from cairn plan "${s.title}" (\`${s.branch}\`)${parent ? ` for ${parent}` : ""}, ${f.hardening ? "hardening" : f.area}.${f.blocksMilestone ? `
 
@@ -12056,7 +12063,7 @@ function quickRecordProblems(pc) {
 }
 var recordCheck = (pc, track) => track === "quick" ? { problems: quickRecordProblems(pc), fix: "write RECORD.md from templates/record-quick.md" } : track === "fix" ? { problems: fixRecordProblems(pc), fix: "write RECORD.md from templates/record-fix.md" } : { problems: recordProblems(pc), fix: "write RECORD.md from templates/record.md" };
 function closeGates(pc, s, opts, record, tests) {
-  const open = collectSuggestions(pc.ctx).filter((x) => x.open && !x.hardening && x.slug === s.slug);
+  const open = collectSuggestions(pc.ctx).filter((x) => x.open && !x.hardening && !x.moved && x.slug === s.slug);
   gate(
     open.length <= MAX_OPEN_PER_PLAN,
     s,
@@ -12184,7 +12191,7 @@ function cmdAdvance(ctx, opts) {
   const closing = fastLane(pre) && pre.stage === "ship";
   const record = closing ? recordCheck(pc, pre.track === "quick" ? "quick" : "fix") : void 0;
   const tests = closing ? suiteGreenAtHead(pc) ? reusedRun(pc.cfg) : runTests(pc.cfg, pc.plan.worktree) : void 0;
-  const followups = closing && pre.linear ? followupsFor(pc, pre.slug) : void 0;
+  const followups = closing && (pre.linear || pre.source === "notes") ? followupsFor(pc, pre.slug) : void 0;
   let to;
   let stale = [];
   const r = mutate(pc, void 0, (s) => {
@@ -12259,7 +12266,7 @@ function cmdClose(ctx, opts) {
   const record = recordCheck(pc, "feature");
   const tests = suiteGreenAtHead(pc) ? reusedRun(pc.cfg) : runTests(pc.cfg, pc.plan.worktree);
   const pre = loadState(pc.plan.dir);
-  const followups = pre.linear ? followupsFor(pc, pre.slug) : [];
+  const followups = pre.linear || pre.source === "notes" ? followupsFor(pc, pre.slug) : [];
   const r = mutate(pc, "closed", (s) => {
     gate(s.stage === "learn", s, "close", opts, `the plan is in ${s.stage}, not learn`);
     closeGates(pc, s, opts, record, tests);
@@ -12765,6 +12772,14 @@ function cmdNew(ctx, slug, opts) {
   const track = opts.track === "fix" ? "fix" : opts.track === "quick" ? "quick" : "feature";
   const intent = typeof opts.intent === "string" ? opts.intent.trim() : "";
   if (track === "quick" && intent.length < 20) throw new Refusal("a quick plan needs its goal up front", ['cairn new <slug> --track quick --title "\u2026" --intent "<what changes, and what must stay as it is>"']);
+  let notes;
+  if (opts.notes !== void 0) {
+    if (track !== "feature") throw new Refusal(`notes start a pass, which is a feature plan, not a ${track} plan`, [`leave out --track ${track}`]);
+    if (typeof opts.level === "string" && opts.level !== "standard") throw new Refusal("a pass over notes builds with Standard rules", ["leave out --level"]);
+    const n = String(opts.notes);
+    notes = n === "-" ? typeof opts.stdin === "string" ? opts.stdin : "" : readText(join20(ctx.cwd, n)) ?? readText(n) ?? "";
+    if (!notes.trim()) throw new CliError(n === "-" ? "--notes - needs the notes piped in" : `cannot read the notes at ${n}`);
+  }
   const branch = planBranch(slug, track);
   const existing = planBranchesFor(slug, ctx.top)[0];
   if (existing) throw new Refusal(`a plan named "${slug}" already exists (${existing})`, [`cairn resume ${slug}`, "or pick another slug"]);
@@ -12787,6 +12802,7 @@ function cmdNew(ctx, slug, opts) {
   const title = typeof opts.title === "string" ? opts.title : slug;
   const cfg = loadConfig(ctx.top, ctx.mainRoot);
   if (typeof opts.level === "string" && !isLevel(opts.level)) throw new Refusal(`"${opts.level}" is not a level: use ${LEVELS.join(", ")}`);
+  if (track === "feature" && notes !== void 0) opts = { ...opts, level: "standard" };
   if (track === "feature" && typeof opts.level !== "string")
     throw new Refusal("a plan starts only after the user has been asked how much rigor it needs; missing --level mvp|standard|polished", [
       "ask the user the level question (procedures/new.md, step 4)",
@@ -12820,8 +12836,14 @@ function cmdNew(ctx, slug, opts) {
 Append-only. Written by \`cairn decide\` as each decision is made.
 ${track === "quick" ? `
 Intent: ${intent}
-` : ""}`);
-  const state = newState(slug, title, track, branch, base3, track === "fix" ? "repro" : track === "quick" ? "execute" : "discover");
+` : ""}${notes !== void 0 ? "\nSource: the user's notes in notes.md. Each note is a requirement, an assumption, or moved out.\n" : ""}`);
+  if (notes !== void 0) writeText(join20(dir, "notes.md"), notes.endsWith("\n") ? notes : `${notes}
+`);
+  const state = newState(slug, title, track, branch, base3, track === "fix" ? "repro" : track === "quick" ? "execute" : notes !== void 0 ? "prd" : "discover");
+  if (notes !== void 0) {
+    state.source = "notes";
+    log(state, "source", "notes");
+  }
   if (track === "quick") {
     state.intent = { text: intent, at: now() };
     state.phases = [{ id: "change", name: "Change", status: "in_progress", tasks: [{ id: "change", name: "Change", covers: [], blockedBy: [], scope: ["**"], complexity: "standard", status: "pending", fixRound: 0 }] }];
@@ -13716,6 +13738,7 @@ function prBody(pc, s) {
   } catch {
   }
   const built = (sections(readText(planFile(pc, "RECORD.md")) ?? "").get("what was built") ?? "").trim();
+  const moved = (s.suggestions ?? []).filter((x) => x.kind === "moved").map((x) => x.text);
   const body = [
     ...built ? [built, ""] : [],
     "## Done",
@@ -13727,6 +13750,7 @@ function prBody(pc, s) {
     `## Not done (${r.notDone.length})`,
     ...list3(r.notDone),
     "",
+    ...moved.length ? [`## Moved out of this pass (${moved.length})`, ...list3(moved), "", "Too big for a polish pass: kept as follow-ups (filed in Linear when the repo uses it).", ""] : [],
     ...after.length ? [`**Merge after:** ${after.join("; ")}`, ""] : [],
     r.draft ? "This is a draft because something above is not done. Merge it as it is, or send it back with notes." : "Everything the PRD asked for is done and green. Merging is your sign-off.",
     "",
@@ -15547,7 +15571,7 @@ ${v}` : v;
   return { pos, opts };
 }
 var USAGE6 = `cairn: plan state for the agent-driven lifecycle. See references/cli.md.
-  next | status [--all] [--json [--full]] | new <slug> --title "\u2026" [--level \u2026] [--proofs | --no-proofs] [--from <branch> | --after <plan>] | product init | decide "<q>" "<a>" [--why] | decide --file <path>
+  next | status [--all] [--json [--full]] | new <slug> --title "\u2026" [--level \u2026] [--proofs | --no-proofs] [--notes <file> | --notes -] [--from <branch> | --after <plan>] | product init | decide "<q>" "<a>" [--why] | decide --file <path>
   approve prd | pr body|open|not-done | level mvp|standard|polished [--human] | advance [--to <stage>] | plan load [--replan] [--plan-only] | ready
   prove [<id>...] [--task <id>] [--here] [--unproven] [--failed] | prove load | prove list | prove judge <id> pass|fail | prove add <id> --covers \u2026 --run "\u2026" --files \u2026 [--corrects <wrong-id>]
   task start|step|done|merge <id> | task brief <id> [--role build|review|security|fix] [--again] | task report <id> <path> | review record <task-id|branch> <path> | test | step <name> [--count N] | phase finish | evidence verify|review pass|fail | evidence phase | drift ack <path>|--all
@@ -15698,7 +15722,8 @@ function main(argv) {
   }
   const json = argv.includes("--json");
   try {
-    const reads = argv[0] === "linear" && argv[1] === "import" || argv[0] === "milestone" && argv[1] === "new";
+    const notesIn = argv[0] === "new" && argv.some((x, i) => x === "--notes" && argv[i + 1] === "-");
+    const reads = argv[0] === "linear" && argv[1] === "import" || argv[0] === "milestone" && argv[1] === "new" || notesIn;
     const piped = reads && !argv.some((x) => x === "--file" || x.startsWith("--file=")) && !process.stdin.isTTY;
     const r = run(argv, process.cwd(), piped ? readFileSync12(0, "utf8") : void 0);
     if (json || r.message !== "") process.stdout.write((json ? JSON.stringify({ ok: true, message: r.message, ...r.data }, null, 2) : r.message) + "\n");

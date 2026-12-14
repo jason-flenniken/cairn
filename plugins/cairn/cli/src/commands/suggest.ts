@@ -24,6 +24,8 @@ export interface ListedSuggestion extends Suggestion {
   status: FollowupStatus;
   declined: number;
   hardening: boolean;
+  /** A note a pass moved out as too big (`kind: moved`). */
+  moved: boolean;
   /** Marked to be fixed before the plan's Linear milestone closes, when it was added or later (`suggest block`). */
   blocksMilestone: boolean;
 }
@@ -62,10 +64,11 @@ export function collectSuggestions(ctx: Ctx, at: number = Date.now()): ListedSug
       const key = `${s.slug}:${x.id}`;
       const declined = declines.get(key) ?? 0;
       const hardening = x.kind === 'hardening';
+      const moved = x.kind === 'moved';
       const old = at - Date.parse(x.at) > MAX_AGE_DAYS * 86_400_000;
-      // Hardening items never expire: they wait until someone works them.
-      const status: FollowupStatus = closed.has(key) ? 'closed' : merged.has(key) ? 'merged' : !hardening && (declined >= MAX_DECLINES || old) ? 'expired' : 'open';
-      return { ...x, slug: s.slug, key, open: status === 'open', status, declined, hardening, blocksMilestone: !!x.blocksMilestone || blocked.has(key) };
+      // Hardening items and moved notes never expire: they wait until someone works them.
+      const status: FollowupStatus = closed.has(key) ? 'closed' : merged.has(key) ? 'merged' : !hardening && !moved && (declined >= MAX_DECLINES || old) ? 'expired' : 'open';
+      return { ...x, slug: s.slug, key, open: status === 'open', status, declined, hardening, moved, blocksMilestone: !!x.blocksMilestone || blocked.has(key) };
     }),
   );
 }
@@ -80,7 +83,7 @@ export function openSuggestionCount(ctx: Ctx): number {
 }
 
 const USAGE =
-  'usage: cairn suggest add --area <a> [--where <glob>]... (--text <t> | --text-file <f>) [--from <f>] [--kind hardening] [--blocks-milestone] | list [--open] [--for <glob>]... [--json] | resolve <slug>:<id> [--dismiss] [--note <t>] | merge <key> <key>... --area <a> [--where <glob>]... --text <t> [--blocks-milestone] | decline <key>... | block <key>...';
+  'usage: cairn suggest add --area <a> [--where <glob>]... (--text <t> | --text-file <f>) [--from <f>] [--kind hardening|moved] [--blocks-milestone] | list [--open] [--for <glob>]... [--json] | resolve <slug>:<id> [--dismiss] [--note <t>] | merge <key> <key>... --area <a> [--where <glob>]... --text <t> [--blocks-milestone] | decline <key>... | block <key>...';
 
 export function cmdSuggest(ctx: Ctx, action: string | undefined, arg: string | undefined, opts: Opts, more: string[] = []): Result {
   if (action === 'add') return suggestAdd(ctx, opts);
@@ -96,7 +99,7 @@ export function cmdSuggest(ctx: Ctx, action: string | undefined, arg: string | u
  * Add one follow-up to a plan's state (inside `mutate`). `suggest add`, `task report` and `review record` all go through
  * here. With `dedupe`, returns undefined when the same text from the same source is already there, so recording a report twice adds nothing.
  */
-export function logFollowUp(s: State, item: { area: Suggestion['area']; text: string; where: string[]; from: Suggestion['from']; kind?: 'hardening'; blocksMilestone?: boolean }, dedupe = false): Suggestion | undefined {
+export function logFollowUp(s: State, item: { area: Suggestion['area']; text: string; where: string[]; from: Suggestion['from']; kind?: 'hardening' | 'moved'; blocksMilestone?: boolean }, dedupe = false): Suggestion | undefined {
   if (dedupe && (s.suggestions ?? []).some((x) => !isMarker(x) && x.text === item.text && x.from === item.from)) return undefined;
   return pushSuggestion(s, item);
 }
@@ -105,15 +108,15 @@ function suggestAdd(ctx: Ctx, opts: Opts): Result {
   const area = String(opts.area ?? '');
   if (!(SUGGESTION_AREAS as readonly string[]).includes(area)) throw new CliError(`--area must be one of ${SUGGESTION_AREAS.join(', ')}`);
   const kind = opts.kind === undefined ? undefined : String(opts.kind);
-  if (kind !== undefined && kind !== 'hardening') throw new CliError('--kind must be hardening');
-  const from = String(opts.from ?? (kind ? 'mvp' : 'implementer'));
+  if (kind !== undefined && kind !== 'hardening' && kind !== 'moved') throw new CliError('--kind must be hardening or moved');
+  const from = String(opts.from ?? (kind === 'hardening' ? 'mvp' : kind === 'moved' ? 'user' : 'implementer'));
   if (!(SUGGESTION_SOURCES as readonly string[]).includes(from)) throw new CliError(`--from must be one of ${SUGGESTION_SOURCES.join(', ')}`);
   const text = typeof opts.text === 'string' ? opts.text.trim() : '';
   if (!text) throw new CliError('--text or --text-file is required');
-  if (kind && !list(opts.where).length) throw new CliError('--kind hardening needs at least one --where glob: the item is found later by path');
+  if (kind === 'hardening' && !list(opts.where).length) throw new CliError('--kind hardening needs at least one --where glob: the item is found later by path');
   const pc = planCtx(ctx);
   return mutate(pc, undefined, (s) => {
-    const { id } = logFollowUp(s, { area: area as Suggestion['area'], text, where: list(opts.where), from: from as Suggestion['from'], ...(kind ? { kind: 'hardening' as const } : {}), ...(opts['blocks-milestone'] ? { blocksMilestone: true } : {}) })!;
+    const { id } = logFollowUp(s, { area: area as Suggestion['area'], text, where: list(opts.where), from: from as Suggestion['from'], ...(kind ? { kind: kind as 'hardening' | 'moved' } : {}), ...(opts['blocks-milestone'] ? { blocksMilestone: true } : {}) })!;
     return { message: `${s.slug}:${id}`, data: { id, key: `${s.slug}:${id}` } };
   });
 }

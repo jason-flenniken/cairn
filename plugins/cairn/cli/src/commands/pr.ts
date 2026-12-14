@@ -75,6 +75,8 @@ export function prBody(pc: PlanCtx, s: State): { title: string; body: string; re
     // Other plans that can't be read never block a pull request.
   }
   const built = (sections(readText(planFile(pc, 'RECORD.md')) ?? '').get('what was built') ?? '').trim();
+  // A pass lists the notes it moved out as too big, so they are not mistaken for dropped ones.
+  const moved = (s.suggestions ?? []).filter((x) => x.kind === 'moved').map((x) => x.text);
   const body = [
     ...(built ? [built, ''] : []),
     '## Done',
@@ -86,6 +88,7 @@ export function prBody(pc: PlanCtx, s: State): { title: string; body: string; re
     `## Not done (${r.notDone.length})`,
     ...list(r.notDone),
     '',
+    ...(moved.length ? [`## Moved out of this pass (${moved.length})`, ...list(moved), '', 'Too big for a polish pass: kept as follow-ups (filed in Linear when the repo uses it).', ''] : []),
     ...(after.length ? [`**Merge after:** ${after.join('; ')}`, ''] : []),
     r.draft ? 'This is a draft because something above is not done. Merge it as it is, or send it back with notes.' : 'Everything the PRD asked for is done and green. Merging is your sign-off.',
     '',
