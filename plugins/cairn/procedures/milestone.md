@@ -21,12 +21,12 @@ Build the JSON `cairn linear import` takes (`procedures/new.md` step 2a), with `
 **Done when:** you hold the JSON with every issue of the milestone and its text.
 
 ## 3. Ask once how to build it
-Ask the two questions `procedures/new.md` steps 4 and 4a ask for one plan, once for the whole milestone, with AskUserQuestion: the level (MVP, Standard, Polished) and whether to prove the end state. Every plan of the run uses the answers.
+Ask the level question `procedures/new.md` step 4 asks for one plan, once for the whole milestone, with AskUserQuestion: MVP, Standard or Polished. Every plan of the run uses the answer, and the level decides proofs: only Polished proves its end state.
 
-**Done when:** the user answered both.
+**Done when:** the user answered.
 
 ## 4. Write the brief and get it approved
-Pipe the JSON to `cairn milestone new --level <level> --proofs` (or `--no-proofs`). It splits the milestone into plans, one per epic, orders them by what waits on what, and prints the brief. It approves nothing.
+Pipe the JSON to `cairn milestone new --level <level>`. It splits the milestone into plans, one per epic, orders them by what waits on what, and prints the brief. It approves nothing.
 
 When it refuses because tickets are not specced, or wait on each other in a loop, or two epics wait on each other's parts: tell the user which tickets, say `/cairn:spec milestone:"<name>"` fixes them, and stop.
 

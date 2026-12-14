@@ -5,7 +5,7 @@ Start a feature plan: title, slug, repo config, branch and worktree. Then contin
 Templates live in `templates/`, next to this `procedures/` folder (`${CLAUDE_PLUGIN_ROOT}/templates/<file>`). Talk to the user per `references/reporting.md`. `cairn` is on PATH; if not, run `node "${CLAUDE_PLUGIN_ROOT}/dist/cairn.mjs"`.
 
 ## Nothing before the plan exists
-Until `cairn new` has exited 0, run only steps 1 to 5 (and 2a with `--from-linear`), in order. Apart from step 1a's short read to size the work, that means no reading of documents the arguments point at, no research, no agents, no edits, no tests, no brainstorming and no Claude Code plan-mode planning. The arguments are the plan's description, even when they ask to read, discuss or brainstorm something: take the title from them and hand them on to discover, whose interview and research are where that discussion happens (discover reads the documents they name). The level and proofs questions (steps 4 and 4a) are always asked; the CLI refuses to create a feature plan without both answers.
+Until `cairn new` has exited 0, run only steps 1 to 5 (and 2a with `--from-linear`), in order. Apart from step 1a's short read to size the work, that means no reading of documents the arguments point at, no research, no agents, no edits, no tests, no brainstorming and no Claude Code plan-mode planning. The arguments are the plan's description, even when they ask to read, discuss or brainstorm something: take the title from them and hand them on to discover, whose interview and research are where that discussion happens (discover reads the documents they name). The level question (step 4) is always asked; the CLI refuses to create a feature plan without the answer.
 
 If the session is in plan mode, say in one line that cairn writes the plan itself and ask the user to leave plan mode (shift+tab), then continue.
 
@@ -36,7 +36,7 @@ When the arguments hold `--from-linear <selection>`, do step 2a first and take t
 
 Arguments that are only a Linear selection mean the same thing with no flag: an issue key with the team key from `.cairn/config.json` `linear.team` (`SAV-100`, any case), a comma list of keys, a Linear issue URL (`https://linear.app/<workspace>/issue/SAV-100/…`, use its key), `milestone:"<name>"` or `project:"<name>"`. Treat them as `--from-linear <selection>`: every step below that says `--from-linear` applies. When the repo has no `linear` block yet, a lone `<LETTERS>-<number>` may be a Linear issue or just words (`UTF-8`): ask the user whether it is a Linear issue before treating it as one; step 3 then adds the block. Anything else is a description of the work.
 
-Otherwise ask with AskUserQuestion: "What are we building?" Offer 2-3 short title options derived from the user's request (the first marked "(Recommended)"), each with a kebab-case slug in its description. The user can type their own through "Other". When the level (step 4) or the proofs (step 4a) are also still open, put those questions in the same AskUserQuestion call (up to three questions in one call), so the user answers once.
+Otherwise ask with AskUserQuestion: "What are we building?" Offer 2-3 short title options derived from the user's request (the first marked "(Recommended)"), each with a kebab-case slug in its description. The user can type their own through "Other". When the level (step 4) is also still open, put that question in the same AskUserQuestion call, so the user answers once.
 
 **Done when:** you have a title and a kebab-case slug of at most 40 characters.
 
@@ -78,30 +78,21 @@ Name the plan. When the selection is exactly one issue, put its key in the slug 
 ## 3. Repo config
 Check for `.cairn/config.json`, then for the legacy `.sdlc/config.json`.
 - Either present: read it and move on; never write a second config. When only `.sdlc/config.json` exists, say once that `cairn migrate` (on main, with no plan in flight) moves the repo to `.cairn/` and `docs/cairn/`.
-- Neither present: detect commands from `package.json` scripts, `Makefile`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `app.json` (Expo), and similar. Fill the shape of `${CLAUDE_PLUGIN_ROOT}/templates/config.json` (`test`, `build`, `start`, `seed`, `appTypes`, `maxParallel`, `autoCommit`, `proofs`: `"on"` unless the user says new work should not start with proofs). Ask with AskUserQuestion, one question per uncertain field (test command first), recommended detection first, with the proposed JSON as a preview. Write `.cairn/config.json`, then commit it on the current branch: `git add .cairn/config.json && git commit -m "chore: add cairn config"`. Propose `testQuick` only when the test runner can run the tests related to a list of files, passed in `$CAIRN_CHANGED_FILES` (for example `npx vitest related --run $CAIRN_CHANGED_FILES`, `npx jest --findRelatedTests $CAIRN_CHANGED_FILES`); otherwise leave it out, and Standard merges run the full suite.
+- Neither present: detect commands from `package.json` scripts, `Makefile`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `app.json` (Expo), and similar. Fill the shape of `${CLAUDE_PLUGIN_ROOT}/templates/config.json` (`test`, `build`, `start`, `seed`, `appTypes`, `maxParallel`, `autoCommit`). Ask with AskUserQuestion, one question per uncertain field (test command first), recommended detection first, with the proposed JSON as a preview. Write `.cairn/config.json`, then commit it on the current branch: `git add .cairn/config.json && git commit -m "chore: add cairn config"`. Propose `testQuick` only when the test runner can run the tests related to a list of files, passed in `$CAIRN_CHANGED_FILES` (for example `npx vitest related --run $CAIRN_CHANGED_FILES`, `npx jest --findRelatedTests $CAIRN_CHANGED_FILES`); otherwise leave it out, and Standard merges run the full suite.
 
 **Done when:** `.cairn/config.json` (or the legacy `.sdlc/config.json`) exists and is committed, and its `test` command is non-empty.
 
 ## 4. Level
 Ask once with AskUserQuestion, a plain choice and not an approval: "How much effort should this build spend?" Options, with the repo's default first and marked "(Recommended)" (`defaultLevel` in `.cairn/config.json`, Standard when unset):
 - MVP: a short interview, few large tasks, no per-task review, red tests warn; shortcuts go on a hardening list for later.
-- Standard: the full interview and PRD; reviews and tests go where the risk is (risky and complex tasks reviewed, one branch review for the rest, quick tests per task, the full suite each phase).
-- Polished: every task reviewed, an Opus branch review, the full suite at every task, test-first, a fresh read of the plan, and the on-track check after every phase.
+- Standard: the full interview and PRD; reviews and tests go where the risk is (risky and complex tasks reviewed, one branch review for the rest, quick tests per task, the full suite each phase). No proofs.
+- Polished: proofs of the end state written and seen failing before the build, every task reviewed, an Opus branch review, the full suite at every task, test-first, a fresh read of the plan, and the on-track check after every phase.
 
-`references/levels.md` has the full table. When the issues fetched in step 2a include one carrying the foundational label (`linear.foundationalLabel` in `.cairn/config.json`, default `foundational`, any case), list Polished first, marked "(Recommended)", with a one-line reason: the ticket is flagged foundational, so the approach deserves the extra rigor. The user still picks; never change the level yourself.
+`references/levels.md` has the full table. The level decides proofs: Polished proves its end state, MVP and Standard don't, and there is no separate proofs question. A ticket carrying the foundational label (`linear.foundationalLabel` in `.cairn/config.json`, default `foundational`, any case) does not change the recommendation: at any level, a foundational plan always gets the fresh-eyes challenge and names the approaches it considered. The user still picks; never change the level yourself.
 
 Security review of risky work and the PRD approval stay at every level. The run is hands-off after that approval. This answer is applied as given; changing the level later needs the user's own proof. A fix plan (`--track fix`) has no level: skip this step for it.
 
 **Done when:** you hold the level the user picked.
-
-## 4a. Proofs
-Ask once with AskUserQuestion, a plain choice and not an approval: "Prove the end state with runnable checks?" Recommend Yes at Standard and Polished, No at MVP, unless `.cairn/config.json` sets `"proofs": "off"` (then recommend No) or `"on"` (then recommend Yes at every level). Recommended option first:
-- Yes: before the build, an agent writes each requirement as a check that runs (a test, a command, or a browser flow with screenshots). They are seen failing and locked when the plan loads, and the build runs on its own until they pass.
-- No: the build is checked by tests, reviews and the acceptance pass, as before.
-
-A fix plan (`--track fix`) skips this: its repro is its proof. Proofs can still be added to a plan started without them, at the plan stage, when the user asks.
-
-**Done when:** you hold the user's answer.
 
 ## 5. Create the plan
 With `--from-linear`, first check whether the work can start alongside another plan. Run `cairn linear board --json` (skip this when it refuses because no project has been read). Look in `data.alongside` for the selection: the epic key, or each selected issue key. When every one of them is listed and all name the same plan in `after` (`after[].slug`), the outside blockers are built (the plan is in verify or later, or every task is done) and in review or built in that one plan, so the new plan can start on that plan's branch instead of waiting. Ask with AskUserQuestion, the first option marked "(Recommended)":
@@ -109,7 +100,7 @@ With `--from-linear`, first check whether the work can start alongside another p
 - Wait for it to merge: start from main as usual.
 When the work does not fit one plan (its blockers sit in several plans), or the user waits, start from main.
 
-Run `cairn new <slug> --title "<title>" --level <mvp|standard|polished> --proofs` (or `--no-proofs`, from step 4a). Both flags are required for a feature plan: the command refuses without the level from step 4 and one proofs flag from step 4a, so do not run it before you hold both answers. Add `--after <plan slug>` when the user chose to start on that plan's branch. `--after` refuses unless that plan is built (verify or later, or every task done) and not closed, and with `--track fix`; pass on its message when it refuses. The output prints the plan worktree path.
+Run `cairn new <slug> --title "<title>" --level <mvp|standard|polished>`. The level is required for a feature plan: the command refuses without the answer from step 4, so do not run it before you hold it. Proofs follow the level; pass no proofs flag. Add `--after <plan slug>` when the user chose to start on that plan's branch. `--after` refuses unless that plan is built (verify or later, or every task done) and not closed, and with `--track fix`; pass on its message when it refuses. The output prints the plan worktree path.
 
 **Done when:** the command exits 0 and you have the worktree path.
 

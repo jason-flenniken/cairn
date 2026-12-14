@@ -472,11 +472,7 @@ export interface Config {
    * CAIRN_SERVER=1 and reuse it instead of starting their own.
    */
   proofServer?: string;
-  /**
-   * Whether new feature plans prove their end state when `cairn new` gets neither --proofs nor --no-proofs, and the
-   * answer /cairn:new recommends: "on" or "off". A plan with proofs on needs proofs.md, seen failing, before the plan
-   * approval. A plan with proofs off still enforces any proofs it loads.
-   */
+  /** No longer read: the level decides proofs (Polished only). Kept so old configs still parse. */
   proofs?: 'on' | 'off';
   /** The level `/cairn:new` pre-selects: mvp, standard or polished. Standard when unset. */
   defaultLevel?: string;

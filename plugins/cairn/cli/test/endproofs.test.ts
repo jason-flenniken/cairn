@@ -97,6 +97,24 @@ before(() => {
 });
 after(() => rmSync(repo, { recursive: true, force: true }));
 
+test('a Standard plan raised to Polished after its plan loaded, before any task started, needs its proofs before the build', () => {
+  const wt = ok(repo, 'new', 'raised', '--level', 'standard', '--title', 'Raised').data!.worktree as string;
+  const dir = pd(wt, 'raised');
+  const state = () => JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
+  assert.equal(state().endProofs, undefined);
+  ok(wt, 'decide', 'q', 'a');
+  ok(wt, 'advance');
+  write(join(dir, 'prd.md'), PRD);
+  byUser(wt, 'approve', 'prd');
+  ok(wt, 'advance');
+  write(join(dir, 'plan.md'), PLAN);
+  ok(wt, 'plan', 'load');
+  assert.match(byUser(wt, 'level', 'polished').message, /Proofs are on/);
+  assert.equal(state().endProofs.required, true);
+  refused(wt, /proofs\.md does not exist/, 'plan', 'load');
+  refused(wt, /proofs/, 'advance');
+});
+
 test('proofs: required before the build, seen red, locked at the advance, add-only, and green before check and ship', () => {
   const wt = ok(repo, 'new', 'shop', '--level', 'standard', '--title', 'Shop', '--proofs').data!.worktree as string;
   const dir = pd(wt, 'shop');
@@ -209,7 +227,7 @@ test('parseProofs: not provable needs a reason, deferred requirements need no pr
   assert.match(parseProofs(md('').replace('README.md', '../etc/passwd'), prd, plan, repo).problems.join(), /must be a path inside the repo/);
 });
 
-test('proofs are chosen per plan at the start: --proofs or --no-proofs, never the repo default; any level may opt in', () => {
+test('proofs follow the level at the start; --proofs or --no-proofs override it, never the repo default', () => {
   const st = (wt: string, slug: string) => JSON.parse(readFileSync(join(pd(wt, slug), 'state.json'), 'utf8'));
   const mvp = ok(repo, 'new', 'tiny', '--level', 'mvp', '--proofs');
   assert.match(mvp.message, /Proofs: on/);
@@ -223,8 +241,9 @@ test('proofs are chosen per plan at the start: --proofs or --no-proofs, never th
 
   write(join(repo, '.cairn/config.json'), JSON.stringify({ test: 'true', maxParallel: 3, proofs: 'on' }));
   commit(repo, 'proofs on by default');
-  assert.throws(() => ok(repo, 'new', 'dflt', '--level', 'standard'), /--proofs or --no-proofs/, 'the repo default no longer answers for the user');
-  assert.equal(ok(repo, 'new', 'optout', '--level', 'standard', '--no-proofs').data!.proofs, false);
+  assert.equal(ok(repo, 'new', 'dflt', '--level', 'standard').data!.proofs, false, 'the repo default no longer answers for the user');
+  assert.equal(ok(repo, 'new', 'pol', '--level', 'polished').data!.proofs, true, 'Polished proves its end state');
+  assert.equal(ok(repo, 'new', 'optout', '--level', 'polished', '--no-proofs').data!.proofs, false);
 });
 
 test('a locked proof that is itself wrong is never retired: a replacement stands beside it and the red one is passed with --not-done', () => {

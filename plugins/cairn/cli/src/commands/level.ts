@@ -26,7 +26,8 @@ export function cmdLevel(ctx: Ctx, value: string | undefined, opts: Opts, io?: P
     if (same) return { message };
     s.level = to;
     log(s, 'level changed', `${from} -> ${to}`);
-    if (lowering) return { message: `Level lowered to ${LEVEL_LABEL[to]}.`, data: { level: to } };
+    const proofs = proofsFollow(s, from, to, started);
+    if (lowering) return { message: `Level lowered to ${LEVEL_LABEL[to]}.${proofs}`, data: { level: to } };
     if (!started && s.approvals.plan) {
       delete s.approvals.plan;
       if (s.stage === 'execute') setStage(s, 'plan');
@@ -53,8 +54,29 @@ export function cmdLevel(ctx: Ctx, value: string | undefined, opts: Opts, io?: P
       t.level = to;
       delete t.lean;
     }
-    return { message: `Level raised to ${LEVEL_LABEL[to]}.${filed ? ` ${filed} started task(s) got a hardening item.` : ''}`, data: { level: to, hardening: filed } };
+    return { message: `Level raised to ${LEVEL_LABEL[to]}.${proofs}${filed ? ` ${filed} started task(s) got a hardening item.` : ''}`, data: { level: to, hardening: filed } };
   });
+}
+
+/**
+ * Proofs follow the level while no task has started: on at Polished, off below it. Proofs already written stay
+ * enforced after a lowering. Once a task has started the proofs choice stays as it is.
+ */
+function proofsFollow(s: State, from: Level, to: Level, started: boolean): string {
+  const on = !!s.endProofs?.required;
+  if (to === 'polished' && !on) {
+    if (started) return ' Proofs stay off: a task has already started.';
+    s.endProofs = { list: [], notProvable: [], ...s.endProofs, required: true };
+    log(s, 'proofs', 'on');
+    return ' Proofs are on: the plan stage writes them before the build.';
+  }
+  if (from === 'polished' && to !== 'polished' && on && !started) {
+    if (s.endProofs!.list.length) s.endProofs!.required = false;
+    else delete s.endProofs;
+    log(s, 'proofs', 'off');
+    return s.endProofs ? ' Proofs are off; the ones already written stay and still count.' : ' Proofs are off.';
+  }
+  return '';
 }
 
 /** Every reason the change can't happen, and what it would be; run before the proof and again under the lock. */

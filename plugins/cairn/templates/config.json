@@ -11,6 +11,5 @@
   "resumeFreshAfterMinutes": 60,
   "autoCommit": true,
   "audit": "",
-  "defaultLevel": "standard",
-  "proofs": "on"
+  "defaultLevel": "standard"
 }

@@ -40,23 +40,18 @@ export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
   const title = typeof opts.title === 'string' ? opts.title : slug;
   const cfg = loadConfig(ctx.top, ctx.mainRoot);
   if (typeof opts.level === 'string' && !isLevel(opts.level)) throw new Refusal(`"${opts.level}" is not a level: use ${LEVELS.join(', ')}`);
-  if (opts.proofs && opts['no-proofs']) throw new CliError('use --proofs or --no-proofs, not both');
-  // A feature plan starts only after the user was asked how much rigor it needs and whether to prove the end state.
-  // The config's defaultLevel and proofs only pick the recommended answer in the procedure; they never answer for the user.
-  if (track === 'feature') {
-    const needLevel = typeof opts.level !== 'string';
-    const needProofs = !opts.proofs && !opts['no-proofs'];
-    if (needLevel || needProofs) {
-      const missing = [...(needLevel ? ['--level mvp|standard|polished'] : []), ...(needProofs ? ['--proofs or --no-proofs'] : [])];
-      throw new Refusal(`a plan starts only after the user has been asked how much rigor it needs and whether to prove the end state; missing ${missing.join(' and ')}`, [
-        'ask the user the level question and the proofs question (procedures/new.md, steps 4 and 4a)',
-        `then run cairn new ${slug} again with both flags: --level <mvp|standard|polished> and --proofs or --no-proofs`,
-        'do no other work until the plan exists',
-      ]);
-    }
-  }
+  // A feature plan starts only after the user was asked how much rigor it needs. The level decides proofs: Polished
+  // proves its end state, MVP and Standard don't. The config's defaultLevel only picks the recommended answer.
+  if (track === 'feature' && typeof opts.level !== 'string')
+    throw new Refusal('a plan starts only after the user has been asked how much rigor it needs; missing --level mvp|standard|polished', [
+      'ask the user the level question (procedures/new.md, step 4)',
+      `then run cairn new ${slug} again with --level <mvp|standard|polished>`,
+      'do no other work until the plan exists',
+    ]);
   const level = opts.level as Level;
-  const proofs = opts.proofs === true;
+  if (opts.proofs && opts['no-proofs']) throw new CliError('use --proofs or --no-proofs, not both');
+  // --proofs / --no-proofs override the level's default; the procedures never offer them.
+  const proofs = track === 'feature' && (opts.proofs === true || (level === 'polished' && !opts['no-proofs']));
 
   let wt: string;
   let made: string | undefined;
@@ -90,7 +85,7 @@ export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
   state.cairnVersion = pluginVersion();
   if (stackedOn) state.stackedOn = stackedOn;
   if (track === 'feature') {
-    // Level and proofs are the user's answers, passed as required flags.
+    // The level is the user's answer; proofs follow it.
     if (proofs) state.endProofs = { required: true, list: [], notProvable: [] };
     log(state, 'proofs', proofs ? 'on' : 'off');
     state.level = level;
@@ -103,7 +98,7 @@ export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
     message: [
       `Started plan "${title}" on ${branch} (from ${base}${stackedOn ? `, stacked on plan ${stackedOn.slug}` : ''}).${setup}`,
       `Worktree: ${wt}${made !== undefined ? ' (made by Orca, so the plan shows on its board)' : ''}`,
-      ...(track === 'feature' ? [proofs ? 'Proofs: on. The plan approval needs runnable proofs of the end state, seen failing.' : 'Proofs: off.'] : []),
+      ...(track === 'feature' ? [proofs ? 'Proofs: on. The plan approval needs runnable proofs of the end state, seen failing.' : 'Proofs: off (only Polished proves its end state).'] : []),
       `The plan is ready. Continue with /cairn:next from where you are.`,
     ].join('\n'),
     data: { slug, branch, base, worktree: wt, dir, level: track === 'feature' ? level : null, proofs: track === 'feature' ? proofs : null, ...(stackedOn ? { stackedOn } : {}) },
