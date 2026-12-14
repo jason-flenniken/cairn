@@ -9,7 +9,7 @@ Templates live in `templates/`, next to this `procedures/` folder. Talk to the u
 ## At this level
 Read `level` from `cairn status --json`; `references/levels.md` has the full table. 
 - MVP: a short round. Cover the goal in step 4, then only the one flow that must work and the trust boundaries in step 6. Skip step 4b (fresh-eyes challenge, unless `cairn status --json` shows `foundational: true`), step 5 (goal implications) and the 2b follow-up match; still show the read-back card (step 7) and record it.
-- Standard: everything below, as written.
+- Standard: a short round. Steps 2 to 4 and 6 to 7 as written; skip step 5 (goal implications), and skip step 4b (fresh-eyes challenge) unless `cairn status --json` shows `foundational: true`.
 - Polished: everything below, as written. In step 4b the challenger compares three approaches, each with its cost and risk.
 - Hardening items for the same area as this plan are matched in step 2b: run `cairn suggest list --open --for <path>` and treat them as follow-ups.
 

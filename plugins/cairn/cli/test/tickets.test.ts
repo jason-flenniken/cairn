@@ -50,6 +50,14 @@ test('tickets: progress per ticket, with "in review" once every task of it is re
   assert.equal(issueProgress(s).get('SAV-1'), 'built');
 });
 
+test('tickets: a task that builds several tickets moves each of them', () => {
+  const issues = [issue('SAV-1'), issue('SAV-2'), issue('SAV-3')];
+  const s = plan([task('ab', [], { issue: 'SAV-1', issues: ['SAV-1', 'SAV-2'], status: 'in_progress', substep: 'implementing' }), task('c', [], { issue: 'SAV-3' })], issues);
+  assert.deepEqual(Object.fromEntries(issueProgress(s)), { 'SAV-1': 'in progress', 'SAV-2': 'in progress', 'SAV-3': 'not started' });
+  s.phases[0].tasks[0].status = 'done';
+  assert.equal(issueProgress(s).get('SAV-2'), 'built');
+});
+
 test('tickets: each ticket moves on its own as its tasks do', () => {
   const issues = [issue('SAV-1'), issue('SAV-2'), issue('SAV-3', { stateType: 'completed' })];
   const s = plan(

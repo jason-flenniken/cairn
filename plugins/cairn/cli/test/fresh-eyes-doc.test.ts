@@ -56,25 +56,25 @@ test('prd runs the builder check on prd.md alone before the stop, and lists set-
   assert.match(step, /restatement with the card/);
   assert.match(step, /the `Read-back` decision in `decisions\.md`/);
   assert.match(step, /cairn decide "Set aside: <guess>" "<reason>"/);
-  assert.match(block(src, '## At this level'), /MVP:[^\n]*Skip step 2b/);
+  assert.match(block(src, '## At this level'), /MVP and Standard:[^\n]*Skip step 2b/);
   assert.match(block(src, '## 3. Stop for approval'), /Set aside from the builder check \(N\)/);
 });
 
-test('levels.md and model-tiers.md place both agents at Standard and up, not MVP', () => {
+test('levels.md and model-tiers.md place both agents at Polished, and the challenger on foundational plans', () => {
   const levels = read('references/levels.md');
-  assert.match(levels, /\| Discover \|[^\n]*no fresh-eyes challenge\.[^\n]*\| The full interview, plus a fresh-eyes challenge/);
-  assert.match(levels, /\| PRD \|[^\n]*No builder check\.[^\n]*\| The full PRD, plus a builder check/);
+  assert.match(levels, /\| Discover \|[^\n]*no fresh-eyes challenge\.[^\n]*no fresh-eyes challenge unless the plan is foundational[^\n]*\| The full interview, plus a fresh-eyes challenge/);
+  assert.match(levels, /\| PRD \|[^\n]*No builder check\.[^\n]*No builder check \| The full PRD, plus a builder check/);
   assert.doesNotMatch(levels, /no way to do yet \([^)]*(builder check|comparing approaches)/);
   assert.match(block(levels, '## Fresh eyes and set-asides'), /add no stop of their own/);
   const tiers = read('references/model-tiers.md');
-  assert.match(tiers, /\| challenger, prd-checker \(Standard and Polished\) \| sonnet \|/);
-  assert.match(block(tiers, '## MVP plans'), /\| challenger, prd-checker \| not dispatched \|/);
+  assert.match(tiers, /\| challenger \(Polished, and any foundational plan\), prd-checker \(Polished only\) \| sonnet \|/);
+  assert.match(block(tiers, '## MVP plans'), /\| challenger \(unless foundational\), prd-checker \| not dispatched \|/);
 });
 
 test('the README explains fresh eyes: why, what each agent is not given, set-asides, and credit', () => {
   const src = readFileSync(join(root, '..', '..', 'README.md'), 'utf8');
   const sec = block(src, '## Fresh eyes');
-  for (const needle of ['Challenger', 'Builder check', "Doesn't see", 'Neither adds a stop', 'decisions.md', 'MVP skips both'])
+  for (const needle of ['Challenger', 'Builder check', "Doesn't see", 'Neither adds a stop', 'decisions.md', 'MVP and Standard skip both'])
     assert.ok(sec.includes(needle), `Fresh eyes names ${needle}`);
   assert.match(sec, /elephant-goldfish-model/);
   assert.match(block(src, '## Credits'), /Elephant-Goldfish Model/);
