@@ -15,7 +15,7 @@ Run `cairn status --json`.
 ## 2. Take the notes
 The arguments are the notes, pasted, or the path of a file that holds them. Do not read the code, start agents or ask anything yet: the notes go in as given.
 - A path that exists: use it as it is.
-- Pasted text: keep it word for word. It goes to the CLI on stdin in step 3.
+- Pasted text: write it word for word, with the Write tool, to a new file outside the repo (the session's scratch or temp folder, `pass-notes.md`), and use that path. Do not pass notes through a shell heredoc: a line in them could end it early.
 - No arguments: ask the user in one line to paste the notes or give the file path, and end your turn.
 
 When the repo has no `.cairn/config.json` yet, first detect the test command the way step 3 of `procedures/new.md` does, take the detection it would recommend, write and commit the config, and say in one line what it holds and that `/cairn:init` reviews it.
@@ -25,7 +25,7 @@ Pick a short title from the notes ("Polish pass: onboarding and settings") and a
 **Done when:** you hold the notes (a path or the text), a title and a slug.
 
 ## 3. Start the pass
-Run `cairn new <slug> --title "<title>" --notes <path>`, or with pasted notes pipe them in: `cairn new <slug> --title "<title>" --notes - <<'NOTES'` followed by the notes and a `NOTES` line. It saves them as `notes.md` in the plan folder, sets Standard rules, and starts the plan at the PRD. No level or proofs question is asked.
+Run `cairn new <slug> --title "<title>" --notes <path>`. It saves them as `notes.md` in the plan folder, sets Standard rules, and starts the plan at the PRD. No level or proofs question is asked.
 
 Tell the user the plan worktree path in one line. Never move the session into the worktree with a worktree-entering tool; run every later command as `cd <plan worktree> && cairn <command>`.
 

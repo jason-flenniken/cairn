@@ -9375,9 +9375,10 @@ function collectSuggestions(ctx, at = Date.now()) {
       const key2 = `${s.slug}:${x.id}`;
       const declined = declines.get(key2) ?? 0;
       const hardening = x.kind === "hardening";
+      const moved = x.kind === "moved";
       const old = at - Date.parse(x.at) > MAX_AGE_DAYS * 864e5;
-      const status = closed.has(key2) ? "closed" : merged2.has(key2) ? "merged" : !hardening && (declined >= MAX_DECLINES || old) ? "expired" : "open";
-      return { ...x, slug: s.slug, key: key2, open: status === "open", status, declined, hardening, blocksMilestone: !!x.blocksMilestone || blocked.has(key2) };
+      const status = closed.has(key2) ? "closed" : merged2.has(key2) ? "merged" : !hardening && !moved && (declined >= MAX_DECLINES || old) ? "expired" : "open";
+      return { ...x, slug: s.slug, key: key2, open: status === "open", status, declined, hardening, moved, blocksMilestone: !!x.blocksMilestone || blocked.has(key2) };
     })
   );
 }
@@ -9388,7 +9389,7 @@ function openSuggestionCount(ctx) {
     return 0;
   }
 }
-var USAGE = "usage: cairn suggest add --area <a> [--where <glob>]... (--text <t> | --text-file <f>) [--from <f>] [--kind hardening] [--blocks-milestone] | list [--open] [--for <glob>]... [--json] | resolve <slug>:<id> [--dismiss] [--note <t>] | merge <key> <key>... --area <a> [--where <glob>]... --text <t> [--blocks-milestone] | decline <key>... | block <key>...";
+var USAGE = "usage: cairn suggest add --area <a> [--where <glob>]... (--text <t> | --text-file <f>) [--from <f>] [--kind hardening|moved] [--blocks-milestone] | list [--open] [--for <glob>]... [--json] | resolve <slug>:<id> [--dismiss] [--note <t>] | merge <key> <key>... --area <a> [--where <glob>]... --text <t> [--blocks-milestone] | decline <key>... | block <key>...";
 function cmdSuggest(ctx, action, arg, opts, more = []) {
   if (action === "add") return suggestAdd(ctx, opts);
   if (action === "list") return suggestList(ctx, opts);
@@ -9406,15 +9407,15 @@ function suggestAdd(ctx, opts) {
   const area2 = String(opts.area ?? "");
   if (!SUGGESTION_AREAS.includes(area2)) throw new CliError(`--area must be one of ${SUGGESTION_AREAS.join(", ")}`);
   const kind = opts.kind === void 0 ? void 0 : String(opts.kind);
-  if (kind !== void 0 && kind !== "hardening") throw new CliError("--kind must be hardening");
-  const from = String(opts.from ?? (kind ? "mvp" : "implementer"));
+  if (kind !== void 0 && kind !== "hardening" && kind !== "moved") throw new CliError("--kind must be hardening or moved");
+  const from = String(opts.from ?? (kind === "hardening" ? "mvp" : kind === "moved" ? "user" : "implementer"));
   if (!SUGGESTION_SOURCES.includes(from)) throw new CliError(`--from must be one of ${SUGGESTION_SOURCES.join(", ")}`);
   const text = typeof opts.text === "string" ? opts.text.trim() : "";
   if (!text) throw new CliError("--text or --text-file is required");
-  if (kind && !list(opts.where).length) throw new CliError("--kind hardening needs at least one --where glob: the item is found later by path");
+  if (kind === "hardening" && !list(opts.where).length) throw new CliError("--kind hardening needs at least one --where glob: the item is found later by path");
   const pc = planCtx(ctx);
   return mutate(pc, void 0, (s) => {
-    const { id } = logFollowUp(s, { area: area2, text, where: list(opts.where), from, ...kind ? { kind: "hardening" } : {}, ...opts["blocks-milestone"] ? { blocksMilestone: true } : {} });
+    const { id } = logFollowUp(s, { area: area2, text, where: list(opts.where), from, ...kind ? { kind } : {}, ...opts["blocks-milestone"] ? { blocksMilestone: true } : {} });
     return { message: `${s.slug}:${id}`, data: { id, key: `${s.slug}:${id}` } };
   });
 }
@@ -10326,14 +10327,14 @@ function onAdvance(pc, s, from, to, opts, followups) {
 }
 function followupsFor(pc, slug) {
   try {
-    return collectSuggestions(pc.ctx).filter((x) => x.open && x.slug === slug).map((x) => ({ key: x.key, text: x.text, area: x.area, hardening: x.hardening, ...x.blocksMilestone ? { blocksMilestone: true } : {}, ...x.linear ? { linear: x.linear } : {} }));
+    return collectSuggestions(pc.ctx).filter((x) => x.open && x.slug === slug).map((x) => ({ key: x.key, text: x.text, area: x.area, hardening: x.hardening, ...x.moved ? { moved: true } : {}, ...x.blocksMilestone ? { blocksMilestone: true } : {}, ...x.linear ? { linear: x.linear } : {} }));
   } catch {
     return [];
   }
 }
 function followupsToFile(mode, followups) {
   const m = mode ?? "ordinary";
-  const filed = m === "none" ? [] : m === "all" ? followups : followups.filter((f) => !f.hardening || f.blocksMilestone);
+  const filed = m === "none" ? [] : m === "all" ? followups : followups.filter((f) => !f.hardening || f.blocksMilestone || f.moved);
   return { filed, keptHardening: m === "all" ? 0 : followups.filter((f) => f.hardening && !f.blocksMilestone && !f.linear).length };
 }
 function followUpParent(l) {
@@ -10367,7 +10368,9 @@ function onClose(pc, s, followups) {
       payload: {
         team: l.team,
         title: f.text.split("\n")[0].slice(0, 120),
-        description: `${f.text}
+        description: f.moved ? `${f.text}
+
+Noted while testing, and moved out of the polish pass "${s.title}" (\`${s.branch}\`) as too big for a pass.` : `${f.text}
 
 Follow-up from cairn plan "${s.title}" (\`${s.branch}\`)${parent ? ` for ${parent}` : ""}, ${f.hardening ? "hardening" : f.area}.${f.blocksMilestone ? `
 
@@ -12060,7 +12063,7 @@ function quickRecordProblems(pc) {
 }
 var recordCheck = (pc, track) => track === "quick" ? { problems: quickRecordProblems(pc), fix: "write RECORD.md from templates/record-quick.md" } : track === "fix" ? { problems: fixRecordProblems(pc), fix: "write RECORD.md from templates/record-fix.md" } : { problems: recordProblems(pc), fix: "write RECORD.md from templates/record.md" };
 function closeGates(pc, s, opts, record, tests) {
-  const open = collectSuggestions(pc.ctx).filter((x) => x.open && !x.hardening && x.slug === s.slug);
+  const open = collectSuggestions(pc.ctx).filter((x) => x.open && !x.hardening && !x.moved && x.slug === s.slug);
   gate(
     open.length <= MAX_OPEN_PER_PLAN,
     s,
@@ -12188,7 +12191,7 @@ function cmdAdvance(ctx, opts) {
   const closing = fastLane(pre) && pre.stage === "ship";
   const record = closing ? recordCheck(pc, pre.track === "quick" ? "quick" : "fix") : void 0;
   const tests = closing ? suiteGreenAtHead(pc) ? reusedRun(pc.cfg) : runTests(pc.cfg, pc.plan.worktree) : void 0;
-  const followups = closing && pre.linear ? followupsFor(pc, pre.slug) : void 0;
+  const followups = closing && (pre.linear || pre.source === "notes") ? followupsFor(pc, pre.slug) : void 0;
   let to;
   let stale = [];
   const r = mutate(pc, void 0, (s) => {
@@ -12263,7 +12266,7 @@ function cmdClose(ctx, opts) {
   const record = recordCheck(pc, "feature");
   const tests = suiteGreenAtHead(pc) ? reusedRun(pc.cfg) : runTests(pc.cfg, pc.plan.worktree);
   const pre = loadState(pc.plan.dir);
-  const followups = pre.linear ? followupsFor(pc, pre.slug) : [];
+  const followups = pre.linear || pre.source === "notes" ? followupsFor(pc, pre.slug) : [];
   const r = mutate(pc, "closed", (s) => {
     gate(s.stage === "learn", s, "close", opts, `the plan is in ${s.stage}, not learn`);
     closeGates(pc, s, opts, record, tests);
@@ -13735,6 +13738,7 @@ function prBody(pc, s) {
   } catch {
   }
   const built = (sections(readText(planFile(pc, "RECORD.md")) ?? "").get("what was built") ?? "").trim();
+  const moved = (s.suggestions ?? []).filter((x) => x.kind === "moved").map((x) => x.text);
   const body = [
     ...built ? [built, ""] : [],
     "## Done",
@@ -13746,6 +13750,7 @@ function prBody(pc, s) {
     `## Not done (${r.notDone.length})`,
     ...list3(r.notDone),
     "",
+    ...moved.length ? [`## Moved out of this pass (${moved.length})`, ...list3(moved), "", "Too big for a polish pass: kept as follow-ups (filed in Linear when the repo uses it).", ""] : [],
     ...after.length ? [`**Merge after:** ${after.join("; ")}`, ""] : [],
     r.draft ? "This is a draft because something above is not done. Merge it as it is, or send it back with notes." : "Everything the PRD asked for is done and green. Merging is your sign-off.",
     "",

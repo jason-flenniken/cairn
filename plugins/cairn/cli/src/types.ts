@@ -248,8 +248,12 @@ export interface Suggestion {
   merges?: string[];
   dismissed?: boolean;
   note?: string;
-  /** A hardening item is a follow-up an MVP plan leaves behind: it skips the close cap, the open count and expiry. */
-  kind?: 'hardening';
+  /**
+   * A hardening item is a follow-up an MVP plan leaves behind: it skips the close cap, the open count and expiry.
+   * A moved item is a note a pass moved out as too big: it skips the close cap and expiry too, and is always filed in
+   * Linear at close (unless filing is off).
+   */
+  kind?: 'hardening' | 'moved';
   /** The test command a failing-suite hardening item is about; at most one stays open per command. */
   testCmd?: string;
   /** The Linear issue this follow-up was filed as, once sent. */

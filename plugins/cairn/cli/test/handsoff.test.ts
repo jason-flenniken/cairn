@@ -10,7 +10,7 @@ import { run } from '../src/main.ts';
 import { gate } from '../src/shared.ts';
 import { loadState, newState, saveState } from '../src/state.ts';
 import { Refusal } from '../src/util.ts';
-import { addOrigin, fakeGh } from './handsoff-helpers.ts';
+import { addOrigin, fakeGh, setPullRequest } from './handsoff-helpers.ts';
 import { pd } from './plandir.ts';
 
 /** The hands-off flow: the PRD is the only approval, how-checks pass with --call, what-checks with --not-done, and the PR says so. */
@@ -210,6 +210,42 @@ test('pr not-done records a miss no check covers, and the PR lists it', () => {
   ok(wt, 'pr', 'not-done', 'FR-01 is unmet', '--why', 'the checker found no path:line; tried a rewrite; propose a follow-up');
   assert.equal(stateOf(wt, 'miss').notDone![0].event, 'reported');
   assert.equal(ok(wt, 'pr', 'body').data!.draft, true);
+});
+
+test('a pass over notes starts at the PRD, runs hands-off to close, and files every moved-out note in Linear', () => {
+  const notes = join(repo, '.claude/notes.md');
+  write(notes, '- Save does nothing on Safari\n- Rework onboarding into three screens\n');
+  const wt = ok(repo, 'new', 'pass', '--title', 'Polish pass', '--notes', notes).data!.worktree as string;
+  const dir = pd(wt, 'pass');
+  assert.equal(stateOf(wt, 'pass').stage, 'prd', 'no discover: the notes are the discovery');
+  write(join(dir, 'prd.md'), prd());
+  byUser(wt, 'approve', 'prd');
+  // More moved-out notes than the close limit allows ordinary follow-ups: none may be dropped.
+  for (let i = 0; i < 7; i++) ok(wt, 'suggest', 'add', '--kind', 'moved', '--area', 'ux', '--text', `big note ${i}`);
+  ok(wt, 'advance');
+  write(join(dir, 'plan.md'), flat(1));
+  ok(wt, 'plan', 'load');
+  ok(wt, 'advance');
+  build(wt, 'pass', 't1');
+  if (stateOf(wt, 'pass').stage === 'execute') ok(wt, 'phase', 'finish');
+  ok(wt, 'test');
+  ok(wt, 'evidence', 'verify', 'pass', '--note', 'ok');
+  ok(wt, 'advance');
+  ok(wt, 'evidence', 'review', 'pass', '--blocking', '0');
+  ok(wt, 'advance');
+  write(join(dir, 'RECORD.md'), RECORD);
+  assert.match(ok(wt, 'pr', 'body').message, /## Moved out of this pass \(7\)\n- big note 0/);
+  const base = JSON.parse(readFileSync(join(repo, '.cairn/config.json'), 'utf8'));
+  write(join(wt, '.cairn/config.json'), JSON.stringify({ ...base, linear: { team: 'SAV' } }));
+  setPullRequest(wt, 'pass');
+  ok(wt, 'advance');
+  if (stateOf(wt, 'pass').stage === 'learn') ok(wt, 'close');
+  const s = stateOf(wt, 'pass');
+  assert.equal(s.stage, 'closed');
+  assert.equal(s.calls, undefined, 'the close limit was not hit, so no call was needed');
+  const created = s.linear!.outbox.filter((w) => w.kind === 'createIssue');
+  assert.equal(created.length, 7);
+  assert.match(created[0].payload.description as string, /moved out of the polish pass "Polish pass"/);
 });
 
 test('--override is refused everywhere it used to work, naming --call and --not-done', () => {
