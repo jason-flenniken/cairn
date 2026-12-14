@@ -8905,6 +8905,7 @@ function issueFile(i, description, readAt) {
 var takenIssues = (l) => l.issues.filter((i) => !i.released);
 var settled = (i, cfg) => isDone(i) && !(cfg?.statuses?.inReview && i?.stateName === cfg.statuses.inReview);
 var hasTicketTasks = (s) => allTasks(s).some((t) => !!t.issue);
+var ticketsOf = (t) => t.issues ?? (t.issue ? [t.issue] : []);
 var isPublished = (l) => !!l?.outbox.some((w) => w.publish);
 function parentKeys(issues) {
   const keys = new Set(issues.map((i) => i.key));
@@ -9100,7 +9101,7 @@ function issueProgress(s) {
   const fixLane = s.track === "quick" || s.track === "fix" && !!s.repro;
   const byTicket = hasTicketTasks(s);
   const leaf = (i) => {
-    const mine = fixLane ? tasks : byTicket ? tasks.filter((t) => t.issue === i.key) : tasks.filter((t) => t.covers.some((c) => i.requirements?.includes(c)));
+    const mine = fixLane ? tasks : byTicket ? tasks.filter((t) => ticketsOf(t).includes(i.key)) : tasks.filter((t) => t.covers.some((c) => i.requirements?.includes(c)));
     if (shipped && (mine.length || fixLane)) return "shipped";
     if (!mine.length) return "not started";
     if (mine.every((t) => t.status === "done")) return "built";
@@ -10871,6 +10872,7 @@ function factsBlock(pc, sl) {
     `- Complexity: ${sl.complexity}`,
     ...sl.model ? [`- Builder model: ${sl.model} (${sl.modelReason})`] : [],
     `- Blocked by: ${sl.blockedBy.join(", ") || "nothing"}`,
+    '- Build only what the covered requirements state: no extra options, config, flags or "for later" helpers, and no handling for cases that cannot happen. Reuse or delete before you add. A need you think the task missed goes in your report as a concern; do not build it.',
     `- PRD: ${planFile(pc, "prd.md")}`,
     `- Plan: ${planFile(pc, "plan.md")}`,
     ""
@@ -12339,7 +12341,7 @@ function taskIssuesOf(s) {
   const l = s.linear;
   if (!l || !l.issues.length) return void 0;
   const taken = takenIssues(l);
-  if (allTasks(s).some((t) => t.issue)) return Object.fromEntries(allTasks(s).map((t) => [t.name, t.issue ? [t.issue] : []]));
+  if (allTasks(s).some((t) => t.issue)) return Object.fromEntries(allTasks(s).map((t) => [t.name, ticketsOf(t)]));
   return Object.fromEntries(allTasks(s).map((t) => [t.name, taken.filter((i) => i.requirements?.some((r) => t.covers.includes(r))).map((i) => i.key)]));
 }
 function linearRowFields(s) {
@@ -13147,15 +13149,18 @@ function cmdPlanLoad(ctx, opts) {
     else if (s.linear) {
       const { issueOf, spans } = taskTickets(s.linear, phases, prdMd);
       const started = new Set(allTasks(s).filter((x) => x.status !== "pending").map((x) => x.id));
-      const open = spans.filter((x) => !started.has(x.task));
+      const open = levelOf(s) === "polished" ? spans.filter((x) => !started.has(x.task)) : [];
       if (open.length)
-        throw new Refusal(`each task builds one ticket, and ${open.map((x) => `task "${x.task}" covers requirements of ${x.keys.join(" and ")}`).join("; ")}`, [
+        throw new Refusal(`at Polished each task builds one ticket, and ${open.map((x) => `task "${x.task}" covers requirements of ${x.keys.join(" and ")}`).join("; ")}`, [
           "split each such task into one task per ticket in plan.md, then cairn plan load"
         ]);
       for (const t of phases.flatMap((p) => p.tasks)) {
-        const k = issueOf.get(t.id);
+        const many = spans.find((x) => x.task === t.id)?.keys;
+        const k = many?.[0] ?? issueOf.get(t.id);
         if (k) t.issue = k;
         else delete t.issue;
+        if (many) t.issues = many;
+        else delete t.issues;
       }
     }
     s.phases = phases;

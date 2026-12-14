@@ -92,6 +92,8 @@ export interface Task {
   covers: string[];
   /** The Linear ticket this task builds, set at plan load from the requirements it covers (or the plan's epic). */
   issue?: string;
+  /** Every ticket this task builds, when it builds more than one (below Polished, related tickets share a task); `issue` is the first. */
+  issues?: string[];
   /** A plan with no Linear tickets yet: the ticket this task goes under when the plan is put in Linear (`ticket:` in plan.md). */
   ticket?: string;
   blockedBy: string[];

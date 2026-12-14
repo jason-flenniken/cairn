@@ -32,7 +32,7 @@ Pass a change when it clearly improves the code, even if it is not how you would
 - Reuses the existing helper instead of a near-duplicate.
 - Does a refactor reduce complexity or only move it? Count the concepts a reader must hold. If the count is unchanged, it is not cleaner.
 - Type boundaries are explicit. Question needless `any`, casts, and silent fallbacks that hide an unclear invariant.
-- Code the PRD does not ask for adds behavior and attack surface.
+- Code no requirement asks for (an extra option, flag, config, a helper "for later", handling for a case that cannot happen) adds behavior and attack surface: it is a Required finding, and its fix is to delete it. Ask too whether the diff could do the same in fewer lines.
 - Follows the conventions in `CLAUDE.md`. A change that makes a line in `CLAUDE.md`, the README or a reference doc untrue leaves docs that lie: name the line and the fix.
 
 ### 4. Security
@@ -65,7 +65,7 @@ Set the label by the impact if it happens, not by how likely you think it is. A 
 A problem in code this change did not introduce or alter is marked `pre-existing` after its label. It never blocks this change and it is not the author's fault; it becomes a follow-up. A change that makes an old problem worse, or newly reaches it, is not pre-existing.
 
 ### Class
-Give every finding a class: a short kebab-case name for the kind of mistake (`missing-ownership-check`, `unbounded-query`, `stale-doc`, `weakened-test`). List every place in scope where it shows up. The fixer fixes the class everywhere, not only the line you cite, so naming it well matters more than finding every instance.
+Give every finding a class: a short kebab-case name for the kind of mistake (`missing-ownership-check`, `unbounded-query`, `stale-doc`, `weakened-test`). List every place in scope where it shows up. The fixer fixes the class everywhere, not only the line you cite, so naming it well matters more than finding every instance. Below Polished, "everywhere" means the files this plan touches: places in files it did not touch go in one `pre-existing` follow-up, not into this change.
 
 ## Structural fixes
 When you flag a structural problem, propose the move, not only the problem. Pick the fix that removes moving parts:

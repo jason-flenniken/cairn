@@ -108,6 +108,7 @@ function factsBlock(pc: PlanCtx, sl: Task): string[] {
     `- Complexity: ${sl.complexity}`,
     ...(sl.model ? [`- Builder model: ${sl.model} (${sl.modelReason})`] : []),
     `- Blocked by: ${sl.blockedBy.join(', ') || 'nothing'}`,
+    '- Build only what the covered requirements state: no extra options, config, flags or "for later" helpers, and no handling for cases that cannot happen. Reuse or delete before you add. A need you think the task missed goes in your report as a concern; do not build it.',
     `- PRD: ${planFile(pc, 'prd.md')}`,
     `- Plan: ${planFile(pc, 'plan.md')}`,
     '',

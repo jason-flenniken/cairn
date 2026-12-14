@@ -22,7 +22,8 @@ Opus builds a task only when the plan marks it (`model: opus` with a `model_reas
 | task-reviewer (Polished: every task; Standard: risky and complex tasks, per the `Task review:` line) | sonnet | high (a lean re-review: default, per its `Reviewer:` line) |
 | security-reviewer (risky tasks, and the whole branch) | sonnet | high |
 | Explore (research) | sonnet | default |
-| acceptance-checker, researcher | sonnet | default |
+| researcher | sonnet | default |
+| acceptance-checker (Polished only) | sonnet | default |
 | proof-writer | sonnet (opus at Polished) | medium (high at Polished) |
 | visual-checker | sonnet | default |
 | recorder | sonnet | low |
@@ -30,7 +31,7 @@ Opus builds a task only when the plan marks it (`model: opus` with a `model_reas
 | linear-sender | haiku | low |
 | branch-reviewer | `branchReviewer` in `cairn status --json` (opus at Polished; at Standard opus only for a complex task or 10 or more tasks, else sonnet) | high |
 | plan-reviewer (Polished plans only) | sonnet | default |
-| challenger, prd-checker (Standard and Polished) | sonnet | default |
+| challenger (Polished, and any foundational plan), prd-checker (Polished only) | sonnet | default |
 
 Reviewers, recorder and linear-sender carry their effort in the agent's frontmatter (`effort:`). Pass `effort` on an `Agent` call only when the `Builder:` line, a `Reviewer:` line or `branchReviewer` names one.
 
@@ -51,4 +52,4 @@ Plans at MVP (`level` in `cairn status --json`; see `references/levels.md`) use 
 | implementer | one tier below the task's complexity (simple: haiku, standard: haiku, complex: sonnet), a plan mark still wins; the `Builder:` line gives it |
 | branch-reviewer | sonnet (`branchReviewer` says so) |
 | task-reviewer | not dispatched |
-| challenger, prd-checker | not dispatched |
+| challenger (unless foundational), prd-checker | not dispatched |

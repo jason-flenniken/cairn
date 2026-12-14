@@ -6,8 +6,9 @@ Templates live in `templates/`, next to this `procedures/` folder. Talk to the u
 
 ## At this level
 Read `level` from `cairn status --json`; `references/levels.md` has the full table. 
-- MVP: step 2 runs `cairn test`. A red suite is not a blocker: it goes to step 6 with its hardening item (which `cairn test` files) and the note lists it as a known failure, not to the fix loop in step 5. Steps 3 and 4 run as written; the scan and audit are floors.
-- Standard: as written below.
+- MVP: step 2 runs `cairn test`. A red suite is not a blocker: it goes to step 6 with its hardening item (which `cairn test` files) and the note lists it as a known failure, not to the fix loop in step 5. Step 3 runs as written; the scan and audit are floors.
+- MVP and Standard: skip step 4 (acceptance checks). The whole-branch review started in step 1b goes through each requirement's check, and an unmet requirement is a Critical finding, fixed with the review's other blocking findings.
+- Standard: otherwise as written below.
 - Polished: every requirement must be met and tested. Treat "met but untested" in step 4 as blocking and fix it in step 5. UI work is checked in the app or browser through its proofs (step 3a).
 
 ## 1. Check

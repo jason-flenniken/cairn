@@ -54,20 +54,24 @@ export function cmdPlanLoad(ctx: Ctx, opts: Opts): Result {
     }
     const { phases, lostDone } = mergeProgress(parsed.phases, s.phases);
     if (lostDone.length) throw new Refusal(`the new plan drops tasks that already started or finished: ${lostDone.join(', ')}`, ['keep them in plan.md']);
-    // Each task builds one ticket, so a ticket's status in Linear can move when its own tasks do.
+    // A ticket's status in Linear moves when the tasks that build it do. At Polished each task builds one ticket; below
+    // it, related tickets (shared files, a chain) may share one task, and each moves when that task does.
     if (s.linear && isPublished(s.linear)) keepPublishedTickets(s.linear, phases);
     else if (s.linear) {
       const { issueOf, spans } = taskTickets(s.linear, phases, prdMd);
       const started = new Set(allTasks(s).filter((x) => x.status !== 'pending').map((x) => x.id));
-      const open = spans.filter((x) => !started.has(x.task));
+      const open = levelOf(s) === 'polished' ? spans.filter((x) => !started.has(x.task)) : [];
       if (open.length)
-        throw new Refusal(`each task builds one ticket, and ${open.map((x) => `task "${x.task}" covers requirements of ${x.keys.join(' and ')}`).join('; ')}`, [
+        throw new Refusal(`at Polished each task builds one ticket, and ${open.map((x) => `task "${x.task}" covers requirements of ${x.keys.join(' and ')}`).join('; ')}`, [
           'split each such task into one task per ticket in plan.md, then cairn plan load',
         ]);
       for (const t of phases.flatMap((p) => p.tasks)) {
-        const k = issueOf.get(t.id);
+        const many = spans.find((x) => x.task === t.id)?.keys;
+        const k = many?.[0] ?? issueOf.get(t.id);
         if (k) t.issue = k;
         else delete t.issue;
+        if (many) t.issues = many;
+        else delete t.issues;
       }
     }
     s.phases = phases;
