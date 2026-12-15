@@ -19,7 +19,7 @@ import { act, cells, clean, message, pluginVersion, shownVersion } from './util.
 import { flushWakes, hasWakes, pause, plan, resume, stopNow, turnRunning, wakeChat } from './pause.ts'
 import { lastOwnPlan, ownPlan, ownRun } from './own.ts'
 import { laneRows, readFocus, runHead, runLanes, setFocus } from './lanes.tsx'
-import { looseLane, plansTab, runProgress } from './plans.tsx'
+import { looseLane, plansTab, runOf, runProgress } from './plans.tsx'
 import { laneDetail } from './lane.tsx'
 import { isRunning as isRunningTask, looseAgents, readTaskFocus, setTaskFocus, showsTasks, taskDetail, taskLines, taskList, type TaskView } from './tasks.tsx'
 import { inlineUsage, install as installUsage, limitsLine, modelLine, modelName, planLine, readUsage } from './usage.ts'
@@ -152,6 +152,21 @@ let runAsked: string | undefined
 // When the run was last read: its sessions change with no file the poll watches, so a run with plans building is read again every so often.
 let runReadAt = 0
 const RUN_EVERY_MS = 10_000
+// Where the pane was last drawn: above the prompt it has no tabs, so what only a tab shows is not read.
+let isDrawnInline = false
+// Reads under way, by what they read: a slow one is waited for, not started again beside itself.
+const reading = new Map<string, Promise<void>>()
+
+function once(what: string, work: () => Promise<void>): Promise<void> {
+  const under = reading.get(what) ?? work().catch(() => undefined).finally(() => reading.delete(what))
+  reading.set(what, under)
+  return under
+}
+
+/** True while the pane is open, in sight and wide enough for its tabs. */
+async function isTabsDrawn($: EngineInterface): Promise<boolean> {
+  return !isDrawnInline && (await $.ui.panes().catch(() => [])).some(p => p.id === PANE && p.isShown)
+}
 
 /** Reads the run this session drives into the view's lanes; a failed read keeps what was there, no run clears it. */
 async function fetchRun($: EngineInterface): Promise<void> {
@@ -162,10 +177,12 @@ async function fetchRun($: EngineInterface): Promise<void> {
     if ((await read($, run)) !== null) await update($, run, () => null)
     return
   }
+  // Counted from the try, so a run that cannot be read is tried again at the same pace.
+  runReadAt = await $.clock.now()
   const next = await readRun($, slug)
   if (next === undefined) return
-  runReadAt = await $.clock.now()
   await update($, run, () => next)
+  await dropFocus($)
 }
 
 /** One run as `cairn milestone status <slug> --json` gives it; undefined when there is no such run or the read failed. */
@@ -199,6 +216,7 @@ async function fetchOtherRuns($: EngineInterface): Promise<void> {
   const found = await Promise.all(slugs.map(async s => (await readRun($, s)) ?? before.find(x => x.slug === s)))
   const at = await $.clock.now()
   await update($, otherRuns, () => ({ at, list: found.filter((x): x is CairnMilestoneRun => x !== undefined) }))
+  await dropFocus($)
 }
 
 /** A plan shown in full that is no longer under way or in a run is not shown again should it come back. */
@@ -218,7 +236,7 @@ async function showTab($: EngineInterface, id: NonNullable<CairnTab>): Promise<v
   void scrollToStart($, PANE)
   if (id === 'records' || id === 'changelog') await fetchRecords($)
   if (id === 'linear') await fetchLinear($)
-  if (id === 'plans') await fetchOtherRuns($)
+  if (id === 'plans') await once('otherRuns', () => fetchOtherRuns($))
 }
 
 async function signature($: EngineInterface, paths: string[]): Promise<string> {
@@ -278,9 +296,12 @@ async function refresh($: EngineInterface): Promise<boolean> {
   // The session's own plan only: with several plans running, a guess would show (and approve) another session's.
   const next: CairnView = { ...found, here: await ownPlan($, plans), readAt: await $.clock.now() }
   await update($, view, () => next)
-  await fetchRun($).catch(() => undefined)
+  // Waited for only the first time, since it decides which tab opens: a run takes the CLI seconds to read.
+  const runRead = once('run', () => fetchRun($))
+  if ((await read($, run))?.slug !== (await ownRun($))) await runRead
   const shown = await tabShown($)
-  if (shown === 'plans') await fetchOtherRuns($).catch(() => undefined)
+  // Not waited for either: nothing below needs it.
+  if (shown === 'plans' && (await isTabsDrawn($))) void once('otherRuns', () => fetchOtherRuns($))
   await dropFocus($)
   await showStatus($, next)
   await wakeMerged($, next).catch(() => undefined)
@@ -332,14 +353,15 @@ async function poll($: EngineInterface): Promise<void> {
     await trackGit($, common, await isWorking($)).catch(() => undefined)
     // A run bound by a command that changed no file is read now.
     if ((await ownRun($)) !== runAsked) seen = undefined
-    // Sessions write their transcripts, not plan files: while any plan builds, read the run again every 10 s.
+    // Sessions write their transcripts, not plan files: while any plan builds, read the run again every 10 s. One that
+    // has not been read yet is tried again too. Neither read is waited for: a run takes the CLI seconds.
+    const now = await $.clock.now()
     const driven = await read($, run)
-    if (driven !== null && driven.lanes.some(l => l.where === 'running') && (await $.clock.now()) - runReadAt >= RUN_EVERY_MS) await fetchRun($).catch(() => undefined)
-    // Same for the other runs, while the Plans tab shows; the read also redraws its times. A hidden pane needs neither.
-    if ((await tabShown($)) === 'plans' && (await $.clock.now()) - ((await read($, otherRuns))?.at ?? 0) >= RUN_EVERY_MS) {
-      const mine = (await $.ui.panes().catch(() => [])).find(p => p.id === PANE)
-      if (mine?.isShown !== false) await fetchOtherRuns($).catch(() => undefined)
-    }
+    const drives = await ownRun($)
+    const isDue = drives !== undefined && (driven?.slug !== drives || driven.lanes.some(l => l.where === 'running'))
+    if (isDue && now - runReadAt >= RUN_EVERY_MS) void once('run', () => fetchRun($))
+    // Same for the other runs, while the Plans tab shows; the read also redraws its times.
+    if ((await tabShown($)) === 'plans' && now - ((await read($, otherRuns))?.at ?? 0) >= RUN_EVERY_MS && (await isTabsDrawn($))) void once('otherRuns', () => fetchOtherRuns($))
     const before = watched(current?.plans ?? [])
     const stamp = await signature($, before)
     if (stamp === seen && !isRetrying) return
@@ -506,6 +528,7 @@ export function install(on: On): void {
     await readTick($)
     const t = await $.clock.now()
     const isInline = e.props.placement === 'inline'
+    isDrawnInline = isInline
     // The terminal draws text as a grid of cells; desktop, the editor and the phone draw it proportional, spaces collapsed.
     const isGrid = e.surface === 'terminal'
     const here = v?.plans.find(r => r.state.slug === v.here)
@@ -677,15 +700,15 @@ export function install(on: On): void {
       const runs = [...(driven === null ? [] : [driven]), ...((await read($, otherRuns))?.list ?? []).filter(x => x.slug !== driven?.slug)]
       // A pressed plan shows in full until Back, a tab press, or it is gone.
       const slug = await readFocus($)
-      const inRunOf = runs.find(x => x.lanes.some(l => l.slug === slug))
+      const inRunOf = slug === null ? undefined : runOf(slug, rows, runs)
       const row = rows.find(r => r.state.slug === slug)
       const lane = inRunOf?.lanes.find(l => l.slug === slug) ?? (row !== undefined && isActive(row) ? looseLane(row) : undefined)
       if (lane !== undefined) {
-        // A run brings its own plans back; a plan in none can be picked up from here.
-        const onResume = inRunOf !== undefined || row === here ? undefined : () => act($, () => resumeOther($, lane.slug))
+        // A run brings its own plans back, read or not; a plan in none can be picked up from here.
+        const onResume = inRunOf !== undefined || row === here || row?.state.milestone !== undefined ? undefined : () => act($, () => resumeOther($, lane.slug))
         return frame(e, [tabs, ...laneDetail($, ui, inRunOf, lane, row, e.props.bodyColumns, t, v ?? {}, onResume)], barLines)
       }
-      return frame(e, [tabs, ...plansTab($, cx, { rows, runs, ...(here === undefined ? {} : { here: here.state.slug }), times: v ?? {} })], barLines)
+      return frame(e, [tabs, ...plansTab($, cx, { rows, runs, ...(here === undefined ? {} : { here: here.state.slug }), times: v ?? {}, isReading: (await read($, otherRuns)) === null })], barLines)
     }
 
     if (!isInline && shownTab === 'records') {

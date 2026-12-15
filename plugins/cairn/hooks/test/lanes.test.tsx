@@ -31,6 +31,22 @@ async function driving($: any, on: any) {
 }
 
 describe('a session that drives a milestone run', () => {
+  test('a first read of its run that fails is tried again', async ($, on) => {
+    const { w, clock } = world(on, { cwd: MAIN, rows: [checkout() as Row] })
+    w.milestone = RUN
+    await start($, MAIN)
+    await $.tool.call({ tool: 'Bash', command: 'cairn milestone next --json' })
+    // The session knows its run by now; the CLI then fails to read it.
+    w.milestone = undefined
+    await clock.advance(2_000)
+    const ui = await mount($, 'terminal')
+    expect(await drawn(ui)).not.toContain('M1 Payments')
+    w.milestone = RUN
+    await clock.advance(12_000)
+    expect(await drawn(ui)).toContain('M1 Payments')
+    await ui.unmount()
+  })
+
   test('opens on Plans: the run\'s progress, then its plans, each led by its Linear key, none taken as its own', async ($, on) => {
     await driving($, on)
     const ui = await mount($, 'terminal')

@@ -88,6 +88,8 @@ export function world(on: On, init: WorldInit = {}) {
     toasts: [] as string[],
     statuses: [] as (string | undefined)[],
     opens: [] as string[],
+    /** Whether the pane is open and the one in sight, behind another pane, or closed. */
+    pane: 'closed' as 'shown' | 'behind' | 'closed',
     registered: [] as string[],
     asked: [] as { question: string; options: string[] }[],
     holdAsks: false,
@@ -227,6 +229,7 @@ export function world(on: On, init: WorldInit = {}) {
     w.opens.push(e.id)
     return { value: w.placed === true ? { isPlaced: true as const } : { isPlaced: false as const, reason: w.placed } }
   })
+  on('ui.panes', () => ({ value: w.pane === 'closed' ? [] : [{ id: 'cairn', title: 'cairn', isShown: w.pane === 'shown' }] as never }))
   on('command.register', (_$, e) => {
     w.registered.push(e.name)
     return { value: undefined as never }

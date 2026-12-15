@@ -10,12 +10,19 @@ import { grouped, keyOfRow, laneHead, liveLine, money, runLanes, setFocus, tasks
 import { act, cells, clean, fitting, fmtDuration } from './util.ts'
 
 /** What the tab draws from: every plan, the runs to show (the one this session drives first), and the session's own plan. */
-export type PlansView = { rows: readonly CairnPlanRow[]; runs: readonly CairnMilestoneRun[]; here?: string; times: Times }
+export type PlansView = { rows: readonly CairnPlanRow[]; runs: readonly CairnMilestoneRun[]; here?: string; times: Times; /** The runs have not been read yet. */ isReading?: boolean }
 
 const STEPS = ['plan', 'build', 'check', 'review', 'PR'] as const
 const STEP_AT: Record<string, number> = { discover: 0, repro: 0, prd: 0, plan: 0, execute: 1, verify: 2, review: 3, ship: 4, learn: 4, closed: 4 }
 /** Before a run has gone this long, a spend rate says little. */
 const PACE_AFTER_MS = 10 * 60_000
+
+/** The run a plan shows under: the one it was started by, else the first that lists it (two runs may list a plan not started yet). */
+export function runOf(slug: string, rows: readonly CairnPlanRow[], runs: readonly CairnMilestoneRun[]): CairnMilestoneRun | undefined {
+  const holds = runs.filter(r => r.lanes.some(l => l.slug === slug))
+  const own = rows.find(r => r.state.slug === slug)?.state.milestone
+  return holds.find(r => r.slug === own) ?? holds[0]
+}
 
 /** The plans under way that none of the runs shown holds. */
 export function loosePlans(rows: readonly CairnPlanRow[], runs: readonly CairnMilestoneRun[]): CairnPlanRow[] {
@@ -172,7 +179,7 @@ export function plansTab($: EngineInterface, cx: CardContext, v: PlansView) {
   const rowOf = (slug: string) => v.rows.find(r => r.state.slug === slug)
 
   const ofRun = (run: CairnMilestoneRun) => {
-    const lines = grouped(runLanes(run, v.rows))
+    const lines = grouped(runLanes(run, v.rows)).filter(l => runOf(l.slug, v.rows, v.runs) === run)
     const laneOf = (l: LaneLine) => run.lanes.find(x => x.slug === l.slug) as CairnLane
     const cards = (key: string, text: string, mine: LaneLine[]) => mine.length === 0 ? [] : [
       <Box key={`${run.slug}:${key}`} flexDirection="column">{head(key, text)}{mine.map(l => planCard($, cx, v, laneOf(l), l, rowOf(l.slug)))}</Box>,
@@ -193,7 +200,10 @@ export function plansTab($: EngineInterface, cx: CardContext, v: PlansView) {
     ]
   }
 
-  const loose = loosePlans(v.rows, v.runs)
+  const all = loosePlans(v.rows, v.runs)
+  // Until its run is read, a run's plan is not shown as one outside any.
+  const loose = v.isReading === true ? all.filter(r => r.state.milestone === undefined) : all
+  const isWaitingForRuns = loose.length < all.length
   const isPaused = (r: CairnPlanRow) => !!r.state.paused
   const wants = (r: CairnPlanRow) => askText(r) !== undefined
   const order = (r: CairnPlanRow) => (wants(r) ? 0 : 1)
@@ -205,13 +215,14 @@ export function plansTab($: EngineInterface, cx: CardContext, v: PlansView) {
   }
   return [
     ...v.runs.flatMap(ofRun),
+    isWaitingForRuns && <Text key="reading" dimColor>Reading the milestone runs…</Text>,
     loose.length > 0 && (
       <Box key="loose" flexDirection="column">
-        {v.runs.length > 0 && head('loose', 'NOT IN A MILESTONE')}
+        {(v.runs.length > 0 || isWaitingForRuns) && head('loose', 'NOT IN A MILESTONE')}
         {asCards.map(r => planCard($, cx, v, looseLane(r), lineOf(r), r))}
         {asRows.map(r => planRow($, cx, lineOf(r)))}
       </Box>
     ),
-    v.runs.length === 0 && loose.length === 0 && <Text key="none" dimColor>No plan in progress. Start one with /cairn:new.</Text>,
+    v.runs.length === 0 && all.length === 0 && <Text key="none" dimColor>No plan in progress. Start one with /cairn:new.</Text>,
   ]
 }

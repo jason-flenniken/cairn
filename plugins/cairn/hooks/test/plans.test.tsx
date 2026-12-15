@@ -1,7 +1,7 @@
 // The Plans tab: every plan under way in the repo, by milestone run and outside one, in any session, read only.
 import { describe, expect, test } from 'claude-code/testing'
 import { planSteps, ticketsDone } from '../mod/plans.tsx'
-import { drawn, MAIN, mount, mountAs, NOW, plan, ready, row, screen, start, SURFACES, task, world, WT, type Row } from './world.tsx'
+import { drawn, MAIN, mount, mountAs, NOW, plan, ready, row, screen, start, STATE, SURFACES, task, world, WT, type Row } from './world.tsx'
 
 const MIN = 60_000
 const ago = (m: number) => new Date(NOW - m * MIN).toISOString()
@@ -114,6 +114,7 @@ describe('the Plans tab in a session of its own', () => {
     const { w, clock } = world(on, { rows: [row(plan(), WT), insights()] })
     w.otherMilestones = [M6]
     await start($, WT)
+    w.pane = 'shown'
     const ui = await mount($, 'terminal')
     await ui.press({ key: 'tab:plans' })
     const first = runReads(w)
@@ -123,6 +124,53 @@ describe('the Plans tab in a session of its own', () => {
     const last = runReads(w)
     await clock.advance(30_000)
     expect(runReads(w)).toBe(last)
+    await ui.unmount()
+  })
+
+  test('no run is read for a tab nobody can see: the pane closed, behind another, or above the prompt', async ($, on) => {
+    const { w, clock } = world(on, { rows: [row(plan(), WT), insights()] })
+    w.otherMilestones = [M6]
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    await ui.press({ key: 'tab:plans' })
+    for (const at of ['closed', 'behind'] as const) {
+      w.pane = at
+      const before = runReads(w)
+      await clock.advance(30_000)
+      w.mtimes.set(STATE, (w.mtimes.get(STATE) ?? 0) + 1)
+      await clock.advance(2_000)
+      expect(runReads(w)).toBe(before)
+    }
+    await ui.unmount()
+    w.pane = 'shown'
+    const inline = await mountAs($, { placement: 'inline' })
+    const before = runReads(w)
+    await clock.advance(30_000)
+    expect(runReads(w)).toBe(before)
+    await inline.unmount()
+  })
+
+  test('a plan of a run that cannot be read offers no Resume', async ($, on) => {
+    const { w } = world(on, { rows: [row(plan(), WT), insights()] })
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    await ui.press({ key: 'tab:plans' })
+    await ui.press({ key: 'lane:insights' })
+    expect((await ui.findAll({ type: 'Button' })).some((b: { key: string }) => b.key === 'resume:insights')).toBe(false)
+    expect(w.runs.some(a => a[0] === 'resume')).toBe(false)
+    await ui.unmount()
+  })
+
+  test('a plan two runs list shows once, under the run it was started by', async ($, on) => {
+    const { w } = world(on, { cwd: MAIN, rows: [insights(), building('alpha', 'Alpha', { milestone: 'm7' })] })
+    w.otherMilestones = [M6, { ...M6, slug: 'm7', milestone: 'M7 Again', lanes: [M6.lanes[0], M6.lanes[1], { slug: 'alpha', title: 'Alpha', issues: [], where: 'running', stage: 'execute' }] }]
+    await start($, MAIN)
+    const ui = await mount($, 'terminal')
+    await ui.press({ key: 'tab:plans' })
+    const keys = (await ui.findAll({ type: 'Button' })).map((b: { key: string }) => b.key).filter((k: string) => k.startsWith('lane:'))
+    expect(keys.filter((k: string) => k === 'lane:focus-page').length).toBe(1)
+    expect(keys.filter((k: string) => k === 'lane:insights').length).toBe(1)
+    expect(keys).toContain('lane:alpha')
     await ui.unmount()
   })
 
