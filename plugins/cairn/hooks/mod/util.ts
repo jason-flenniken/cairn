@@ -36,12 +36,15 @@ export function clean(text: string): string {
   return text.replace(ESCAPES, '').replace(INVISIBLES, '')
 }
 
-/** Terminal cells a text takes: an emoji shown as one takes 2, a joiner or variation selector none. */
+/** East Asian wide and fullwidth characters: two cells each. */
+const WIDE = /[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6\u{20000}-\u{3fffd}]/u
+
+/** Terminal cells a text takes: an emoji shown as one or a wide character takes 2, a joiner or variation selector none. */
 export function cells(text: string): number {
   let n = 0
   for (const ch of text) {
     if (/[\u200d\ufe00-\ufe0f]|\p{Mn}/u.test(ch)) continue
-    n += /\p{Emoji_Presentation}/u.test(ch) ? 2 : 1
+    n += /\p{Emoji_Presentation}/u.test(ch) || WIDE.test(ch) ? 2 : 1
   }
   return n
 }

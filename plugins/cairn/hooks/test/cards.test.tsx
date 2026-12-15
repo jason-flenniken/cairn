@@ -3,8 +3,10 @@ import { estimateUsd } from '../mod/prices.ts'
 import { fmtClock } from '../mod/util.ts'
 import { drawn, mount, mountAs, plan, row, start, task, until, world, WT } from './world.tsx'
 
-const EXECUTE = plan({
-  phases: [{ id: 'p1', name: 'Core', status: 'in_progress', tasks: [task('cart', 'Cart', { status: 'in_progress' })] }],
+// Past Build the agents and the main session are cards; while tasks run, they are lines on the task cards (tasks.test.tsx).
+const CHECK = plan({
+  stage: 'verify',
+  phases: [{ id: 'p1', name: 'Core', status: 'done', tasks: [task('cart', 'Cart', { status: 'done' })] }],
 })
 
 /** One model step of an agent, drained as the engine would. */
@@ -33,7 +35,7 @@ async function cardOf(ui: any, key: string): Promise<any[]> {
 
 describe('agent card presses (FR-11)', () => {
   test('every row of a card is one full-width press that views the agent', async ($, on) => {
-    const { w, clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { w, clock } = world(on, { rows: [row(CHECK, WT)] })
     on('agent.spawn', () => ({ model: 'sonnet', agentId: 'agent-1' }))
     await start($, WT)
     const ui = await mount($, 'terminal')
@@ -49,7 +51,7 @@ describe('agent card presses (FR-11)', () => {
   })
 
   test('a refused switch to an ended agent is a toast and the pane stays as it was', async ($, on) => {
-    const { w, clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { w, clock } = world(on, { rows: [row(CHECK, WT)] })
     on('agent.spawn', () => ({ model: 'sonnet', agentId: 'agent-1' }))
     await start($, WT)
     const ui = await mount($, 'terminal')
@@ -67,10 +69,10 @@ describe('agent card presses (FR-11)', () => {
 
 describe('where an agent is in the process', () => {
   const TWO = plan({
-    phases: [{ id: 'p1', name: 'Core', status: 'in_progress', tasks: [task('cart', 'Cart', { status: 'in_progress', substep: 'reviewing' }), task('pay', 'Payments')] }],
+    phases: [{ id: 'p1', name: 'Core', status: 'in_progress', tasks: [task('cart', 'Cart'), task('pay', 'Payments')] }],
   })
 
-  test('a task\'s two reviewers read Build · task review and Build · security review, under the task\'s name', async ($, on) => {
+  test('an agent still at work on a task that does not run keeps a card, with its step under the task\'s name', async ($, on) => {
     const { clock } = world(on, { rows: [row(TWO, WT)] })
     let n = 0
     on('agent.spawn', () => ({ model: 'sonnet', agentId: `agent-${++n}` }))
@@ -146,7 +148,7 @@ describe('where an agent is in the process', () => {
 describe('card rows follow the body width', () => {
   for (const [columns, width] of [[60, 58], [40, 38]] as const) {
     test(`at ${columns} columns every row is ${width} cells and the card stays 5 lines`, async ($, on) => {
-      const { clock } = world(on, { rows: [row(EXECUTE, WT)] })
+      const { clock } = world(on, { rows: [row(CHECK, WT)] })
       on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'agent-1' }))
       await start($, WT)
       const ui = await mountAs($, { bodyColumns: columns })
@@ -162,7 +164,7 @@ describe('card rows follow the body width', () => {
 
 describe('agent card tokens and cost (FR-12)', () => {
   test('a running card shows tokens that rise with each step, and ~$ for a known model', async ($, on) => {
-    const { clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { clock } = world(on, { rows: [row(CHECK, WT)] })
     on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'agent-1' }))
     stepUsage(on, 'claude-sonnet-5-5', 40_000, 2_000)
     await start($, WT)
@@ -184,7 +186,7 @@ describe('agent card tokens and cost (FR-12)', () => {
   })
 
   test('an unknown model shows tokens only', async ($, on) => {
-    const { clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { clock } = world(on, { rows: [row(CHECK, WT)] })
     on('agent.spawn', () => ({ model: 'mystery-1', agentId: 'agent-1' }))
     stepUsage(on, 'mystery-1', 40_000, 2_000)
     await start($, WT)
@@ -199,7 +201,7 @@ describe('agent card tokens and cost (FR-12)', () => {
   })
 
   test('the working status line keeps its tokens and cost within the docked card', async ($, on) => {
-    const { clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { clock } = world(on, { rows: [row(CHECK, WT)] })
     on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'agent-1' }))
     stepUsage(on, 'claude-sonnet-5-5', 400_000, 20_000)
     await start($, WT)
@@ -235,7 +237,7 @@ describe('the main session card says waiting only while it asks you', () => {
   const QUESTION = { question: 'Which template first?', header: 'Pick', multiSelect: false, options: [{ label: 'Clinical', description: 'a' }, { label: 'Modern', description: 'b' }] }
 
   test('idle with nothing running reads idle, not waiting for you', async ($, on) => {
-    world(on, { rows: [row(EXECUTE, WT)] })
+    world(on, { rows: [row(CHECK, WT)] })
     await start($, WT)
     const ui = await mount($, 'terminal')
     const text = await drawn(ui)
@@ -245,7 +247,7 @@ describe('the main session card says waiting only while it asks you', () => {
   })
 
   test('idle while an agent works counts the agents', async ($, on) => {
-    const { clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { clock } = world(on, { rows: [row(CHECK, WT)] })
     on('agent.spawn', () => ({ model: 'sonnet', agentId: 'agent-1' }))
     await start($, WT)
     const ui = await mount($, 'terminal')
@@ -256,7 +258,7 @@ describe('the main session card says waiting only while it asks you', () => {
   })
 
   test('a main-session question shows waiting for you until it is answered', async ($, on) => {
-    const { w, clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { w, clock } = world(on, { rows: [row(CHECK, WT)] })
     await start($, WT)
     const ui = await mount($, 'terminal')
     w.holdAsks = true
@@ -275,7 +277,7 @@ describe('the main session card says waiting only while it asks you', () => {
   })
 
   test("an agent's question leaves the main session card alone", async ($, on) => {
-    const { w, clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { w, clock } = world(on, { rows: [row(CHECK, WT)] })
     on('agent.spawn', () => ({ model: 'sonnet', agentId: 'agent-1' }))
     await start($, WT)
     const ui = await mount($, 'terminal')
@@ -291,7 +293,7 @@ describe('the main session card says waiting only while it asks you', () => {
   })
 
   test('inline, the main line reads idle, then waiting for you while a question is open', async ($, on) => {
-    const { w, clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { w, clock } = world(on, { rows: [row(CHECK, WT)] })
     await start($, WT)
     const ui = await mountAs($, { placement: 'inline' })
     expect(await drawn(ui)).toContain('● Main session · idle')
@@ -308,7 +310,7 @@ describe('the main session card says waiting only while it asks you', () => {
 
 describe('the card frame (FR-01, FR-03, FR-08, FR-11, FR-13, FR-14)', () => {
   test('a working agent draws five lines of 46 cells at 48 columns, each a press, the border orange', async ($, on) => {
-    const { w, clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { w, clock } = world(on, { rows: [row(CHECK, WT)] })
     on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'agent-1' }))
     await start($, WT)
     const ui = await mountAs($, { bodyColumns: 48 })
@@ -329,7 +331,7 @@ describe('the card frame (FR-01, FR-03, FR-08, FR-11, FR-13, FR-14)', () => {
   })
 
   test('done is green with agent done and the total time; failed is red; every line stays 46 cells', async ($, on) => {
-    const { clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { clock } = world(on, { rows: [row(CHECK, WT)] })
     let n = 0
     on('agent.spawn', () => ({ model: 'sonnet', agentId: `agent-${++n}` }))
     await start($, WT)
@@ -350,7 +352,7 @@ describe('the card frame (FR-01, FR-03, FR-08, FR-11, FR-13, FR-14)', () => {
   })
 
   test('the Main card is five lines of 46 cells in each of its three states', async ($, on) => {
-    const { w, clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { w, clock } = world(on, { rows: [row(CHECK, WT)] })
     await start($, WT)
     const ui = await mountAs($, { bodyColumns: 48 })
     const check = async (word: RegExp, color: string) => {
@@ -376,7 +378,7 @@ describe('the card frame (FR-01, FR-03, FR-08, FR-11, FR-13, FR-14)', () => {
   })
 
   test('with no model known the second row starts with the tokens; with no tokens it is blank and the card keeps its height', async ($, on) => {
-    const { clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { clock } = world(on, { rows: [row(CHECK, WT)] })
     on('agent.spawn', () => ({ model: '', agentId: 'agent-1' }))
     stepUsage(on, 'mystery-1', 40_000, 2_000)
     await start($, WT)
@@ -392,7 +394,7 @@ describe('the card frame (FR-01, FR-03, FR-08, FR-11, FR-13, FR-14)', () => {
   })
 
   test('numbers are given once at start; a card leaving does not renumber the others', async ($, on) => {
-    const { clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { clock } = world(on, { rows: [row(CHECK, WT)] })
     let n = 0
     on('agent.spawn', () => ({ model: 'sonnet', agentId: `agent-${++n}` }))
     await start($, WT)
@@ -411,7 +413,7 @@ describe('the card frame (FR-01, FR-03, FR-08, FR-11, FR-13, FR-14)', () => {
   })
 
   test('after a session restart the rebuilt cards are numbered in the engine list order and the counter continues', async ($, on) => {
-    const { clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { clock } = world(on, { rows: [row(CHECK, WT)] })
     on('agent.list', () => ({ value: [{ id: 'old-a', description: 'Build · Alpha', type: 'cairn:implementer', status: 'running' }, { id: 'old-b', description: 'Build · Beta', type: 'cairn:implementer', status: 'running' }] }) as never)
     on('agent.spawn', () => ({ model: 'sonnet', agentId: 'agent-new' }))
     await start($, WT)
@@ -426,7 +428,7 @@ describe('the card frame (FR-01, FR-03, FR-08, FR-11, FR-13, FR-14)', () => {
   })
 
   test('narrower than 48 columns the lines shrink, the status keeps its place and the step is cut first', async ($, on) => {
-    const { clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { clock } = world(on, { rows: [row(CHECK, WT)] })
     on('agent.spawn', () => ({ model: 'claude-sonnet-5-5', agentId: 'agent-1' }))
     await start($, WT)
     const ui = await mountAs($, { bodyColumns: 30 })
@@ -436,7 +438,7 @@ describe('the card frame (FR-01, FR-03, FR-08, FR-11, FR-13, FR-14)', () => {
     expect(texts).toHaveLength(5)
     for (const t of texts) expect([...t].length).toBe(28)
     expect(texts[1]).toMatch(/● running 0:01 │$/)
-    expect(texts[1]).toMatch(/^│ Build…? ?/)
+    expect(texts[1]).toMatch(/^│ Check…? ?/)
     await ui.unmount()
   })
 })
@@ -456,7 +458,7 @@ describe('the Main card in the new frame (FR-09, FR-10, FR-12, FR-16)', () => {
   const mainEnd = async (ui: any) => ((await cardOf(ui, 'main')).map(label)).at(-1)
 
   test('idle 9:37 after the turn ended, with two agents running: the footer and header say 2 running', async ($, on) => {
-    const { w, clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { w, clock } = world(on, { rows: [row(CHECK, WT)] })
     let n = 0
     on('agent.spawn', () => ({ model: 'sonnet', agentId: `agent-${++n}` }))
     await start($, WT)
@@ -473,7 +475,7 @@ describe('the Main card in the new frame (FR-09, FR-10, FR-12, FR-16)', () => {
   })
 
   test('working counts from the turn start, not the last tool call; waiting shows the chat hint', async ($, on) => {
-    const { w, clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { w, clock } = world(on, { rows: [row(CHECK, WT)] })
     await start($, WT)
     const ui = await mount($, 'terminal')
     await $.turn.start({ text: 'go', turnId: 't0' } as never)
@@ -494,7 +496,7 @@ describe('the Main card in the new frame (FR-09, FR-10, FR-12, FR-16)', () => {
   })
 
   test('running cards come first, oldest first, above finished ones; a finished card leaves the Now tab after 30 s', async ($, on) => {
-    const { clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { clock } = world(on, { rows: [row(CHECK, WT)] })
     let n = 0
     on('agent.spawn', () => ({ model: 'sonnet', agentId: `agent-${++n}` }))
     await start($, WT)
@@ -519,7 +521,7 @@ describe('the Main card in the new frame (FR-09, FR-10, FR-12, FR-16)', () => {
 
 describe('a no-role agent keeps the step label "working" (FR-03)', () => {
   test('row 1 starts with working while it runs and after it completes', async ($, on) => {
-    const { clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { clock } = world(on, { rows: [row(CHECK, WT)] })
     on('agent.spawn', () => ({ model: 'sonnet', agentId: 'agent-1' }))
     await start($, WT)
     const ui = await mount($, 'terminal')
@@ -540,7 +542,7 @@ describe('the ticket on an agent card (FR-15)', () => {
     ['no key', {}, /· Cart/],
   ] as const) {
     test(`the top border shows ${name}`, async ($, on) => {
-      const { clock } = world(on, { rows: [{ ...row(EXECUTE, WT), taskIssues }] })
+      const { clock } = world(on, { rows: [{ ...row(CHECK, WT), taskIssues }] })
       on('agent.spawn', () => ({ model: 'sonnet', agentId: 'agent-1' }))
       await start($, WT)
       const ui = await mount($, 'terminal')
@@ -554,7 +556,7 @@ describe('the ticket on an agent card (FR-15)', () => {
   }
 
   test('the inline agent line shows the key', async ($, on) => {
-    const { clock } = world(on, { rows: [{ ...row(EXECUTE, WT), taskIssues: { Cart: ['SAV-66'] } }] })
+    const { clock } = world(on, { rows: [{ ...row(CHECK, WT), taskIssues: { Cart: ['SAV-66'] } }] })
     on('agent.spawn', () => ({ model: 'sonnet', agentId: 'agent-1' }))
     await start($, WT)
     const ui = await mountAs($, { placement: 'inline' })
@@ -567,7 +569,7 @@ describe('the ticket on an agent card (FR-15)', () => {
 
 describe('card fixes', () => {
   test('the Main card\'s second row shows the session model', async ($, on) => {
-    world(on, { rows: [row(EXECUTE, WT)] })
+    world(on, { rows: [row(CHECK, WT)] })
     on('session.usage', () => ({ value: { startedAt: 0, context: { tokens: 1, window: 200_000, percent: 1 }, rateLimits: [] } as never }))
     on('session.model', () => ({ value: 'claude-opus-5-5' as never }))
     await start($, WT)
@@ -577,7 +579,7 @@ describe('card fixes', () => {
   })
 
   test('a status too long for a narrow card is cut after its glyph, which keeps the status color', async ($, on) => {
-    const { w, clock } = world(on, { rows: [row(EXECUTE, WT)] })
+    const { w, clock } = world(on, { rows: [row(CHECK, WT)] })
     await start($, WT)
     const ui = await mountAs($, { bodyColumns: 20 })
     w.holdAsks = true

@@ -165,11 +165,11 @@ describe('the Build header shows the step', () => {
     stepText,
   })
 
-  test('after the phase text', async ($, on) => {
+  test('after the stage', async ($, on) => {
     world(on, { rows: [build('wrapping up phase')] })
     await start($, WT)
     const ui = await mount($, 'terminal')
-    expect(await drawn(ui)).toContain('Build · phase 1 of 3 · wrapping up phase')
+    expect(await drawn(ui)).toContain('Build · wrapping up phase')
     await ui.unmount()
   })
 
@@ -178,7 +178,7 @@ describe('the Build header shows the step', () => {
     await start($, WT)
     const ui = await mount($, 'terminal')
     const text = await drawn(ui)
-    expect(text).toContain('Build · phase 1 of 3')
+    expect(text).toContain('Acme Storefront · Build')
     expect(text).not.toContain('wrapping')
     await ui.unmount()
   })

@@ -13,7 +13,7 @@ export const SURFACES = ['terminal', 'desktop'] as const
 export type Ready = { kind: 'prd'; file: string; summary: string }
 export type Row = {
   state: Record<string, unknown>; live: boolean; worktree?: string; next: { text: string }; stepText?: string; ready?: Ready
-  level?: string; levelLabel?: string; timing?: Record<string, number> | null
+  level?: string; levelLabel?: string; timing?: Record<string, number> | null; reviewed?: string[]; maxParallel?: number; taskIssues?: Record<string, string[]>
 }
 
 /** A row as the CLI reports a plan that chose a level: the level, its display label, and ms per stage. */
@@ -69,6 +69,8 @@ export function world(on: On, init: WorldInit = {}) {
     answer: 'answer' in init ? init.answer : 'Approve',
     branchGone: init.branchGone ?? false,
     raw: undefined as string | undefined,
+    /** What finished plans say about times, as `status --all --json` carries it; unset, there are too few. */
+    history: undefined as Record<string, unknown> | undefined,
     records: undefined as unknown[] | undefined,
     recordsFail: false,
     /** `cairn linear board --json` answer; unset, the CLI refuses as it does with no snapshot. */
@@ -131,7 +133,7 @@ export function world(on: On, init: WorldInit = {}) {
     }
     w.runs.push(args)
     if (args.join(' ') === 'status --all --json') {
-      return answer(0, w.raw ?? JSON.stringify({ ok: true, message: '', plans: w.rows, modActive: true }))
+      return answer(0, w.raw ?? JSON.stringify({ ok: true, message: '', plans: w.rows, ...(w.history === undefined ? {} : { history: w.history }), modActive: true }))
     }
     if (args.join(' ') === 'records --json' && w.recordsFail) return answer(1, JSON.stringify({ ok: false, error: 'boom' }))
     if (args.join(' ') === 'records --json') return answer(0, JSON.stringify({ ok: true, records: w.records ?? [] }))

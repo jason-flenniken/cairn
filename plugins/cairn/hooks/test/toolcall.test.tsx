@@ -4,8 +4,10 @@ import { phrase, toolCall } from '../mod/activity.ts'
 import { clean } from '../mod/util.ts'
 import { drawn, mount, plan, row, start, task, world, WT } from './world.tsx'
 
-const EXECUTE = plan({
-  phases: [{ id: 'p1', name: 'Core', status: 'in_progress', tasks: [task('cart', 'Cart', { status: 'in_progress' })] }],
+// Past Build the agents and the main session are cards; while tasks run, they are lines on the task cards (tasks.test.tsx).
+const CHECK = plan({
+  stage: 'verify',
+  phases: [{ id: 'p1', name: 'Core', status: 'done', tasks: [task('cart', 'Cart', { status: 'done' })] }],
 })
 
 /** The third row of agent-1's card, with whether its text is dimmed. */
@@ -21,7 +23,7 @@ async function thirdRow(ui: any, key = 'agent:agent-1:activity'): Promise<{ text
  * file system under a Read or Edit, and the world's has no realPath, so it would refuse the call.
  */
 function worldWithFiles(on: any) {
-  const made = world(((name: string, ...rest: unknown[]) => (name === 'fs.stat' ? undefined : (on as any)(name, ...rest))) as never, { rows: [row(EXECUTE, WT)] })
+  const made = world(((name: string, ...rest: unknown[]) => (name === 'fs.stat' ? undefined : (on as any)(name, ...rest))) as never, { rows: [row(CHECK, WT)] })
   on('fs.stat', (_$: any, e: any) => ({ value: { kind: 'file', size: 1, mtimeMs: made.w.mtimes.get(e.path) ?? 0, isLink: false, realPath: e.path } as never }))
   return made
 }

@@ -7482,18 +7482,37 @@ var stripControl = (s) => s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
 
 // plugins/cairn/cli/src/git.ts
 var NO_AUTO_MAINTENANCE = ["-c", "gc.auto=0", "-c", "maintenance.auto=false"];
+var remembered;
+function readingOnce(work) {
+  if (remembered) return work();
+  remembered = /* @__PURE__ */ new Map();
+  try {
+    return work();
+  } finally {
+    remembered = void 0;
+  }
+}
+function run(args, cwd, env) {
+  const key2 = JSON.stringify([cwd, args]);
+  const known = remembered?.get(key2);
+  if (known) return known;
+  const r = spawnSync("git", [...NO_AUTO_MAINTENANCE, ...args], { cwd, encoding: "utf8", ...env ? { env } : {} });
+  const ran = { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+  remembered?.set(key2, ran);
+  return ran;
+}
 function git(args, cwd) {
-  const r = spawnSync("git", [...NO_AUTO_MAINTENANCE, ...args], { cwd, encoding: "utf8" });
+  const r = run(args, cwd);
   if (r.status !== 0) throw new CliError(`git ${args.join(" ")} failed: ${(r.stderr || r.stdout).trim()}`);
   return r.stdout.trim();
 }
 var quietEnv = () => ({ ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1" });
 function gitTry(args, cwd) {
-  const r = spawnSync("git", [...NO_AUTO_MAINTENANCE, ...args], { cwd, encoding: "utf8", env: quietEnv() });
-  return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
+  const r = run(args, cwd, quietEnv());
+  return { ok: r.status === 0, out: `${r.stdout}${r.stderr}`.trim() };
 }
 function gitOk(args, cwd) {
-  return spawnSync("git", [...NO_AUTO_MAINTENANCE, ...args], { cwd, encoding: "utf8" }).status === 0;
+  return run(args, cwd).status === 0;
 }
 function worktrees(cwd) {
   const out = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd, encoding: "utf8" });
@@ -7621,6 +7640,7 @@ function primePrStates(cwd, prs, cacheFile, fresh = false) {
   if (Object.keys(add).length) writePrCache(cacheFile, add);
 }
 function landedState(cwd, pr, base3, planRel2, cacheFile) {
+  if (prUrl(pr.url) && cachedPrState(pr, cacheFile) === "merged") return "merged";
   const local = mergeState(cwd, pr.branch, base3, planRel2);
   if (local === "merged" || local === "unknown" && !prUrl(pr.url)) return local;
   const remote = planPrState(cwd, pr, cacheFile);
@@ -8563,8 +8583,8 @@ ${r.stderr ?? ""}`.split("\n").map((l) => l.trim()).filter(Boolean);
   const output = lines.join("\n");
   if (r.error?.code === "ETIMEDOUT")
     return { ok: false, ran: true, timedOut: true, cmd, tail: `timed out after ${minutes} min (testTimeoutMinutes); the suite was stopped`, output };
-  const after = testInput(cwd);
-  if (before !== after)
+  const after2 = testInput(cwd);
+  if (before !== after2)
     return { ok: false, ran: true, cmd, tail: "the checkout changed while the tests ran (a commit, checkout or edit), so the result belongs to no single commit; run again", output };
   return { ok: r.status === 0, ran: !r.error, cmd, tail: testSummary(lines) ?? `exit ${r.status}`, output, head: before?.split("\n")[0] };
 }
@@ -8731,7 +8751,7 @@ function topStages(byStage, n2 = 3) {
   return Object.entries(byStage).filter(([, v]) => v.usd > 0).sort((a, b) => b[1].usd - a[1].usd).slice(0, n2).map(([k, v]) => `${stripControl(k)} $${Number.isInteger(v.usd) ? v.usd : v.usd.toFixed(2)}`).join(" \xB7 ");
 }
 function renderUsage(root) {
-  const rows = [];
+  const rows2 = [];
   for (const d of PLANS_DIRS) {
     let names = [];
     try {
@@ -8743,17 +8763,17 @@ function renderUsage(root) {
       try {
         const j = JSON.parse(readFileSync5(join8(root, d, n2, "usage.json"), "utf8"));
         if (!isObj(j) || !isObj(j.tokens)) continue;
-        rows.push({ rel: `${d}/${n2}`, closedAt: typeof j.closedAt === "string" ? j.closedAt : "", slug: typeof j.slug === "string" ? j.slug : n2, usage: j });
+        rows2.push({ rel: `${d}/${n2}`, closedAt: typeof j.closedAt === "string" ? j.closedAt : "", slug: typeof j.slug === "string" ? j.slug : n2, usage: j });
       } catch {
       }
     }
   }
-  rows.sort((a, b) => b.closedAt.localeCompare(a.closedAt) || a.slug.localeCompare(b.slug));
+  rows2.sort((a, b) => b.closedAt.localeCompare(a.closedAt) || a.slug.localeCompare(b.slug));
   const out = ["# Usage", "", USAGE_MARK, "", "What each closed plan cost. The weekly share is approximate: it adds up the rises in the account's 7-day limit while the plan was active.", ""];
-  if (!rows.length) out.push("None yet.");
+  if (!rows2.length) out.push("None yet.");
   else {
     out.push("| Closed | Plan | Cost | New tokens | \u2248 Week % | Top stages |", "| --- | --- | --- | --- | --- | --- |");
-    for (const r of rows) {
+    for (const r of rows2) {
       const u = r.usage;
       const tk = isObj(u.tokens) ? u.tokens : {};
       const name = stripControl(r.slug);
@@ -9298,11 +9318,11 @@ function buildBoard(input) {
     return { key: b, slug: o.slug, stage: o.stage, branch: o.state.branch };
   };
   const alongsideOf = (blockers) => {
-    const after = blockers.map(alongsideBlocker);
-    return after.length && after.every((a) => !!a) ? after : void 0;
+    const after2 = blockers.map(alongsideBlocker);
+    return after2.length && after2.every((a) => !!a) ? after2 : void 0;
   };
   const openBlockers = (i) => linearOrder(effectiveBlockers(i, lookup, depends2).filter((b) => !isDone(lookup.get(b))));
-  const statusOf = (i) => {
+  const statusOf2 = (i) => {
     const owner = ownerOf(plans, i.key);
     const blockers = openBlockers(i);
     const blockedBy = blockers.map((b) => {
@@ -9313,12 +9333,12 @@ function buildBoard(input) {
     if (isDone(i)) return { ...base3, status: "done", blockedBy: [] };
     if (owner) return { ...base3, status: "in plan", plan: { slug: owner.slug, stage: owner.stage, progress: progress3.get(owner.slug)?.get(i.key) ?? "not started" } };
     if (!blockers.length) return { ...base3, status: "ready" };
-    const after = alongsideOf(blockers);
-    return after ? { ...base3, status: "alongside", after } : { ...base3, status: "blocked" };
+    const after2 = alongsideOf(blockers);
+    return after2 ? { ...base3, status: "alongside", after: after2 } : { ...base3, status: "blocked" };
   };
   const childOf = new Set(snap.issues.map((i) => i.parent).filter((p) => !!p && byKey.has(p)));
   const parents = new Set(snap.issues.filter((i) => childOf.has(i.key)).map((i) => i.key));
-  const leaves = snap.issues.filter((i) => !parents.has(i.key)).map(statusOf);
+  const leaves = snap.issues.filter((i) => !parents.has(i.key)).map(statusOf2);
   const ancestors = (k) => {
     const out = [];
     for (let p = byKey.get(k)?.parent; p && byKey.has(p) && !out.includes(p) && p !== k; p = byKey.get(p)?.parent) out.push(p);
@@ -9362,11 +9382,11 @@ function buildBoard(input) {
       const outsideBlockers2 = k.blockedBy.map((b) => b.key).filter((b) => !inside.has(b));
       const real2 = outsideBlockers2.filter((b) => !alongsideBlocker(b));
       if (real2.length) return { k, status: "blocked", after: [], real: real2 };
-      const after2 = outsideBlockers2.map(alongsideBlocker).filter((a) => !!a);
-      return { k, status: after2.length ? "alongside" : "ready", after: after2, real: real2 };
+      const after3 = outsideBlockers2.map(alongsideBlocker).filter((a) => !!a);
+      return { k, status: after3.length ? "alongside" : "ready", after: after3, real: real2 };
     });
     const state = kids.some((k) => k.status === "in plan") ? "active" : !open.length ? "done" : view2.every((v) => v.status === "ready") ? "ready" : view2.every((v) => v.status === "ready" || v.status === "alongside") ? "alongside" : "waiting";
-    const after = state === "alongside" ? uniqueAfter(view2.flatMap((v) => v.after)) : void 0;
+    const after2 = state === "alongside" ? uniqueAfter(view2.flatMap((v) => v.after)) : void 0;
     const outside = [...reach([...inside])].filter((k) => !inside.has(k));
     return {
       key: p,
@@ -9378,28 +9398,28 @@ function buildBoard(input) {
       state,
       waitsOn: linearOrder((state === "waiting" ? view2.flatMap((v) => v.real) : open.flatMap((k) => k.blockedBy.map((b) => b.key))).filter((b) => !inside.has(b))),
       unblocks: outside.length,
-      ...after ? { after } : {}
+      ...after2 ? { after: after2 } : {}
     };
   };
   const count = (xs) => ({ total: xs.length, done: xs.filter((x) => x.status === "done").length, inPlan: xs.filter((x) => x.status === "in plan").length, ready: xs.filter((x) => x.status === "ready").length, alongside: xs.filter((x) => x.status === "alongside").length, blocked: xs.filter((x) => x.status === "blocked").length });
   const named = [.../* @__PURE__ */ new Set([...snap.milestones, ...snap.issues.map((i) => i.milestone ?? "")])].filter((n2) => n2);
   const names = [...named, ""];
   const topEpics = [...parents].filter((p) => !byKey.get(p).parent || !parents.has(byKey.get(p).parent));
-  const rows = names.map((name) => {
+  const rows2 = names.map((name) => {
     const mine = leaves.filter((x) => (x.milestone ?? "") === name);
     const epics2 = topEpics.filter((p) => mile(p) === name).map(epicOf);
     const inEpic = new Set(epics2.flatMap((e) => e.issues.map((i) => i.key)));
     return { key: name, row: { name: name || NO_MILESTONE, counts: count(mine), epics: epics2, issues: mine.filter((x) => !inEpic.has(x.key) && !(x.parent && parents.has(x.parent))) }, mine };
   }).filter((m) => m.row.counts.total || m.row.epics.length);
-  const focusRow = rows.find((m) => m.row.counts.done < m.row.counts.total);
-  for (const m of rows) {
+  const focusRow = rows2.find((m) => m.row.counts.done < m.row.counts.total);
+  for (const m of rows2) {
     if (m === focusRow) continue;
     const open = m.mine.filter((x) => x.status !== "done");
     m.row.waitsOn = linearOrder(open.flatMap((x) => x.blockedBy.map((b) => b.key)).filter((b) => !byKey.has(b) || mile(b) !== m.key));
   }
-  const milestones = rows.map((m) => m.row);
+  const milestones = rows2.map((m) => m.row);
   const epics = milestones.flatMap((m) => m.epics);
-  const milestoneOfRow = new Map(rows.flatMap((m) => [...m.row.epics.map((e) => [e.key, m.row.name]), ...m.mine.map((x) => [x.key, m.row.name])]));
+  const milestoneOfRow = new Map(rows2.flatMap((m) => [...m.row.epics.map((e) => [e.key, m.row.name]), ...m.mine.map((x) => [x.key, m.row.name])]));
   const readyEpics = epics.filter((e) => e.state === "ready");
   const inReadyEpic = new Set(readyEpics.flatMap((e) => e.issues.map((i) => i.key)));
   const byUnblocks = (xs) => xs.map((x, n2) => ({ x, n: n2 })).sort((a, b) => b.x.unblocks - a.x.unblocks || (rank.get(a.x.key) ?? Infinity) - (rank.get(b.x.key) ?? Infinity) || a.n - b.n).map((y) => y.x);
@@ -9538,14 +9558,14 @@ function suggestAdd(ctx, opts) {
 }
 function suggestList(ctx, opts) {
   const forGlobs = list(opts.for);
-  const rows = collectSuggestions(ctx).filter((x) => (!opts.open || x.open) && (!forGlobs.length || x.where.length > 0 && scopesOverlap(forGlobs, x.where)));
+  const rows2 = collectSuggestions(ctx).filter((x) => (!opts.open || x.open) && (!forGlobs.length || x.where.length > 0 && scopesOverlap(forGlobs, x.where)));
   const lines = [];
   for (const area2 of SUGGESTION_AREAS)
-    for (const x of rows.filter((r) => r.area === area2))
+    for (const x of rows2.filter((r) => r.area === area2))
       lines.push(`- [${area2}] ${x.text} (${x.key}, noted ${x.at.slice(0, 10)})${x.where.length ? ` \u2014 ${x.where.join(", ")}` : ""}${x.hardening ? " [hardening]" : ""}${x.blocksMilestone ? " [blocks milestone]" : ""}${x.open ? "" : ` [${x.status}]`}`);
   return {
     message: lines.length ? lines.join("\n") : opts.open ? "No open suggestions." : "No suggestions.",
-    data: { suggestions: rows, open: rows.filter((x) => x.open).length }
+    data: { suggestions: rows2, open: rows2.filter((x) => x.open).length }
   };
 }
 function suggestResolve(ctx, key2, opts) {
@@ -10899,7 +10919,7 @@ function loadSnapshot(ctx, project) {
 }
 var FULL_READ_DAYS = 3;
 var blockedText = (x) => `blocked by ${x.blockedBy.map((b) => b.where ? `${b.key} [${b.where}]` : b.key).join(", ")}`;
-var alongsideText = (after) => `alongside ${after.map((a) => `${a.key} (plan ${a.slug}, ${a.stage})`).join(", ")}`;
+var alongsideText = (after2) => `alongside ${after2.map((a) => `${a.key} (plan ${a.slug}, ${a.stage})`).join(", ")}`;
 var issueLine = (x, indent) => `${indent}${x.status === "done" ? "\u2713" : x.status === "in plan" ? "\u25B8" : x.status === "ready" ? "\u25CB" : x.status === "alongside" ? "\u21C9" : "\u2717"} ${x.key} ${x.title}${x.plan ? `: ${x.plan.slug} (${x.plan.stage}, ${x.plan.progress})` : ""}${x.status === "blocked" ? `: ${blockedText(x)}` : ""}${x.status === "alongside" ? `: ${alongsideText(x.after ?? [])}` : ""}`;
 function board(ctx, opts) {
   const snap = loadSnapshot(ctx, typeof opts.project === "string" ? opts.project : void 0);
@@ -11114,8 +11134,8 @@ function parseProofs(md, prdMd, planMd, worktree, alone = false) {
     const covers = strList(r?.covers);
     if (!covers?.length) problems.push(`${where}: \`covers\` must list the requirement ids it proves, like [FR-01]`);
     for (const c of covers ?? []) if (!reqs.has(c)) problems.push(`${where}: covers ${c}, which is not a requirement in prd.md`);
-    const run2 = typeof r?.run === "string" ? r.run.trim() : "";
-    if (!run2) problems.push(`${where}: \`run\` must be the command that runs it`);
+    const run3 = typeof r?.run === "string" ? r.run.trim() : "";
+    if (!run3) problems.push(`${where}: \`run\` must be the command that runs it`);
     const files = strList(r?.files);
     if (!files?.length) problems.push(`${where}: \`files\` must list the proof's code, like [proofs/checkout.spec.ts]`);
     for (const f of files ?? []) {
@@ -11129,12 +11149,12 @@ function parseProofs(md, prdMd, planMd, worktree, alone = false) {
     if (r?.expect !== void 0 && r.expect !== "pass") problems.push(`${where}: \`expect\` can only be "pass" (a guard proof, green from the start)`);
     const timeout = r?.timeout;
     if (timeout !== void 0 && !(typeof timeout === "number" && timeout > 0)) problems.push(`${where}: \`timeout\` must be a number of minutes, like 5`);
-    if (run2 && files?.length && !files.some((f) => run2.includes(f) || run2.includes(f.split("/").pop())))
+    if (run3 && files?.length && !files.some((f) => run3.includes(f) || run3.includes(f.split("/").pop())))
       warnings2.push(`${where}: \`run\` names none of its files (${files.join(", ")}). A filter by a bare word can match other files, or the worktree's own path: run the file by its path`);
     list4.push({
       id,
       covers: covers ?? [],
-      run: run2,
+      run: run3,
       files: files ?? [],
       ...typeof timeout === "number" && timeout > 0 ? { timeout } : {},
       ...shots?.length ? { shots, look } : {},
@@ -12232,20 +12252,20 @@ function cmdList(pc) {
   if (!ep?.list.length) return { message: proofsRequired(s) ? "No proofs loaded yet. This plan needs them before the plan approval." : "This plan has no proofs.", data: { proofs: [] } };
   const rel = planRelOf(pc.plan);
   const tasks = allTasks(s);
-  const rows = ep.list.map((p) => {
+  const rows2 = ep.list.map((p) => {
     if (p.retired) return { id: p.id, covers: p.covers, state: `retired (replaced by ${p.retired.by})`, why: p.retired.reason, due: false, locked: !!p.lock, added: !!p.added, retired: p.retired, shots: p.shots ?? [], look: p.look ?? null, run: p.run, files: p.files };
     const st = proofState(p, pc.plan.worktree, rel, s.baseMerges ?? []);
     return { id: p.id, covers: p.covers, state: st.state, why: st.why, due: isDue(p, tasks), locked: !!p.lock, added: !!p.added, shots: p.shots ?? [], look: p.look ?? null, run: p.run, files: p.files };
   });
-  const green = rows.filter((r) => r.state === "green").length;
-  const live = rows.filter((r) => !("retired" in r)).length;
+  const green = rows2.filter((r) => r.state === "green").length;
+  const live = rows2.filter((r) => !("retired" in r)).length;
   return {
     message: [
       `Proofs: ${green} of ${live} green.`,
-      ...rows.map((r) => `  ${r.id}  ${r.state}${r.why ? `: ${r.why}` : ""}  (${r.covers.join(", ")}${r.due || "retired" in r ? "" : ", not due yet"}${r.added ? ", added in build" : ""})`),
+      ...rows2.map((r) => `  ${r.id}  ${r.state}${r.why ? `: ${r.why}` : ""}  (${r.covers.join(", ")}${r.due || "retired" in r ? "" : ", not due yet"}${r.added ? ", added in build" : ""})`),
       ...ep.notProvable.length ? [`Not provable by a run: ${ep.notProvable.map((n2) => `${n2.id} (${n2.reason})`).join("; ")}`] : []
     ].join("\n"),
-    data: { proofs: rows, notProvable: ep.notProvable }
+    data: { proofs: rows2, notProvable: ep.notProvable }
   };
 }
 function cmdJudge(pc, id, verdict, opts) {
@@ -12265,8 +12285,8 @@ function cmdAdd(pc, id, opts) {
   const covers = csv(opts.covers);
   const files = csv(opts.files);
   const shots = csv(opts.shots);
-  const run2 = typeof opts.run === "string" ? opts.run.trim() : "";
-  if (!covers.length || !files.length || !run2) throw new CliError(USAGE3);
+  const run3 = typeof opts.run === "string" ? opts.run.trim() : "";
+  if (!covers.length || !files.length || !run3) throw new CliError(USAGE3);
   const reqs = new Set(prdIds(readText(planFile(pc, "prd.md")) ?? ""));
   const corrects = typeof opts.corrects === "string" ? opts.corrects.trim() : "";
   return mutate(pc, `proof ${id} added`, (s) => {
@@ -12293,7 +12313,7 @@ function cmdAdd(pc, id, opts) {
     ep.list.push({
       id,
       covers,
-      run: run2,
+      run: run3,
       files,
       ...shots.length ? { shots, look: String(opts.look) } : {},
       added: { at: now(), ...opts.note ? { note: String(opts.note) } : {}, ...corrects ? { corrects } : {} },
@@ -12673,10 +12693,157 @@ function cmdClose(ctx, opts) {
   return closeMemory(pc, r);
 }
 
+// plugins/cairn/hooks/mod/estimate.ts
+var MIN = 6e4;
+var IDLE_MS = 75 * MIN;
+var RECENT = 10;
+var MIN_PLANS = 5;
+var MIN_TASKS = 8;
+var FLOOR_MS = 5 * MIN;
+var FALLBACK_MS = { simple: 5 * MIN, standard: 12 * MIN, complex: 25 * MIN };
+var LATE = ["verify", "review", "ship"];
+var DEFAULT_PARALLEL = 3;
+var rows = (x) => Array.isArray(x) ? x.filter((v) => v !== null && typeof v === "object") : [];
+var time = (x) => typeof x === "string" ? Date.parse(x) : NaN;
+var phasesIn = (p) => rows(p.phases);
+var after = (t) => (Array.isArray(t.blockedBy) ? t.blockedBy : []).filter((b) => typeof b === "string");
+function phasesBefore(p, index) {
+  const phases = phasesIn(p);
+  let from = index;
+  while (from > 0 && phases[from]?.overlap) from--;
+  return phases.slice(0, from);
+}
+var ordered = (p) => phasesIn(p).flatMap((ph, i) => {
+  const earlier = phasesBefore(p, i).flatMap((x) => rows(x.tasks)).map((t) => t.id ?? "");
+  return rows(ph.tasks).map((t) => ({ t, after: [...after(t), ...earlier] }));
+});
+var sorted = (xs) => [...xs].sort((a, b) => a - b);
+function quantile(xs, p) {
+  if (xs.length === 0) return NaN;
+  const at = p * (xs.length - 1);
+  const low = Math.floor(at);
+  const a = xs[low];
+  return a + (xs[Math.min(low + 1, xs.length - 1)] - a) * (at - low);
+}
+function timeline(p) {
+  const stages = rows(p.stageHistory);
+  const tasks = ordered(p);
+  const marks = sorted([...rows(p.log).map((e) => time(e.at)), ...stages.map((h) => time(h.at)), ...tasks.flatMap(({ t }) => [time(t.startedAt), time(t.doneAt)])].filter((x) => !Number.isNaN(x)));
+  const gaps = [];
+  for (let i = 1; i < marks.length; i++) {
+    const ms = marks[i] - marks[i - 1];
+    if (ms > IDLE_MS) gaps.push([marks[i - 1], ms]);
+  }
+  const clock = (ms) => ms - gaps.reduce((cut, [from, len]) => cut + Math.max(0, Math.min(len, ms - from)), 0);
+  const at = {};
+  for (const h of stages) if (h.stage !== void 0 && at[h.stage] === void 0) at[h.stage] = clock(time(h.at));
+  return {
+    level: p.level ?? "standard",
+    at,
+    // Ship ends with the pull request open.
+    end: at.learn ?? at.closed ?? NaN,
+    tasks: tasks.map(({ t, after: after2 }) => ({ id: t.id ?? "", size: t.complexity ?? "standard", after: after2, start: clock(time(t.startedAt)), done: clock(time(t.doneAt)) })),
+    clock,
+    last: marks.at(-1) ?? NaN
+  };
+}
+function learn(past, level) {
+  const recent2 = past.slice(-RECENT);
+  const bySize = (from2) => {
+    const out = {};
+    for (const t of from2.flatMap((p) => p.tasks)) if (t.done >= t.start) (out[t.size] ??= []).push(t.done - t.start);
+    return out;
+  };
+  const tasks = bySize(recent2);
+  for (const [size, all] of Object.entries(bySize(past))) if ((tasks[size]?.length ?? 0) < MIN_TASKS) tasks[size] = all;
+  const same = recent2.filter((p) => p.level === level);
+  const from = same.length >= 3 ? same : recent2;
+  const stages = {};
+  LATE.forEach((stage, i) => {
+    const next2 = LATE[i + 1];
+    stages[stage] = sorted(from.flatMap((p) => {
+      const ms = (next2 === void 0 ? p.end : p.at[next2] ?? NaN) - (p.at[stage] ?? NaN);
+      return Number.isNaN(ms) ? [] : [Math.max(0, ms)];
+    }));
+  });
+  return { tasks: Object.fromEntries(Object.entries(tasks).map(([k, v]) => [k, sorted(v)])), stages };
+}
+function stillToGo(took2, spent) {
+  const more = took2.filter((ms) => ms > spent).map((ms) => ms - spent);
+  return Math.max(FLOOR_MS, more.length >= 4 ? quantile(more, 0.5) : spent * 0.35);
+}
+var typical = (known, size) => {
+  const took2 = known.tasks[size];
+  return took2 === void 0 || took2.length === 0 ? FALLBACK_MS[size] ?? 12 * MIN : quantile(took2, 0.5);
+};
+function buildLeft(work, known, cap) {
+  const ids2 = new Set(work.map((t) => t.id));
+  const done = new Set(work.filter((t) => t.state === "done").map((t) => t.id));
+  const running = work.filter((t) => t.state === "running").map((t) => ({ id: t.id, ends: stillToGo(known.tasks[t.size] ?? [], t.spent) }));
+  let waiting = work.filter((t) => t.state === "waiting");
+  let now2 = 0;
+  for (; ; ) {
+    for (const t of [...waiting]) {
+      if (running.length >= Math.max(1, cap)) break;
+      if (t.after.some((b) => ids2.has(b) && !done.has(b))) continue;
+      running.push({ id: t.id, ends: now2 + typical(known, t.size) });
+      waiting = waiting.filter((x) => x !== t);
+    }
+    running.sort((a, b) => a.ends - b.ends);
+    const next2 = running.shift();
+    if (next2 === void 0) return now2;
+    now2 = next2.ends;
+    done.add(next2.id);
+  }
+}
+function lateLeft(known, stage, spent = 0) {
+  const from = stage === void 0 ? 0 : LATE.indexOf(stage);
+  return LATE.slice(Math.max(0, from)).reduce((ms, name, i) => {
+    const took2 = known.stages[name] ?? [];
+    if (stage !== void 0 && i === 0) return ms + stillToGo(took2, spent);
+    return ms + (took2.length === 0 ? 0 : quantile(took2, 0.5));
+  }, 0);
+}
+function estimateAt(p, t, known, cap) {
+  const late = LATE.filter((s) => (p.at[s] ?? Infinity) <= t).at(-1);
+  if (late !== void 0) return lateLeft(known, late, t - p.at[late]);
+  const work = p.tasks.map((x) => ({ id: x.id, size: x.size, after: x.after, state: x.done <= t ? "done" : x.start <= t ? "running" : "waiting", spent: t - x.start }));
+  return buildLeft(work, known, cap) + lateLeft(known, void 0);
+}
+var isFinished = (p) => p.at.execute !== void 0 && !Number.isNaN(p.end) && p.tasks.length > 0 && p.tasks.every((t) => !Number.isNaN(t.start) && !Number.isNaN(t.done));
+var CHECKED_AT = [0.1, 0.3, 0.5, 0.7, 0.9];
+function finishedPlans(plans) {
+  return plans.filter((p) => (p.track ?? "feature") === "feature" && (p.stage === "closed" || p.stage === "learn")).sort((a, b) => time(a.created) - time(b.created)).map(timeline).filter(isFinished);
+}
+function historyOf(finished, level = "standard", cap = DEFAULT_PARALLEL) {
+  if (finished.length < MIN_PLANS) return void 0;
+  const build = [];
+  const late = [];
+  finished.forEach((p, i) => {
+    if (i < MIN_PLANS || i < finished.length - RECENT) return;
+    const known = learn(finished.slice(0, i), p.level);
+    const check = (from, to, into) => {
+      for (const f of CHECKED_AT) {
+        const t = from + f * (to - from);
+        const said = estimateAt(p, t, known, cap);
+        if (said > 0 && p.end > t) into.push((p.end - t) / said);
+      }
+    };
+    const over = p.at.verify ?? p.at.review ?? p.end;
+    check(p.at.execute, over, build);
+    check(over, p.end, late);
+  });
+  return { plans: finished.length, ...learn(finished, level), off: { build: offOf(build), late: offOf(late) } };
+}
+var offOf = (seen) => {
+  const xs = sorted(seen);
+  return xs.length < CHECKED_AT.length * 3 ? { low: 0.7, high: 2 } : { low: quantile(xs, 0.2), high: quantile(xs, 0.8) };
+};
+
 // plugins/cairn/cli/src/commands/status.ts
 function listPlans(ctx) {
   const refs = git(["for-each-ref", "--format=%(refname:short)", ...PLAN_PREFIXES.map((p) => `refs/heads/${p}`)], ctx.top).split("\n").filter(Boolean);
-  const rows = [];
+  const rows2 = [];
   for (const b of refs) {
     const slug = parseBranch(b).slug;
     if (!slug) continue;
@@ -12686,11 +12853,11 @@ function listPlans(ctx) {
       const raw = ref.dir && existsSync11(join18(ref.dir, "state.json")) ? readFileSync8(join18(ref.dir, "state.json"), "utf8") : git(["show", `${b}:${rel}/state.json`], ctx.top);
       const state = parseState(raw);
       if (state.branch !== b) continue;
-      rows.push({ state, live: !!ref.dir, worktree: ref.worktree, dir: ref.dir ?? join18(ctx.mainRoot, resolvePlanDir(slug, { root: ctx.mainRoot }) ?? rel ?? planRelIn(slug, ctx.mainRoot)) });
+      rows2.push({ state, live: !!ref.dir, worktree: ref.worktree, dir: ref.dir ?? join18(ctx.mainRoot, resolvePlanDir(slug, { root: ctx.mainRoot }) ?? rel ?? planRelIn(slug, ctx.mainRoot)) });
     } catch {
     }
   }
-  return rows;
+  return rows2;
 }
 function crossPlanScopeWarnings(ctx, slug, phases) {
   const mine = phases.flatMap((p) => p.tasks).filter((t) => t.status !== "done").flatMap((t) => t.scope);
@@ -12761,11 +12928,34 @@ function foundationalSafe(s, pc) {
   }
 }
 function readyRow(r, ctx) {
-  const pc = r.worktree ? { ctx, plan: { slug: r.state.slug, worktree: r.worktree, dir: r.dir }, cfg: loadConfig(r.worktree, ctx.mainRoot) } : void 0;
-  const { ready, error } = pc ? readyCheck(pc) : {};
+  let pc;
+  let unread;
+  try {
+    pc = r.worktree ? { ctx, plan: { slug: r.state.slug, worktree: r.worktree, dir: r.dir }, cfg: loadConfig(r.worktree, ctx.mainRoot) } : void 0;
+  } catch (e) {
+    unread = e.message;
+  }
+  const { ready, error } = pc ? readyCheck(pc) : { ready: void 0, error: unread };
   const st = r.state.step;
   const asked = st !== void 0 && st.stage === r.state.stage && (st.name === "approving" || st.name === "asking");
-  return { ready, ...error ? { readyError: error } : {}, needsUser: ready !== void 0 || asked };
+  return { ready, ...error ? { readyError: error } : {}, needsUser: ready !== void 0 || asked, ...pc ? { maxParallel: pc.cfg.maxParallel } : {} };
+}
+var reviewedTasks = (s) => allTasks(s).filter((t) => taskReviewOf(t.startedAt ? t : { ...t, level: levelOf(s), lean: levelOf(s) === "standard" }).review).map((t) => t.id);
+function historyByLevel(rows2, ctx) {
+  const levels = new Set(rows2.filter((r) => r.state.stage !== "closed" && r.state.track === "feature").map((r) => levelOf(r.state)));
+  if (!levels.size) return void 0;
+  let maxParallel;
+  try {
+    maxParallel = loadConfig(ctx.top, ctx.mainRoot).maxParallel;
+  } catch {
+    maxParallel = void 0;
+  }
+  const finished = finishedPlans(rows2.map((r) => r.state));
+  const found = [...levels].flatMap((level) => {
+    const h = historyOf(finished, level, maxParallel);
+    return h ? [[level, h]] : [];
+  });
+  return found.length ? Object.fromEntries(found) : void 0;
 }
 var slimState = (s, keepLog = false) => {
   const { log: logLines, suggestions: _suggestions, linear, ...rest } = s;
@@ -12777,25 +12967,27 @@ var slimState = (s, keepLog = false) => {
 };
 var suggestionCounts = (s, open, hardening) => ({ logged: (s.suggestions ?? []).length, open, hardening });
 var slimRow = (s) => slimState(s, true);
-function cmdStatus(ctx, opts) {
+var cmdStatus = (ctx, opts) => readingOnce(() => statusOf(ctx, opts));
+function statusOf(ctx, opts) {
   if (opts.all || !ctx.plan) {
-    const rows = listPlans(ctx);
-    const active = rows.filter((r) => r.state.stage !== "closed");
+    const rows2 = listPlans(ctx);
+    const active = rows2.filter((r) => r.state.stage !== "closed");
     const due3 = unsettledSafe(ctx);
     const outcomes = new Map(due3.map((u) => [u.plan.slug, u.outcome]));
-    const shown = rows.map((r) => {
+    const shown = rows2.map((r) => {
       const pr2 = prStanding(ctx, r.state, r.worktree ?? ctx.top, relative3(r.worktree ?? ctx.mainRoot, r.dir));
       const outcome = outcomes.get(r.state.slug);
       const label2 = prLabel(pr2, outcome === "merged");
       return { ...r, prOpen: pr2 === "open", ...label2 ? { prLabel: label2 } : {}, ...outcome ? { ticketsDue: outcome } : {} };
     });
-    const lines = rows.length ? shown.map((r) => `${r.state.stage === "closed" ? "\u2713" : r.state.paused ? "\u23F8" : "\u2022"} ${summary(r.state, r.prLabel)}
+    const lines = rows2.length ? shown.map((r) => `${r.state.stage === "closed" ? "\u2713" : r.state.paused ? "\u23F8" : "\u2022"} ${summary(r.state, r.prLabel)}
     next: ${nextFor(r.state).text}${r.worktree ? "" : " (not checked out)"}`) : ["No plans yet. Start one with /cairn:new."];
     const openSuggestions2 = openSuggestionCount(ctx);
     const check2 = unsettledText(due3);
+    const history = historyByLevel(rows2, ctx);
     return { message: `${active.length} active plan(s).
 ${lines.join("\n")}${check2 ? `
-${check2} Follow: ${procedurePath("linear-settle")}` : ""}`, data: { plans: shown.map((r) => ({ ...r, state: opts.full ? r.state : slimRow(r.state), next: nextFor(r.state), stepText: stepText(r.state), level: levelOf(r.state), levelLabel: levelLabel(r.state), timing: stageTimes(r.state), ...linearRowFields(r.state), openSuggestions: openSuggestions2, ...readyRow(r, ctx) })), modActive: modIsActive(ctx), openSuggestions: openSuggestions2, ...settleData(due3) } };
+${check2} Follow: ${procedurePath("linear-settle")}` : ""}`, data: { plans: shown.map((r) => ({ ...r, state: opts.full ? r.state : slimRow(r.state), next: nextFor(r.state), stepText: stepText(r.state), level: levelOf(r.state), levelLabel: levelLabel(r.state), timing: stageTimes(r.state), ...linearRowFields(r.state), openSuggestions: openSuggestions2, ...r.state.stage === "closed" ? {} : { reviewed: reviewedTasks(r.state) }, ...readyRow(r, ctx) })), ...history ? { history } : {}, modActive: modIsActive(ctx), openSuggestions: openSuggestions2, ...settleData(due3) } };
   }
   const pc = planCtx(ctx);
   const s = loadState(pc.plan.dir);
@@ -13025,16 +13217,16 @@ function memoryIndex(root, plansOf) {
 var removed = (what) => new Refusal(`${what} was removed; the changelog in ${OVERVIEW_REL} replaces it.`);
 function refreshMemory(root, ctx) {
   const before = readText(join21(root, OVERVIEW_REL));
-  const after = renderChangelog(root, planEntries(ctx));
-  if (before === after) return [];
-  writeText(join21(root, OVERVIEW_REL), after);
+  const after2 = renderChangelog(root, planEntries(ctx));
+  if (before === after2) return [];
+  writeText(join21(root, OVERVIEW_REL), after2);
   return [OVERVIEW_REL];
 }
 function refreshUsage(root) {
   const before = readText(join21(root, USAGE_REL));
-  const after = renderUsage(root);
-  if (before === after) return [];
-  writeText(join21(root, USAGE_REL), after);
+  const after2 = renderUsage(root);
+  if (before === after2) return [];
+  writeText(join21(root, USAGE_REL), after2);
   return [USAGE_REL];
 }
 function writeMemory(pc, s) {
@@ -13767,9 +13959,9 @@ function teardownDevStacks(worktree, bin) {
 }
 var hasDevStack = (worktree) => STACKS.some((s) => existsSync16(join23(worktree, s.marker)));
 var q = (x) => `'${x.replace(/'/g, `'\\''`)}'`;
-function teardownInBackground(worktree, after, bin) {
+function teardownInBackground(worktree, after2, bin) {
   const stops = STACKS.filter((s) => existsSync16(join23(worktree, s.marker))).map((s) => `(cd ${q(worktree)} && ${[bin ? bin(s.cmd[0]) : s.cmd[0], ...s.cmd.slice(1)].map(q).join(" ")}) >/dev/null 2>&1`);
-  const script = [...stops, ...after.map((c) => `${c.map(q).join(" ")} >/dev/null 2>&1`)].join("; ");
+  const script = [...stops, ...after2.map((c) => `${c.map(q).join(" ")} >/dev/null 2>&1`)].join("; ");
   spawn2("sh", ["-c", script], { detached: true, stdio: "ignore" }).unref();
 }
 
@@ -14074,9 +14266,9 @@ function startReady(pc) {
       lines.push(`Could not start ${t.id}: ${e.message}`);
     }
   }
-  const after = loadState(pc.plan.dir);
-  const running = allTasks(after).filter((x) => x.status === "in_progress" && x.substep !== "blocked" && !started.includes(x.id));
-  const next2 = after.paused ? 'Next: the plan is paused: start nothing new (procedures/execute-cases.md, "The plan is paused")' : started.length ? `Next: dispatch an implementer for each Start line (its model and effort, "Build \xB7 <task name>", prompt "Brief: <path>. Plugin root: <root>."), in one message` : after.stage === "execute" && running.length ? "Next: wait for the running tasks (end the turn, no message)" : "Next: cairn next --json";
+  const after2 = loadState(pc.plan.dir);
+  const running = allTasks(after2).filter((x) => x.status === "in_progress" && x.substep !== "blocked" && !started.includes(x.id));
+  const next2 = after2.paused ? 'Next: the plan is paused: start nothing new (procedures/execute-cases.md, "The plan is paused")' : started.length ? `Next: dispatch an implementer for each Start line (its model and effort, "Build \xB7 <task name>", prompt "Brief: <path>. Plugin root: <root>."), in one message` : after2.stage === "execute" && running.length ? "Next: wait for the running tasks (end the turn, no message)" : "Next: cairn next --json";
   return { message: [...lines, next2].join("\n"), started, next: next2 };
 }
 
@@ -14163,9 +14355,9 @@ ${rest}` : mine;
 var list3 = (xs) => xs.length ? xs.map((x) => `- ${x.replace(/\s*\n\s*/g, " ")}`) : ["- None"];
 function prBody(pc, s) {
   const r = prReport(pc, s);
-  let after = [];
+  let after2 = [];
   try {
-    after = crossPlanBlockers(pc.ctx, s);
+    after2 = crossPlanBlockers(pc.ctx, s);
   } catch {
   }
   const built = (sections(readText(planFile(pc, "RECORD.md")) ?? "").get("what was built") ?? "").trim();
@@ -14183,7 +14375,7 @@ function prBody(pc, s) {
     ...list3(r.notDone),
     "",
     ...moved.length ? [`## Moved out of this pass (${moved.length})`, ...list3(moved), "", "Too big for a polish pass: kept as follow-ups (filed in Linear when the repo uses it).", ""] : [],
-    ...after.length ? [`**Merge after:** ${after.join("; ")}`, ""] : [],
+    ...after2.length ? [`**Merge after:** ${after2.join("; ")}`, ""] : [],
     r.draft ? "This is a draft because something above is not done. Merge it as it is, or send it back with notes." : "Everything the PRD asked for is done and green. Merging is your sign-off.",
     "",
     `Plan: \`${s.slug}\` \xB7 record: \`RECORD.md\` in the plan folder`,
@@ -14429,28 +14621,28 @@ function parseScorecard(md) {
   const evidence = (label, r) => {
     if (typeof r?.evidence !== "string" || !PATH_LINE.test(r.evidence.trim())) problems.push(`${label}: evidence must be path:line (got ${JSON.stringify(r?.evidence)})`);
   };
-  const rows = empty();
+  const rows2 = empty();
   for (const key2 of ["requirements", "nfr"])
     for (const r of list4(key2)) {
       const label = `${key2} row ${r?.id ?? "(no id)"}`;
       if (typeof r?.id !== "string" || !r.id) problems.push(`${label}: needs an id`);
       if (!VERDICTS.includes(r?.verdict)) problems.push(`${label}: verdict must be one of ${VERDICTS.join("|")}`);
       evidence(label, r);
-      rows[key2].push(r);
+      rows2[key2].push(r);
     }
   for (const r of list4("unplanned")) {
     const label = `unplanned row "${r?.what ?? "(no description)"}"`;
     if (typeof r?.what !== "string" || !r.what) problems.push(`${label}: needs \`what\``);
     if (!CLASSES.includes(r?.class)) problems.push(`${label}: class must be one of ${CLASSES.join("|")}`);
     evidence(label, r);
-    rows.unplanned.push(r);
+    rows2.unplanned.push(r);
   }
-  return { rows, problems };
+  return { rows: rows2, problems };
 }
-function computeVerdict(rows) {
-  const scored = [...rows.requirements, ...rows.nfr];
-  if (scored.some((r) => r.verdict === "contradicted" || r.verdict === "missing") || rows.unplanned.some((u) => u.class === "non-goal-breach")) return "red";
-  if (scored.some((r) => r.verdict === "partial") || rows.unplanned.some((u) => u.class !== "supporting")) return "yellow";
+function computeVerdict(rows2) {
+  const scored = [...rows2.requirements, ...rows2.nfr];
+  if (scored.some((r) => r.verdict === "contradicted" || r.verdict === "missing") || rows2.unplanned.some((u) => u.class === "non-goal-breach")) return "red";
+  if (scored.some((r) => r.verdict === "partial") || rows2.unplanned.some((u) => u.class !== "supporting")) return "yellow";
   return "green";
 }
 
@@ -14464,14 +14656,14 @@ function cmdEvidencePhase(ctx, opts) {
     const rel = `direction/${phase.id}.md`;
     const md = readText(planFile(pc, rel));
     if (md === void 0) throw new Refusal(`${rel} does not exist`, ["run the direction check and write the report with a cairn-direction scorecard"]);
-    const { rows, problems } = parseScorecard(md);
+    const { rows: rows2, problems } = parseScorecard(md);
     const covered = [...new Set(phase.tasks.flatMap((x) => x.covers))];
-    const have = new Set(rows.requirements.map((r) => r?.id));
+    const have = new Set(rows2.requirements.map((r) => r?.id));
     const missing = covered.filter((id) => !have.has(id));
     if (missing.length) problems.push(`no row for covered requirement(s): ${missing.join(", ")}`);
     if (problems.length) throw new Refusal(`${rel} is not a valid scorecard:
   - ${problems.join("\n  - ")}`);
-    const result = computeVerdict(rows);
+    const result = computeVerdict(rows2);
     const commit = git(["rev-parse", "HEAD"], pc.plan.worktree);
     phase.verdict = { result, at: now(), commit, ...opts.note ? { note: String(opts.note) } : {} };
     log(s, `direction ${result}`, phase.name);
@@ -15146,7 +15338,7 @@ function splitMilestone(issues, known, texts, team = "", owned = /* @__PURE__ */
   const plans = groups.map((g) => {
     const head = byKey.get(g);
     const members = buildable.filter((i) => top(i.key) === g);
-    const after = /* @__PURE__ */ new Set();
+    const after2 = /* @__PURE__ */ new Set();
     const waitsOn = /* @__PURE__ */ new Set();
     for (const leaf of members.filter((i) => !parents.has(i.key) && !isDone(i)))
       for (const b of effectiveBlockers(leaf, byKey)) {
@@ -15154,28 +15346,28 @@ function splitMilestone(issues, known, texts, team = "", owned = /* @__PURE__ */
         if (isDone(blocker)) continue;
         const group = mine.has(b) && blocker && !forPerson(blocker) ? top(b) : void 0;
         if (group === g) continue;
-        if (group && building.has(group)) after.add(group);
+        if (group && building.has(group)) after2.add(group);
         else if (!group || heldBy.has(group) || issues.some((i) => top(i.key) === group && !parents.has(i.key) && !isDone(i))) waitsOn.add(b);
       }
     let slug = planSlugFor(g, head.title);
     for (let n2 = 2; taken.has(slug); n2++) slug = `${planSlugFor(g, head.title).slice(0, 37)}-${n2}`;
     taken.add(slug);
-    return { slug, ...parents.has(g) ? { epic: g } : {}, title: head.title, issues: members.map((i) => i.key), after: [...after], waitsOn: [...waitsOn] };
+    return { slug, ...parents.has(g) ? { epic: g } : {}, title: head.title, issues: members.map((i) => i.key), after: [...after2], waitsOn: [...waitsOn] };
   });
   const slugOf = new Map(groups.map((g, n2) => [g, plans[n2].slug]));
   for (const p of plans) p.after = p.after.map((g) => slugOf.get(g));
-  const ordered = [];
+  const ordered2 = [];
   const left = [...plans];
   while (left.length) {
-    const at = left.findIndex((p) => p.after.every((a) => ordered.some((o) => o.slug === a)));
+    const at = left.findIndex((p) => p.after.every((a) => ordered2.some((o) => o.slug === a)));
     if (at < 0) {
       problems.push(`these epics wait on each other's parts, so neither can go first: ${left.map((p) => p.epic ?? p.issues[0]).join(", ")}. Move the sub-issue that causes it, or narrow the link (/cairn:spec)`);
-      ordered.push(...left);
+      ordered2.push(...left);
       break;
     }
-    ordered.push(...left.splice(at, 1));
+    ordered2.push(...left.splice(at, 1));
   }
-  return { plans: ordered, out, problems };
+  return { plans: ordered2, out, problems };
 }
 function planChain(plans) {
   const depth = /* @__PURE__ */ new Map();
@@ -15381,23 +15573,23 @@ var gh2 = (args, cwd) => {
   return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
 };
 function stageOf(ctx, r) {
-  let rows = [];
+  let rows2 = [];
   try {
-    rows = listPlans(ctx);
+    rows2 = listPlans(ctx);
   } catch {
   }
   return (slug) => {
     if (r.landed.some((l) => l.slug === slug)) return `landed on ${r.branch}`;
     const stuck = r.held?.find((h) => h.slug === slug);
     if (stuck) return `held: ${stuck.why}`;
-    const s = rows.find((x) => x.state.slug === slug)?.state;
+    const s = rows2.find((x) => x.state.slug === slug)?.state;
     if (!s) return void 0;
     if (s.pullRequest) return s.pullRequest.draft ? `held: its pull request is a draft with ${s.pullRequest.notDone ?? "something"} not done (${s.pullRequest.url})` : `ready to land (${s.pullRequest.url})`;
     return `${s.stage}${s.paused ? ", paused" : ""}`;
   };
 }
 function cmdMilestone(ctx, sub, arg, opts, io) {
-  const run2 = typeof opts.run === "string" ? opts.run : void 0;
+  const run3 = typeof opts.run === "string" ? opts.run : void 0;
   switch (sub) {
     case "new":
       return create(ctx, opts);
@@ -15411,19 +15603,19 @@ function cmdMilestone(ctx, sub, arg, opts, io) {
     case "next":
       return next(ctx, arg);
     case "launch":
-      return launch(ctx, arg, run2, opts);
+      return launch(ctx, arg, run3, opts);
     case "wait":
       return wait(ctx, arg, opts);
     case "open":
-      return openInOrca(ctx, arg, run2);
+      return openInOrca(ctx, arg, run3);
     case "feed":
       return feed(arg);
     case "hold":
-      return hold2(ctx, arg, run2, opts);
+      return hold2(ctx, arg, run3, opts);
     case "start":
-      return start(ctx, arg, run2);
+      return start(ctx, arg, run3);
     case "land":
-      return land(ctx, arg, run2);
+      return land(ctx, arg, run3);
     case "pr":
       return pullRequest(ctx, arg);
     default:
@@ -15509,9 +15701,9 @@ function approve(ctx, arg, opts, io) {
   const first = r.plans.filter((p) => !p.after.length).map((p) => p.slug);
   return { message: `Brief approved. ${r.branch} starts from ${r.base}. These plans can start now: ${first.join(", ")} (cairn milestone start <plan>).`, data: { slug: r.slug, branch: r.branch, canStart: first } };
 }
-function start(ctx, arg, run2) {
+function start(ctx, arg, run3) {
   if (ctx.plan) throw new Refusal(`plans of a run are started from the main checkout, not inside plan ${ctx.plan.slug}`, [`cd ${ctx.mainRoot}, then run this again`]);
-  const r = load(ctx, run2);
+  const r = load(ctx, run3);
   requireApproved(r);
   const plan2 = planOf(r, arg);
   const landed = new Set(r.landed.map((l) => l.slug));
@@ -15551,8 +15743,8 @@ Next, in a session of its own: cd ${wt} && cairn advance, then cairn next. It ru
     data: { slug: plan2.slug, worktree: wt, branch: made.data.branch, base: r.branch }
   };
 }
-function land(ctx, arg, run2) {
-  let r = load(ctx, run2);
+function land(ctx, arg, run3) {
+  let r = load(ctx, run3);
   requireApproved(r);
   const plan2 = planOf(r, arg);
   if (r.landed.some((l) => l.slug === plan2.slug)) return { message: `${plan2.slug} has already landed on ${r.branch}.` };
@@ -15600,7 +15792,7 @@ Landed ${plan2.slug} on ${r.branch}.${check ? ` Check its Linear tickets: cairn 
     data: { slug: plan2.slug, worktree: row.worktree, landed: [...landed], canStart: next2, left, checkTickets: check }
   };
 }
-function lanesOf(r, rows, sessions = /* @__PURE__ */ new Map()) {
+function lanesOf(r, rows2, sessions = /* @__PURE__ */ new Map()) {
   const landedBy = new Map(r.landed.map((l) => [l.slug, l]));
   const heldBy = new Map((r.held ?? []).map((h) => [h.slug, h.why]));
   const last = latest(r);
@@ -15615,7 +15807,7 @@ function lanesOf(r, rows, sessions = /* @__PURE__ */ new Map()) {
     };
     const base3 = { slug: p.slug, title: p.title, ...key2 ? { key: key2 } : {}, issues: p.issues.filter((k) => k !== p.epic), ...told };
     const done = landedBy.get(p.slug);
-    const row = rows.find((x) => x.state.slug === p.slug);
+    const row = rows2.find((x) => x.state.slug === p.slug);
     if (done) return { ...base3, where: "landed", ...done.url ? { url: done.url } : {}, ...row?.worktree ? { worktree: row.worktree } : {} };
     const s = row?.state;
     const at = { ...s ? { stage: s.stage } : {}, ...row?.worktree ? { worktree: row.worktree } : {} };
@@ -15627,8 +15819,8 @@ function lanesOf(r, rows, sessions = /* @__PURE__ */ new Map()) {
     const session = sessions.get(p.slug);
     if (s && row?.worktree) return s.paused ? { ...base3, ...at, where: "held", why: "the plan is paused" } : { ...base3, ...at, where: "running", ...session ? { session } : {} };
     if (p.waitsOn.length) return { ...base3, where: "waiting", on: p.waitsOn };
-    const after = p.after.filter((a) => !landedBy.has(a));
-    return after.length ? { ...base3, where: "waiting", on: after } : { ...base3, where: "canStart" };
+    const after2 = p.after.filter((a) => !landedBy.has(a));
+    return after2.length ? { ...base3, where: "waiting", on: after2 } : { ...base3, where: "canStart" };
   });
 }
 function rowsOf(ctx) {
@@ -15672,7 +15864,7 @@ function view(ctx, r, persist = true) {
   const cfg = loadConfig(ctx.top, ctx.mainRoot).milestone ?? {};
   const cap = Math.max(1, cfg.maxPlans ?? 2);
   const budget = cfg.budgetUsd ?? 15;
-  const rows = rowsOf(ctx);
+  const rows2 = rowsOf(ctx);
   const ends = [];
   const sessions = /* @__PURE__ */ new Map();
   const closed = /* @__PURE__ */ new Set();
@@ -15689,7 +15881,7 @@ function view(ctx, r, persist = true) {
     sessions.set(a.plan, { ...seen, attempt: a.n, log: a.log, ...a.host ? { host: a.host } : {} });
   }
   const holds = [];
-  for (const l of lanesOf(r, rows, sessions)) {
+  for (const l of lanesOf(r, rows2, sessions)) {
     const se = l.session;
     if (l.where !== "running" || !se || se.alive || !endedNow.has(l.slug)) continue;
     const why = closed.has(l.slug) ? `its terminal was closed in Orca (log: ${se.log})` : se.attempt >= 2 ? `its session ended twice with no pull request (log: ${se.log})` : void 0;
@@ -15706,7 +15898,7 @@ function view(ctx, r, persist = true) {
       }
       for (const h of holds) if (!(fresh.held ?? []).some((x) => x.slug === h.slug)) (fresh.held ??= []).push(h);
     });
-  const lanes = lanesOf(r, rows, sessions);
+  const lanes = lanesOf(r, rows2, sessions);
   const ended = (l) => l.where === "running" && l.session !== void 0 && !l.session.alive;
   const toLand = lanes.filter((l) => l.where === "toLand").map((l) => l.slug);
   const toRelaunch = lanes.filter(ended).map((l) => l.slug);
@@ -15715,8 +15907,8 @@ function view(ctx, r, persist = true) {
   const canStart = lanes.filter((l) => l.where === "canStart").map((l) => l.slug);
   const waiting = lanes.flatMap((l) => l.where === "waiting" ? [{ slug: l.slug, on: l.on ?? [] }] : []);
   const toStart = canStart.slice(0, Math.max(0, cap - running.length - toRelaunch.length));
-  const needsYou = rows.filter((x) => lanes.some((l) => l.slug === x.state.slug && l.where === "running") && asking(x.state)).map((x) => x.state.slug);
-  if (persist) syncCards(ctx, r, lanes, needsYou, rows);
+  const needsYou = rows2.filter((x) => lanes.some((l) => l.slug === x.state.slug && l.where === "running") && asking(x.state)).map((x) => x.state.slug);
+  if (persist) syncCards(ctx, r, lanes, needsYou, rows2);
   const last = latest(r);
   const costUsd = (r.attempts ?? []).reduce((n2, a) => n2 + (a.usd ?? (last.get(a.plan) === a ? sessions.get(a.plan)?.usd ?? 0 : 0)), 0);
   const done = !toLand.length && !toStart.length && !running.length && !toRelaunch.length;
@@ -15743,13 +15935,13 @@ function cardOf(l, needsYou, s, branch) {
       return void 0;
   }
 }
-function syncCards(ctx, r, lanes, needsYou, rows) {
+function syncCards(ctx, r, lanes, needsYou, rows2) {
   const host = hostFor(loadConfig(ctx.top, ctx.mainRoot), ctx.mainRoot);
   if (host === void 0) return;
   const said = {};
   for (const l of lanes) {
     if (!l.worktree) continue;
-    const c = cardOf(l, needsYou.includes(l.slug), rows.find((x) => x.state.slug === l.slug)?.state, r.branch);
+    const c = cardOf(l, needsYou.includes(l.slug), rows2.find((x) => x.state.slug === l.slug)?.state, r.branch);
     if (!c) continue;
     const sig = JSON.stringify(c);
     if (r.cards?.[l.slug] !== sig && host.card(l.worktree, c)) said[l.slug] = sig;
@@ -15762,9 +15954,9 @@ function syncCards(ctx, r, lanes, needsYou, rows) {
 var asking = (s) => s.step !== void 0 && s.step.stage === s.stage && (s.step.name === "approving" || s.step.name === "asking");
 var claudeBin = () => process.env.CAIRN_CLAUDE || "claude";
 var SESSION_ENV = { CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0" };
-function launch(ctx, arg, run2, opts) {
+function launch(ctx, arg, run3, opts) {
   if (ctx.plan) throw new Refusal(`plans of a run are launched from the main checkout, not inside plan ${ctx.plan.slug}`, [`cd ${ctx.mainRoot}, then run this again`]);
-  let r = load(ctx, run2);
+  let r = load(ctx, run3);
   requireApproved(r);
   const plan2 = planOf(r, arg);
   if (r.landed.some((l) => l.slug === plan2.slug)) throw new Refusal(`${plan2.slug} has already landed on ${r.branch}`);
@@ -15884,8 +16076,8 @@ function feed(log2) {
   if (t !== void 0) say(t);
   return { message: "" };
 }
-function openInOrca(ctx, arg, run2) {
-  const r = load(ctx, run2);
+function openInOrca(ctx, arg, run3) {
+  const r = load(ctx, run3);
   const plan2 = planOf(r, arg);
   const a = latest(r).get(plan2.slug);
   if (!a?.host || !a.terminal) throw new Refusal(`${plan2.slug} has no session in an Orca terminal`);
@@ -15920,8 +16112,8 @@ Run cairn milestone next.` : "Nothing changed; still building. Run cairn milesto
     sleep(Math.min(1e4, Math.max(0, until - Date.now())));
   }
 }
-function hold2(ctx, arg, run2, opts) {
-  const r = load(ctx, run2);
+function hold2(ctx, arg, run3, opts) {
+  const r = load(ctx, run3);
   const plan2 = planOf(r, arg);
   const rest = (r.held ?? []).filter((h) => h.slug !== plan2.slug);
   if (opts.clear) {
@@ -16049,7 +16241,7 @@ ${line}` : line, data: { ...r.data, linearDue: n2 } };
     return r;
   }
 }
-function run(argv, cwd = process.cwd(), stdin) {
+function run2(argv, cwd = process.cwd(), stdin) {
   const { pos } = parseArgs(argv, cwd);
   return withLinearDue(pos[0], cwd, dispatch(argv, cwd, stdin));
 }
@@ -16177,7 +16369,7 @@ function main(argv) {
     const notesIn = argv[0] === "new" && argv.some((x, i) => x === "--notes" && argv[i + 1] === "-");
     const reads = argv[0] === "linear" && (argv[1] === "import" || argv[1] === "settle" && argv.includes("--read")) || argv[0] === "milestone" && argv[1] === "new" || notesIn;
     const piped = reads && !argv.some((x) => x === "--file" || x.startsWith("--file=")) && !process.stdin.isTTY;
-    const r = run(argv, process.cwd(), piped ? readFileSync12(0, "utf8") : void 0);
+    const r = run2(argv, process.cwd(), piped ? readFileSync12(0, "utf8") : void 0);
     if (json || r.message !== "") process.stdout.write((json ? JSON.stringify({ ok: true, message: r.message, ...r.data }, null, 2) : r.message) + "\n");
     return 0;
   } catch (e) {
@@ -16196,5 +16388,5 @@ function main(argv) {
 if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("cairn.mjs")) process.exitCode = main(process.argv.slice(2));
 export {
   parseArgs,
-  run
+  run2 as run
 };

@@ -60,7 +60,7 @@ export function withKeys(title: string, keys?: string[]): string {
 export type Main = MainActivity | null
 
 /** A run of a card line: its text, and the color or dimness it draws with. */
-type Seg = { text: string; color?: string; isDim?: boolean }
+export type Seg = { text: string; color?: string; isDim?: boolean }
 
 /** Cut to `columns` cells with an ellipsis, not padded; empty when there is no room. */
 const cut = (text: string, columns: number) => (columns <= 0 ? '' : fit(text, columns).trimEnd())
@@ -71,14 +71,28 @@ function labelled(label: string, spare: number): string {
   return text === '' ? '' : ` ${text} `
 }
 
-/** The top border: `╭ 1 · Cart API ───╮`, the label at the left. */
-function topBorder(label: string, columns: number): string {
-  const text = labelled(label, columns - 3)
-  return `╭${text}${'─'.repeat(Math.max(0, columns - 2 - cells(text)))}╮`
+/** The top border: `╭ 1 · Cart API ───╮`, the label at the left; `╭ Cart API ─── SAV-66 ─╮` with a corner, which is never cut. */
+export function topBorder(label: string, columns: number, corner = ''): string {
+  const end = corner === '' ? '' : ` ${corner} ─`
+  const text = labelled(label, columns - 3 - cells(end))
+  return `╭${text}${'─'.repeat(Math.max(0, columns - 2 - cells(text) - cells(end)))}${end}╮`
+}
+
+/** Runs cut and padded to exactly `columns` cells. */
+export function fitSegs(segs: Seg[], columns: number): Seg[] {
+  const out: Seg[] = []
+  let room = columns
+  for (const s of segs) {
+    if (room <= 0) break
+    const text = cells(s.text) > room ? fit(s.text, room) : s.text
+    out.push({ ...s, text })
+    room -= cells(text)
+  }
+  return room > 0 ? [...out, { text: ' '.repeat(room) }] : out
 }
 
 /** The bottom border: `╰──── 14 steps ───╯`, the label at the right. */
-function bottomBorder(label: string, columns: number): string {
+export function bottomBorder(label: string, columns: number): string {
   const text = labelled(label, columns - 6)
   return `╰${'─'.repeat(Math.max(0, columns - 5 - cells(text)))}${text}───╯`
 }
@@ -93,9 +107,14 @@ function sides(left: string, right: string, inner: number, color: string): Seg[]
 
 /** One line of a card: a full-width press that views the agent. The press lands on the label's own cells, so the pieces fill the card. */
 function line($: EngineInterface, cx: CardContext, key: string, segs: Seg[], agentId: string | undefined) {
+  return pressLine(cx, key, segs, () => act($, () => viewPress($, agentId)))
+}
+
+/** A line of runs that is one press wherever on it the press lands. */
+export function pressLine(cx: CardContext, key: string, segs: Seg[], onPress: () => void) {
   const { Button, Text } = cx.ui
   return (
-    <Button key={key} plain onPress={() => act($, () => viewPress($, agentId))}>
+    <Button key={key} plain onPress={onPress}>
       {segs.map((g, i) => <Text key={i} color={g.color} dimColor={g.isDim}>{g.text}</Text>)}
     </Button>
   )
@@ -227,15 +246,35 @@ export function mainCard($: EngineInterface, cx: CardContext, main: Main, cards:
   return cardRows($, cx, 'main', { ...base, color: STATUS_COLOR.running, right: `● working ${fmtClock(nowMs - (main.turnAt ?? main.since))}`, line3: main.call ?? main.lastCall ?? clean(main.action), line3Dim: main.call === undefined })
 }
 
+/** The main session on one line, over the task cards: `Main session · ● working 2:18 · Bash npm`; all yellow while it waits for you. A press views its conversation. */
+export function mainLine($: EngineInterface, cx: CardContext, main: Main, idleSince = 0) {
+  const { Box, Button, Text } = cx.ui
+  const { nowMs } = cx
+  const label = 'Main session'
+  const said: Seg[] = main === null
+    ? [{ text: `○ idle${idleSince > 0 ? ` ${fmtClock(nowMs - idleSince)}` : ''}`, isDim: true }]
+    : main.isWaiting
+      ? [{ text: `◷ waiting for you ${fmtClock(nowMs - main.since)} · answer in the chat`, color: STATUS_COLOR.waiting }]
+      : [{ text: '●', color: STATUS_COLOR.running }, { text: ` working ${fmtClock(nowMs - (main.turnAt ?? main.since))}` }, { text: ` · ${main.call ?? main.lastCall ?? clean(main.action)}`, isDim: true }]
+  if (cx.isGrid !== false) return line($, cx, 'main', fitSegs([{ text: `${label} · `, ...(main?.isWaiting ? { color: STATUS_COLOR.waiting } : {}) }, ...said], cx.columns ?? CARD_COLUMNS), undefined)
+  return (
+    <Box key="main:row" flexDirection="row" gap={1}>
+      <Button key="main" plain onPress={() => act($, () => viewPress($))}><Text wrap="truncate-end">{label}</Text></Button>
+      <Text key="main:said" wrap="truncate-end">{said.map((g, i) => <Text key={i} color={g.color} dimColor={g.isDim}>{g.text}</Text>)}</Text>
+    </Box>
+  )
+}
+
 /**
- * One line per agent for the inline fit, where a card would not. With `max` rows to spend, the lines past
- * it fold into one "● +N more agents"; with no room at all, none are drawn.
+ * One line per running task, then per agent with no task, for the inline fit, where a card would not. With `max` rows
+ * to spend, the lines past it fold into one "● +N more agents"; with no room at all, none are drawn.
  */
-export function agentLines(cx: CardContext, main: Main, cards: AgentCard[], max = Infinity) {
+export function agentLines(cx: CardContext, main: Main, cards: AgentCard[], max = Infinity, tasks: { key: string; text: string; color?: string }[] = []) {
   const { ui, nowMs } = cx
   const { Text } = ui
-  const lines = [
+  const all = [
     <Text key="main" wrap="truncate-end">{main === null ? `● Main session · ${idle(cards)}` : `● Main session · ${clean(main.action)} · ${fmtDuration(nowMs - main.since)}`}</Text>,
+    ...tasks.map(t => <Text key={t.key} color={t.color} wrap="truncate-end">{t.text}</Text>),
     ...cards.filter(c => c.status === 'working').map(c => {
       const title = clean(c.title)
       const role = agentRole(title, cx.stage, cx.taskNames, cx.taskIssues)
@@ -243,22 +282,27 @@ export function agentLines(cx: CardContext, main: Main, cards: AgentCard[], max 
       return <Text key={c.agentId} wrap="truncate-end">{`● ${withKeys(role?.title ?? title, role?.keys)} · ${doing} · ${fmtDuration(nowMs - c.startedAt)}`}</Text>
     }),
   ]
-  if (lines.length <= max) return lines
+  if (all.length <= max) return all
   if (max < 1) return []
-  // The main line is not an agent: the count is the agents the fold hides, whether or not the main line is kept.
-  const shownAgents = Math.max(0, max - 2)
-  const hidden = lines.length - 1 - shownAgents
-  return [...lines.slice(0, max - 1), <Text key="more" wrap="truncate-end">{`● +${hidden} more agent${hidden === 1 ? '' : 's'}`}</Text>]
+  // Short of rows, the tasks say more than a main session that asks nothing of you.
+  const isMainShown = tasks.length === 0 || main?.isWaiting === true
+  const lines = isMainShown ? all : all.slice(1)
+  if (lines.length <= max) return lines
+  // The main line is not counted: the count is the tasks and agents the fold hides.
+  const shown = Math.max(0, max - (isMainShown ? 2 : 1))
+  const hidden = all.length - 1 - shown
+  const what = shown >= tasks.length ? ` agent${hidden === 1 ? '' : 's'}` : all.length - 1 === tasks.length ? ` task${hidden === 1 ? '' : 's'}` : ''
+  return [...lines.slice(0, max - 1), <Text key="more" wrap="truncate-end">{`● +${hidden} more${what}`}</Text>]
 }
 
 /**
  * The inline row that stands in for the agent lines and the other-plans line when there is no room for both:
- * "● +6 agents · +1 other plan". The agents part drops out with no working agent.
+ * "● +3 tasks · +6 agents · +1 other plan". The tasks and agents parts drop out with none.
  */
-export function foldedLine(cx: CardContext, cards: AgentCard[], plans: number) {
+export function foldedLine(cx: CardContext, cards: AgentCard[], plans: number, tasks = 0) {
   const { ui } = cx
   const { Text } = ui
   const agents = cards.filter(c => c.status === 'working').length
-  const parts = [agents > 0 && `+${agents} agent${agents === 1 ? '' : 's'}`, `+${plans} other plan${plans === 1 ? '' : 's'}`].filter(Boolean)
+  const parts = [tasks > 0 && `+${tasks} task${tasks === 1 ? '' : 's'}`, agents > 0 && `+${agents} agent${agents === 1 ? '' : 's'}`, `+${plans} other plan${plans === 1 ? '' : 's'}`].filter(Boolean)
   return <Text key="folded" wrap="truncate-end">{`● ${parts.join(' · ')}`}</Text>
 }

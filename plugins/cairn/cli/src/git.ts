@@ -11,8 +11,35 @@ import { CliError } from './util.ts';
  */
 const NO_AUTO_MAINTENANCE = ['-c', 'gc.auto=0', '-c', 'maintenance.auto=false'];
 
+type Ran = { status: number | null; stdout: string; stderr: string };
+let remembered: Map<string, Ran> | undefined;
+
+/**
+ * Runs `work`, which only reads, asking git each question once: reading every plan asks the same ones several times
+ * over, and the pane waits on all of them while builds load the machine. Never around anything that writes.
+ */
+export function readingOnce<T>(work: () => T): T {
+  if (remembered) return work();
+  remembered = new Map();
+  try {
+    return work();
+  } finally {
+    remembered = undefined;
+  }
+}
+
+function run(args: string[], cwd: string, env?: NodeJS.ProcessEnv): Ran {
+  const key = JSON.stringify([cwd, args]);
+  const known = remembered?.get(key);
+  if (known) return known;
+  const r = spawnSync('git', [...NO_AUTO_MAINTENANCE, ...args], { cwd, encoding: 'utf8', ...(env ? { env } : {}) });
+  const ran = { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+  remembered?.set(key, ran);
+  return ran;
+}
+
 export function git(args: string[], cwd: string): string {
-  const r = spawnSync('git', [...NO_AUTO_MAINTENANCE, ...args], { cwd, encoding: 'utf8' });
+  const r = run(args, cwd);
   if (r.status !== 0) throw new CliError(`git ${args.join(' ')} failed: ${(r.stderr || r.stdout).trim()}`);
   return r.stdout.trim();
 }
@@ -22,12 +49,12 @@ const quietEnv = () => ({ ...process.env, GIT_TERMINAL_PROMPT: '0', GH_PROMPT_DI
 
 /** Like `git`, but returns the outcome instead of throwing, and never prompts for credentials. */
 export function gitTry(args: string[], cwd: string): { ok: boolean; out: string } {
-  const r = spawnSync('git', [...NO_AUTO_MAINTENANCE, ...args], { cwd, encoding: 'utf8', env: quietEnv() });
-  return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() };
+  const r = run(args, cwd, quietEnv());
+  return { ok: r.status === 0, out: `${r.stdout}${r.stderr}`.trim() };
 }
 
 export function gitOk(args: string[], cwd: string): boolean {
-  return spawnSync('git', [...NO_AUTO_MAINTENANCE, ...args], { cwd, encoding: 'utf8' }).status === 0;
+  return run(args, cwd).status === 0;
 }
 
 export interface Worktree {
@@ -247,6 +274,8 @@ export function primePrStates(cwd: string, prs: PrRef[], cacheFile: string, fres
  * For labels and ordering only. Tickets move on GitHub's own answer (`commands/settle.ts`).
  */
 export function landedState(cwd: string, pr: PrRef, base: string, planRel: string, cacheFile: string): MergeState | 'closed' {
+  // Merged is for good: a pull request already known to be needs no look at the branch.
+  if (prUrl(pr.url) && cachedPrState(pr, cacheFile) === 'merged') return 'merged';
   const local = mergeState(cwd, pr.branch, base, planRel);
   if (local === 'merged' || (local === 'unknown' && !prUrl(pr.url))) return local;
   const remote = planPrState(cwd, pr, cacheFile);

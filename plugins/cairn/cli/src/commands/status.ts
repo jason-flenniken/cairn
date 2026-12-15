@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { configWarning, loadConfig } from '../config.ts';
-import { commonDir, git, landedState, prCacheFile } from '../git.ts';
+import { commonDir, git, landedState, prCacheFile, readingOnce } from '../git.ts';
 import { PLAN_PREFIXES, parseBranch, planRef, planRelIn, planRelOf, resolvePlanDir, type Ctx } from '../locate.ts';
 import { OVERVIEW_REL } from '../memory.ts';
 import { modActive } from '../proof.ts';
@@ -21,6 +21,7 @@ import { branchReviewerOf, taskReviewOf } from '../builder.ts';
 import { pendingCount } from './linear.ts';
 import { unsettledSafe, unsettledText } from './settle.ts';
 import { prRefOf, targetOf } from '../target.ts';
+import { finishedPlans, historyOf, type PlanHistory } from '../../../hooks/mod/estimate.ts';
 import { knownFailures, mutate, planCtx, planFile, type Opts, type PlanCtx, type Result } from '../shared.ts';
 
 export function listPlans(ctx: Ctx): IndexRow[] {
@@ -143,11 +144,47 @@ function foundationalSafe(s: State, pc: PlanCtx): boolean {
  * listing) offer exactly the stops the approval accepts. `readyError` says why the check itself failed.
  */
 function readyRow(r: { state: State; worktree?: string; dir: string }, ctx: Ctx) {
-  const pc: PlanCtx | undefined = r.worktree ? { ctx, plan: { slug: r.state.slug, worktree: r.worktree, dir: r.dir }, cfg: loadConfig(r.worktree, ctx.mainRoot) } : undefined;
-  const { ready, error } = pc ? readyCheck(pc) : {};
+  let pc: PlanCtx | undefined;
+  let unread: string | undefined;
+  try {
+    pc = r.worktree ? { ctx, plan: { slug: r.state.slug, worktree: r.worktree, dir: r.dir }, cfg: loadConfig(r.worktree, ctx.mainRoot) } : undefined;
+  } catch (e) {
+    // One plan's unreadable config says so on its own row; the other plans still list.
+    unread = (e as Error).message;
+  }
+  const { ready, error } = pc ? readyCheck(pc) : { ready: undefined, error: unread };
   const st = r.state.step;
   const asked = st !== undefined && st.stage === r.state.stage && (st.name === 'approving' || st.name === 'asking');
-  return { ready, ...(error ? { readyError: error } : {}), needsUser: ready !== undefined || asked };
+  return { ready, ...(error ? { readyError: error } : {}), needsUser: ready !== undefined || asked, ...(pc ? { maxParallel: pc.cfg.maxParallel } : {}) };
+}
+
+/**
+ * The ids of a plan's tasks that get their own review: the pane's task cards show a review step only for those. A task
+ * not started yet is read as it will be when it starts (lean at Standard).
+ */
+const reviewedTasks = (s: State): string[] =>
+  allTasks(s).filter((t) => taskReviewOf(t.startedAt ? t : { ...t, level: levelOf(s), lean: levelOf(s) === 'standard' }).review).map((t) => t.id);
+
+/**
+ * What the repository's finished plans say about how long one takes, for each level an open plan has: the pane's
+ * "PR in roughly …" and "usually …". Undefined with no open feature plan, or too few finished ones.
+ */
+function historyByLevel(rows: IndexRow[], ctx: Ctx): Record<string, PlanHistory> | undefined {
+  const levels = new Set(rows.filter((r) => r.state.stage !== 'closed' && r.state.track === 'feature').map((r) => levelOf(r.state)));
+  if (!levels.size) return undefined;
+  // An unreadable config stops the commands that need it, not a list of plans: the estimate's own default stands in.
+  let maxParallel: number | undefined;
+  try {
+    maxParallel = loadConfig(ctx.top, ctx.mainRoot).maxParallel;
+  } catch {
+    maxParallel = undefined;
+  }
+  const finished = finishedPlans(rows.map((r) => r.state));
+  const found = [...levels].flatMap((level) => {
+    const h = historyOf(finished, level, maxParallel);
+    return h ? [[level, h] as const] : [];
+  });
+  return found.length ? Object.fromEntries(found) : undefined;
 }
 
 /**
@@ -169,7 +206,9 @@ const suggestionCounts = (s: State, open: number, hardening: number) => ({ logge
 /** A `status --all` row's state: the pane reads its log, so the log stays; the follow-ups and the outbox payloads go. */
 const slimRow = (s: State): State => slimState(s, true);
 
-export function cmdStatus(ctx: Ctx, opts: Opts): Result {
+export const cmdStatus = (ctx: Ctx, opts: Opts): Result => readingOnce(() => statusOf(ctx, opts));
+
+function statusOf(ctx: Ctx, opts: Opts): Result {
   if (opts.all || !ctx.plan) {
     const rows = listPlans(ctx);
     const active = rows.filter((r) => r.state.stage !== 'closed');
@@ -186,7 +225,8 @@ export function cmdStatus(ctx: Ctx, opts: Opts): Result {
       : ['No plans yet. Start one with /cairn:new.'];
     const openSuggestions = openSuggestionCount(ctx);
     const check = unsettledText(due);
-    return { message: `${active.length} active plan(s).\n${lines.join('\n')}${check ? `\n${check} Follow: ${procedurePath('linear-settle')}` : ''}`, data: { plans: shown.map((r) => ({ ...r, state: opts.full ? r.state : slimRow(r.state), next: nextFor(r.state), stepText: stepText(r.state), level: levelOf(r.state), levelLabel: levelLabel(r.state), timing: stageTimes(r.state), ...linearRowFields(r.state), openSuggestions, ...readyRow(r, ctx) })), modActive: modIsActive(ctx), openSuggestions, ...settleData(due) } };
+    const history = historyByLevel(rows, ctx);
+    return { message: `${active.length} active plan(s).\n${lines.join('\n')}${check ? `\n${check} Follow: ${procedurePath('linear-settle')}` : ''}`, data: { plans: shown.map((r) => ({ ...r, state: opts.full ? r.state : slimRow(r.state), next: nextFor(r.state), stepText: stepText(r.state), level: levelOf(r.state), levelLabel: levelLabel(r.state), timing: stageTimes(r.state), ...linearRowFields(r.state), openSuggestions, ...(r.state.stage === 'closed' ? {} : { reviewed: reviewedTasks(r.state) }), ...readyRow(r, ctx) })), ...(history ? { history } : {}), modActive: modIsActive(ctx), openSuggestions, ...settleData(due) } };
   }
   const pc = planCtx(ctx);
   const s = loadState(pc.plan.dir);
