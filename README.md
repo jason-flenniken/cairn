@@ -32,6 +32,7 @@ cairn fixes this in seven ways:
 - **You can see it working.** A live pane beside the chat shows a card for every running task: where it is, how long it's taken against what's usual, what its agents are doing, and roughly how long until the pull request.
 - **Polish passes from your own notes.** Test the app yourself, write down what's broken and what should change, and `/cairn:pass` turns the notes into one list to approve and one pull request. Notes too big for a pass go to Linear. See [Polish passes](#polish-passes).
 - **Parallel, isolated work.** Each plan runs on its own branch and worktree, and each task on its own branch and worktree. Tasks that can't touch the same file run in parallel, up to 3 at a time: two tasks that each add their own file to one folder, such as two migrations, don't hold each other up. A merged task's worktree is removed; if it started a local [plat](https://jason-flenniken.github.io/sortir-platform/) dev stack, cairn stops that first, in the background, so parallel tasks don't leave containers running and the merge doesn't wait on them. Repos without plat are unaffected.
+- **See the plan before you approve it, if you want.** Ask for a **visual brief** and the PRD also comes as one page of simple drawings: what changes, how it fits the system, the path a user takes, and what was chosen over what. See [The visual brief](#the-visual-brief).
 - **Fresh eyes before you commit.** At Polished, before you approve the PRD, agents that never saw the interview challenge the direction and check that the PRD stands on its own; a foundational plan gets the challenge at any level. See Fresh eyes.
 - **A done you agree on up front.** At Polished, each requirement is written as a check that runs before anything is built. You see the checks fail, they lock when the plan is made, and the build runs on its own until they pass. See Proofs.
 
@@ -122,7 +123,7 @@ To choose models for Codex subagents, set `codex.models` in `.cairn/config.json`
 
    cairn creates a branch (`feature/<slug>`) and a worktree for the plan. If the repo has no `.cairn/config.json`, cairn detects your test and build commands from `package.json`, a `Makefile`, `pyproject.toml` and the like, asks you to confirm them, and commits the file. Then discovery starts.
 2. **Answer one batch of questions.** cairn asks at most four at once, each with a recommended answer. Everything else it would have asked becomes an `Assumed:` line in the PRD, where you can change it. Every answer is written to the plan's `decisions.md`.
-3. **Approve the PRD.** It's the one approval, from the menu or the pane. That ends the sitting.
+3. **Approve the PRD.** It's the one approval, from the menu or the pane. That ends the sitting. If you'd rather look than read, reply "show me visually" first (see [The visual brief](#the-visual-brief)).
 4. **Let it run.** cairn plans, writes the proofs (at Polished), builds, checks and reviews without asking you anything. A plan is cut into a few whole tasks, not many small ones. Tasks that don't share files run in parallel, get merged, and are tested. A phase that finishes with passing tests rolls straight into the next one; a plan can mark a later phase `overlap: true` so its tasks start once their own blockers are done. When a reply announces the next step and ends the turn, a stop hook sends the plan on.
 5. **Read the pull request, then merge it or send it back.** cairn writes a one-page record of what was built and why, opens the pull request, and waits. Its body says what's done, what cairn decided for you, and what isn't done. Merging is your sign-off. See [Hands-off runs](#hands-off-runs).
 
@@ -254,6 +255,21 @@ Both return a list, not a pass or fail, because a reviewer asked for a verdict t
 
 The idea comes from Dave Rensin's essay [Elephants, Goldfish and the New Golden Age of Software Engineering](https://medium.com/@drensin/elephants-goldfish-and-the-new-golden-age-of-software-engineering-c33641a48874) and Google's [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) plugin: design with an elephant that never forgets, test with a goldfish that remembers nothing. cairn takes the theory, not the plugin. It adds no review rounds or stops, and it splits agents by what they aren't told rather than by persona, following Anthropic's advice to [split subagents by context, not by problem type](https://claude.com/blog/building-agents-when-to-fold-subagents-into-your-main-agent-loop). Anthropic's [harness design post](https://www.anthropic.com/engineering/harness-design-long-running-apps) makes the same case for keeping the agent that judges separate from the one that built.
 
+## The visual brief
+
+A PRD is precise, but it's a lot of text, and the architecture normally comes after you approve it, in the plan. The visual brief is for when you want to see what you're agreeing to. It's off unless you ask: `/cairn:new` asks once, next to the level, and you can reply "show me visually" when the PRD is up for approval.
+
+With it on, two things happen before the approval:
+
+- **The approach is settled.** The PRD gets an Approach section: the components, how data flows through them, and each choice with the options that lost and why. The plan follows it. If the code forces a change, the pull request lists it under "Calls made for you".
+- **You get a page.** `visual.html` in the plan folder shows what changes, how it fits the system (new, changed and removed parts marked), the path a person takes, the choices, everything cairn assumed, and the full requirement text. These are flowcharts, not screen designs. When a flow is ambitious and not settled, the page can also show two or three options side by side, with the recommended one already in the PRD.
+
+Everything on the page has a number, so you can answer in the chat ("12: this should also cover drafts"), or press a box, write a note, and copy all your notes at once. Any change to the PRD redraws the page before you can approve.
+
+The drawings come from a short data file, and the `cairn` CLI does the drawing. It refuses a page that leaves out a requirement, names one the PRD doesn't have, or no longer matches the PRD. The page works offline, loads nothing, and shows everything even where scripts are blocked. It stays in the plan folder with the PRD.
+
+**Cost and limits.** One more Sonnet agent, plus a codebase researcher on a plan built from tickets, so a few more minutes before the approval. The CLI can check that each requirement is on the page, not that a drawing is right: the PRD stays the source of truth. Plans in a milestone run don't have one.
+
 ## Proofs
 
 A plan used to be done when its builders said so: tests they wrote themselves passed, and a reviewer read the code. The PRD said what done meant, but nothing ran it. And because done was never pinned down, the build kept coming back to you with questions.
@@ -320,7 +336,7 @@ It has five tabs, **Now**, **Plans**, **History**, **Records**, and **Changelog*
 
 - **Header:** the plan, its stage and its level. Below it, a progress bar of tasks merged, how long the current stage has run, and a rough range to the pull request: `27m building · PR in roughly 45m–1h45m`. The range covers everything left, from the tasks still to build through Check, Review and Ship, and is learned from this repo's own finished plans: how long tasks of each size took, and how far off the same estimate was on them. It's a range because one number would be a false promise; about half the time the real answer falls inside it. There's none until five plans have finished, while the plan is paused, or once the pull request is open.
 - **Waiting on you:** a yellow box, only when something needs you.
-  - At the PRD it shows the document's summary with **Read all**, which opens the full document in the pane, and **Approve**. Approve asks you to confirm, then records the approval the same way answering in the chat does. The model can't approve for you: the mod blocks it from running the approval itself.
+  - At the PRD it shows the document's summary (and where the visual brief is, when you asked for one) with **Read all**, which opens the full document in the pane, and **Approve**. Approve asks you to confirm, then records the approval the same way answering in the chat does. The model can't approve for you: the mod blocks it from running the approval itself.
   - After the PRD, a run shows **Hands-off** and its current step instead. When the pull request is open, the pane says **PR ready** or **PR draft** with a link.
   - During discovery it shows the read-back card while "Is this right?" is open in the chat, with buttons that answer it.
   - Below this plan's content it also lists every other plan that waits on you. A plan with a PRD ready shows its title and **Open** (the document in the pane, read only). It is approved in its own session, never from this one, so sessions running different plans never approve each other's. A plan whose agent asked a question in its own session shows "waiting for you in its session" and the folder to go to, with no buttons: the question can only be answered there. The status line counts them ("2 plans wait on you"). Plans with nothing waiting are only counted.
@@ -769,7 +785,7 @@ plugins/cairn/
   hooks/            the mod: register.tsx, plus mod/ (pane, agent tracking, PRD approval, pause, guards)
   procedures/       the step-by-step instructions for each stage; `cairn next` names the one to follow
   skills/           thin slash-command wrappers around the procedures
-  agents/           implementer, researcher, prd-writer, plan-writer, proof-writer, task-, branch-, security- and plan-reviewer, challenger, prd-checker, acceptance-, direction- and visual-checker, recorder, linear-sender
+  agents/           implementer, researcher, prd-writer, plan-writer, proof-writer, task-, branch-, security- and plan-reviewer, challenger, prd-checker, acceptance-, direction- and visual-checker, visual-writer, recorder, linear-sender
   templates/        PRD, product PRD, plan, proofs, record, fix record, handoff, config, review (the REVIEW.md starter)
   references/       CLI contract, host mapping, levels, model tiers, reporting rules, autonomy, review and security checklists, Linear ticket shape
 ```

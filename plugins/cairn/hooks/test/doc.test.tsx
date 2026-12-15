@@ -29,6 +29,24 @@ describe('doc viewer (FR-13..FR-15)', () => {
     })
   }
 
+  test('the PRD card says where the visual brief is, and only when there is one', async ($, on) => {
+    const page = `${WT}/docs/cairn/plans/shop/visual.html`
+    const { w } = world(on, { rows: [row(plan({ stage: 'prd' }), WT, undefined, { ...ready('prd'), page })] })
+    w.files.set(PRD_FILE, PRD_TEXT)
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    expect((await drawn(ui)).replace(/\s+/g, '')).toContain(`Visualbrief,toopeninabrowser:${page}`)
+    await ui.unmount()
+  })
+
+  test('a PRD card without a visual brief says nothing about one', async ($, on) => {
+    world(on, { rows: [row(plan({ stage: 'prd' }), WT, undefined, ready('prd'))] })
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    expect(await drawn(ui)).not.toContain('Visual brief')
+    await ui.unmount()
+  })
+
   // The test kit does not take a `{ in, to: 'start' }` scroll (no scroll is recorded, as for openDoc), so the call
   // itself cannot be asserted; this holds that the refusal is swallowed and Back and a tab switch still work.
   test('Back and a tab switch scroll to the start, and an engine that refuses the scroll does not fail them', async ($, on) => {

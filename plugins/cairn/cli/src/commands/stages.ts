@@ -12,6 +12,7 @@ import type { ProofIO } from '../proof.ts';
 import { addHardening, docProblems, gate, mutate, planCtx, planFile, recordProblems, requireHumanProof, reusedRun, runTests, suiteGreenAtHead, testsGate, type Opts, type PlanCtx, type Result, type TestRun } from '../shared.ts';
 import { closeMemory } from './memory.ts';
 import { writeBrief } from './brief.ts';
+import { VISUAL_FIX, visualPage, visualProblems } from './visual.ts';
 import { proofApprovalProblems, proofCheckProblems, proofSummary } from './prove.ts';
 import { filesHash } from '../endproofs.ts';
 import { fastLane } from './fix.ts';
@@ -77,20 +78,22 @@ function prdProblems(md: string | undefined): string[] {
   return problems;
 }
 
-/** Everything `approve prd` would refuse over, Linear tags included. Empty when the PRD can be approved. */
 /** The PRD's Linear problems `approve prd` and `approve plan` refuse on: none once the plan's issues are published. */
 function prdLinearIssues(s: State, md: string | undefined): string[] {
   return s.linear && md && !isPublished(s.linear) ? prdLinearProblems(s.linear, md) : [];
 }
 
-export function prdApprovalProblems(s: State, md: string | undefined): string[] {
-  return [...prdProblems(md), ...prdLinearIssues(s, md)];
+/** Everything `approve prd` would refuse over, Linear tags and the visual brief included. Empty when the PRD can be approved. */
+export function prdApprovalProblems(pc: PlanCtx, s: State, md: string | undefined): string[] {
+  return [...prdProblems(md), ...prdLinearIssues(s, md), ...visualProblems(pc, s, md)];
 }
 
 export interface Ready {
   kind: 'prd';
   file: string;
   summary: string;
+  /** The visual brief's page, while it shows this prd.md. */
+  page?: string;
 }
 
 const firstSentence = (text = '') => (text.replace(/\s+/g, ' ').trim().match(/^.*?[.!?](?=\s|$)/)?.[0] ?? text.trim());
@@ -138,7 +141,7 @@ export function prdEditedSinceApproval(s: State, prd: string | undefined): boole
 const PRD_EDITED_NOTE = '**prd.md changed after you approved it. Until you approve it again, the pull request stays a draft.**';
 
 // Steps during which the stop's document is still being written or checked (or the plan waits on a question about it), so it is not ready yet.
-const WRITING_STEPS = ['drafting', 'checking', 'recording', 'asking'];
+const WRITING_STEPS = ['drafting', 'checking', 'drawing', 'recording', 'asking'];
 
 /** The stop the plan is waiting on, when approving it now would pass its checks. Never throws. */
 export const readyFor = (pc: PlanCtx): Ready | undefined => readyCheck(pc).ready;
@@ -155,13 +158,14 @@ export function readyCheck(pc: PlanCtx): { ready?: Ready; error?: string } {
     // An edited PRD waits on the user at any stage: it is the only way the goal changes.
     if (s.approvals.prd && s.stage !== 'closed') {
       const md = readText(file('prd.md'));
-      if (!prdEditedSinceApproval(s, md) || !md || prdApprovalProblems(s, md).length) return {};
+      if (!prdEditedSinceApproval(s, md) || !md || prdApprovalProblems(pc, s, md).length) return {};
       return ready({ kind: 'prd', file: file('prd.md'), summary: `${PRD_EDITED_NOTE}\n\n${prdSummary(md)}` });
     }
     if (s.step?.stage === s.stage && WRITING_STEPS.includes(s.step.name)) return {};
     if (s.stage === 'prd' && !s.approvals.prd) {
       const md = readText(file('prd.md'));
-      return ready(md && !prdApprovalProblems(s, md).length ? { kind: 'prd', file: file('prd.md'), summary: prdSummary(md) } : undefined);
+      const page = visualPage(pc, s);
+      return ready(md && !prdApprovalProblems(pc, s, md).length ? { kind: 'prd', file: file('prd.md'), summary: prdSummary(md), ...(page ? { page } : {}) } : undefined);
     }
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
@@ -189,6 +193,8 @@ export function cmdApprove(ctx: Ctx, kind: string | undefined, opts: Opts, io?: 
     const problems = prdProblems(md);
     gate(!problems.length, s, 'approve prd', opts, problems.join('; '), ['finish prd.md, resolving open questions with the user']);
     linearPrdGate(s, md, opts);
+    const undrawn = visualProblems(pc, s, md);
+    gate(!undrawn.length, s, 'approve prd', opts, undrawn.join('; '), [VISUAL_FIX]);
     s.approvals.prd = { at: now(), via: 'human' as const, source, ...(opts.note ? { note: String(opts.note) } : {}), hash: md ? hashText(md) : undefined };
     log(s, again ? 'PRD edits approved' : 'PRD approved', source);
     if (md) (again ? recordRequirements(s, md) : onPrdApproved(pc, s, md));

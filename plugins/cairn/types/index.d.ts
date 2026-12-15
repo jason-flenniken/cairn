@@ -91,7 +91,8 @@ export type CairnMilestoneRun = {
 }
 
 /** The stop a plan waits on a human for, when the CLI says it is ready: the file to read and a short markdown summary. */
-export type CairnReady = { kind: 'prd'; file: string; summary: string }
+/** `page`: the visual brief's page, while it is on and matches the PRD. */
+export type CairnReady = { kind: 'prd'; file: string; summary: string; page?: string }
 
 /** One row of `cairn status --all --json`. */
 export type CairnPlanRow = {

@@ -344,6 +344,9 @@ test('pr body on an all-green plan is ready, lists what was done, and lists assu
   assert.deepEqual(body.data!.calls, ['Assumed: the export is a CSV → yes']);
   assert.match(body.message, /## Done\n- Tasks: 1 of 1 merged/);
   assert.match(body.message, /## Calls made for you \(1\)\n- Assumed: the export is a CSV → yes/);
+  // Where the plan left the approach the user approved, the pull request says so.
+  ok(wt, 'decide', 'Departs from the approach: a nightly job places them', 'the queue does', '--why', 'the host has no cron');
+  assert.deepEqual(ok(wt, 'pr', 'body').data!.calls, ['Assumed: the export is a CSV → yes', 'Departs from the approach: a nightly job places them → the queue does']);
   assert.match(body.message, /## Not done \(0\)\n- None/);
   assert.match(body.message, /Everything the PRD asked for is done and green/);
   assert.match(body.message, /^b$/m, 'the record\'s "What was built" leads the body');

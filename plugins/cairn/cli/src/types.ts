@@ -16,7 +16,7 @@ export const STAGE_LABEL: Record<Stage, string> = {
 export const STEPS: Partial<Record<Stage, readonly string[]>> = {
   repro: ['asking'],
   discover: ['asking'],
-  prd: ['drafting', 'checking', 'approving', 'asking'],
+  prd: ['drafting', 'checking', 'drawing', 'approving', 'asking'],
   // Past the PRD approval the run is hands-off: no step waits on the user until the pull request is open.
   plan: ['drafting', 'checking'],
   execute: ['wrapping'],
@@ -29,6 +29,7 @@ export const STEP_CLEAR = 'clear';
 export const STEP_LABEL: Record<string, string> = {
   drafting: 'drafting',
   checking: 'builder check',
+  drawing: 'drawing the visual brief',
   recording: 'writing the record',
   testing: 'running tests',
   wrapping: 'wrapping up phase',
@@ -315,6 +316,11 @@ export interface State {
   intent?: { text: string; at: string };
   /** `notes`: a pass over the user's own notes (/cairn:pass), kept in the plan folder as notes.md. */
   source?: 'notes';
+  /**
+   * The visual brief (`cairn visual`): a page that shows the PRD as drawings, to approve from. Absent or off: the PRD is
+   * approved from its text. `page` holds the hashes of the prd.md and visual.yaml it was drawn from.
+   */
+  visual?: { on: boolean; page?: { at: string; prd: string; data: string } };
   configHash?: string;
   /** The setup, test and build commands the user last approved, shown as old → new when they change. */
   approvedCommands?: { setup?: string; test?: string; build?: string; proofSetup?: string; proofServer?: string };

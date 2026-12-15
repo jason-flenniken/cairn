@@ -19,6 +19,7 @@ import { isFoundational, linearConfig, takenIssues, ticketsOf } from '../linear.
 import { allTasks } from '../ready.ts';
 import { branchReviewerOf, taskReviewOf } from '../builder.ts';
 import { pendingCount } from './linear.ts';
+import { visualPage } from './visual.ts';
 import { unsettledSafe, unsettledText } from './settle.ts';
 import { prRefOf, targetOf } from '../target.ts';
 import { finishedPlans, historyOf, type PlanHistory } from '../../../hooks/mod/estimate.ts';
@@ -259,7 +260,7 @@ function statusOf(ctx: Ctx, opts: Opts): Result {
       ...(hardeningItems ? [`Hardening items: ${hardeningItems}`] : []),
       ...(usage ? [`Usage: ${formatUsage(usage)}`] : []),
       ...(s.stageHistory ? [`Time per stage: ${timingText(timing)}`] : []), ...w.map((x) => `! ${x}`), ...(ctx.task ? [`(You are in the worktree for task "${ctx.task}".)`] : [])].join('\n'),
-    data: { state: opts.full ? s : slimState(s), ...(usage ? { usage } : {}), ...(branchReviewer ? { branchReviewer } : {}), suggestionCounts: suggestionCounts(s, openSuggestions, Object.values(hardeningByArea).reduce((a, b) => a + b, 0)), next, ...(s.linear ? { foundational: foundationalSafe(s, pc) } : {}), level: levelOf(s), levelLabel: levelLabel(s), timing, prOpen, ...(label ? { prLabel: label } : {}), ...settleData(due), ready: readyFor(pc), warnings: w, task: ctx.task ?? null, planWorktree: pc.plan.worktree, planDir: pc.plan.dir, modActive: modIsActive(ctx), openSuggestions, hardeningItems, hardeningByArea, knownFailures: knownFailures(s).map((x) => ({ key: `${s.slug}:${x.id}`, command: x.testCmd, text: x.text })) },
+    data: { state: opts.full ? s : slimState(s), ...(usage ? { usage } : {}), ...(branchReviewer ? { branchReviewer } : {}), suggestionCounts: suggestionCounts(s, openSuggestions, Object.values(hardeningByArea).reduce((a, b) => a + b, 0)), next, ...(s.linear ? { foundational: foundationalSafe(s, pc) } : {}), level: levelOf(s), levelLabel: levelLabel(s), timing, prOpen, ...(label ? { prLabel: label } : {}), ...settleData(due), ready: readyFor(pc), visual: { on: !!s.visual?.on, page: visualPage(pc, s) ?? null }, warnings: w, task: ctx.task ?? null, planWorktree: pc.plan.worktree, planDir: pc.plan.dir, modActive: modIsActive(ctx), openSuggestions, hardeningItems, hardeningByArea, knownFailures: knownFailures(s).map((x) => ({ key: `${s.slug}:${x.id}`, command: x.testCmd, text: x.text })) },
   };
 }
 

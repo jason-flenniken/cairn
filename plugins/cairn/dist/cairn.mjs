@@ -7261,7 +7261,7 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse7(src, reviver, options) {
+    function parse8(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
@@ -7302,7 +7302,7 @@ var require_public_api = __commonJS({
         return value.toString(options);
       return new Document.Document(value, _replacer, options).toString(options);
     }
-    exports.parse = parse7;
+    exports.parse = parse8;
     exports.parseAllDocuments = parseAllDocuments;
     exports.parseDocument = parseDocument;
     exports.stringify = stringify;
@@ -7932,7 +7932,7 @@ function readySet(s, maxParallel) {
   const out = new Set(leftOut(s).map((t) => t.id));
   const result = { ready: [], inProgress, waiting: [], phase };
   if (!phase || !buildOpen(s) || s.paused) return result;
-  let room = Math.max(0, maxParallel - inProgress.filter((x) => HOLDS_BUILDER.has(x.substep)).length);
+  let room2 = Math.max(0, maxParallel - inProgress.filter((x) => HOLDS_BUILDER.has(x.substep)).length);
   const taken = inProgress.map((x) => x.scope);
   const open = [phase];
   for (let i = s.phases.indexOf(phase) + 1; i < s.phases.length && s.phases[i].overlap; i++) open.push(s.phases[i]);
@@ -7944,13 +7944,13 @@ function readySet(s, maxParallel) {
       continue;
     }
     const clash = taken.some((t) => scopesOverlap(t, sl.scope));
-    if (clash || room === 0) {
+    if (clash || room2 === 0) {
       result.waiting.push({ task: sl, on: clash ? ["scope overlap with running work"] : ["parallel cap"] });
       continue;
     }
     result.ready.push(sl);
     taken.push(sl.scope);
-    room--;
+    room2--;
   }
   return result;
 }
@@ -8203,7 +8203,7 @@ var STAGE_LABEL = {
 var STEPS = {
   repro: ["asking"],
   discover: ["asking"],
-  prd: ["drafting", "checking", "approving", "asking"],
+  prd: ["drafting", "checking", "drawing", "approving", "asking"],
   // Past the PRD approval the run is hands-off: no step waits on the user until the pull request is open.
   plan: ["drafting", "checking"],
   execute: ["wrapping"],
@@ -8215,6 +8215,7 @@ var STEP_CLEAR = "clear";
 var STEP_LABEL = {
   drafting: "drafting",
   checking: "builder check",
+  drawing: "drawing the visual brief",
   recording: "writing the record",
   testing: "running tests",
   wrapping: "wrapping up phase",
@@ -8668,22 +8669,22 @@ function template(name) {
 }
 
 // plugins/cairn/cli/src/commands/plans.ts
-import { existsSync as existsSync15, readFileSync as readFileSync9 } from "node:fs";
+import { existsSync as existsSync16, readFileSync as readFileSync9 } from "node:fs";
 import { join as join22, resolve as resolve2 } from "node:path";
 
 // plugins/cairn/cli/src/commands/memory.ts
 import { join as join21 } from "node:path";
 
 // plugins/cairn/cli/src/memory.ts
-import { existsSync as existsSync13 } from "node:fs";
+import { existsSync as existsSync14 } from "node:fs";
 import { basename as basename5, join as join20, posix as posix2 } from "node:path";
 
 // plugins/cairn/cli/src/commands/records.ts
-import { existsSync as existsSync12, readdirSync as readdirSync7 } from "node:fs";
+import { existsSync as existsSync13, readdirSync as readdirSync7 } from "node:fs";
 import { basename as basename4, dirname as dirname4, join as join19 } from "node:path";
 
 // plugins/cairn/cli/src/commands/status.ts
-import { existsSync as existsSync11, readFileSync as readFileSync8 } from "node:fs";
+import { existsSync as existsSync12, readFileSync as readFileSync8 } from "node:fs";
 import { join as join18, relative as relative3 } from "node:path";
 
 // plugins/cairn/cli/src/usage.ts
@@ -10431,7 +10432,13 @@ function prdFromTickets(ctx, opts) {
     const cur = readText(file);
     if (cur && /^- \*\*FR-\d+\*\*/m.test(cur) && !cur.includes("by `cairn linear prd`") && !opts.force)
       throw new Refusal("prd.md already has requirements that were not built from the tickets", ["pass --force to replace it"]);
-    const md = renderSpecPrd(s.title, l, savedTexts(pc, l), readText(planFile(pc, "decisions.md")) ?? "");
+    const had = cur ? sections(cur) : void 0;
+    const kept = ["Approach", "Assumptions"].filter((t) => had?.get(t.toLowerCase())).map((t) => `
+## ${t}
+${had.get(t.toLowerCase())}
+`);
+    const built = renderSpecPrd(s.title, l, savedTexts(pc, l), readText(planFile(pc, "decisions.md")) ?? "");
+    const md = kept.length ? `${built.replace(/\n*$/, "\n")}${kept.join("")}` : built;
     writeText(file, md);
     const n2 = (md.match(/^- \*\*FR-\d+\*\*/gm) ?? []).length;
     log(s, "PRD built from the tickets", `${n2} requirements`);
@@ -11901,12 +11908,668 @@ function cmdTrace(ctx, spec, opts) {
 }
 
 // plugins/cairn/cli/src/commands/stages.ts
-import { existsSync as existsSync10 } from "node:fs";
+import { existsSync as existsSync11 } from "node:fs";
 import { join as join17 } from "node:path";
 
-// plugins/cairn/cli/src/commands/prove.ts
+// plugins/cairn/cli/src/commands/visual.ts
+import { existsSync as existsSync8 } from "node:fs";
+
+// plugins/cairn/cli/src/visual.ts
+var import_yaml2 = __toESM(require_dist(), 1);
+var MAX_BOXES = 14;
+var MAX_COLS = 4;
+var MAX_ROWS = 8;
+var KINDS = ["flow", "states", "system"];
+var BOX_W = 184;
+var BOX_H = 70;
+var GAP_X = 44;
+var GAP_Y = 56;
+var MARGIN = 10;
+var LANE = 26;
+var TRACK = 22;
+var LABEL_CHARS = 21;
+var NOTE_CHARS = 28;
+var ARROW_CHARS = 16;
+var MAX_WIDTH = 1060;
+var isRaw = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+function wrapLabel(text, max, lines = 2) {
+  const out = [];
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    const last = out.at(-1);
+    if (last !== void 0 && `${last} ${word}`.length <= max) out[out.length - 1] = `${last} ${word}`;
+    else out.push(word);
+  }
+  return out.length <= lines && out.every((l) => l.length <= max) ? out : void 0;
+}
+var room = (b, chars) => Math.floor(chars * (b.span * BOX_W + (b.span - 1) * GAP_X) / BOX_W) - (b.question ? 4 : 0);
+var Reader = class {
+  problems = [];
+  used = /* @__PURE__ */ new Set();
+  /** Reports keys nothing reads, so a misspelled one is not silently dropped from the page. */
+  keys(o, known, where) {
+    const extra = Object.keys(o).filter((k) => !known.includes(k));
+    if (extra.length) this.problems.push(`${where}: unknown ${extra.length === 1 ? "key" : "keys"} ${extra.map((k) => `\`${k}\``).join(", ")} (known: ${known.join(", ")}). Text that holds a comma or a colon needs quotes`);
+  }
+  text(o, key2, where, max) {
+    const v = this.maybe(o, key2, where, max);
+    if (v === void 0) this.problems.push(`${where}: \`${key2}\` is missing`);
+    return v ?? "";
+  }
+  maybe(o, key2, where, max) {
+    const v = o[key2];
+    if (v === void 0 || v === null) return void 0;
+    if (typeof v !== "string" && typeof v !== "number") {
+      this.problems.push(`${where}: \`${key2}\` must be text`);
+      return void 0;
+    }
+    const s = String(v).replace(/\s+/g, " ").trim();
+    if (!s) return void 0;
+    if (s.length > max) this.problems.push(`${where}: \`${key2}\` is ${s.length} characters; at most ${max}`);
+    return s;
+  }
+  flag(o, key2, where) {
+    const v = o[key2];
+    if (v !== void 0 && typeof v !== "boolean") this.problems.push(`${where}: \`${key2}\` must be true or false`);
+    return v === true;
+  }
+  list(o, key2, where) {
+    const v = o[key2];
+    if (v === void 0 || v === null) return [];
+    if (!Array.isArray(v) || !v.every(isRaw)) {
+      this.problems.push(`${where}: \`${key2}\` must be a list of entries`);
+      return [];
+    }
+    return v;
+  }
+  covers(o, where) {
+    const v = o.covers;
+    if (v === void 0 || v === null) return [];
+    if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) {
+      this.problems.push(`${where}: \`covers\` must be a list of requirement ids, like [FR-01]`);
+      return [];
+    }
+    v.forEach((x) => this.used.add(x));
+    return v;
+  }
+};
+function readGraph(r, o, where) {
+  const before = r.problems.length;
+  const boxes = r.list(o, "boxes", where).map((b, i) => {
+    const id = typeof b.id === "string" ? b.id : "";
+    const at = `${where}, box ${id ? `"${id}"` : `#${i + 1}`}`;
+    if (!id) r.problems.push(`${at}: \`id\` is missing`);
+    r.keys(b, ["id", "at", "span", "label", "note", "mark", "question", "covers", "detail"], at);
+    const pos = Array.isArray(b.at) && b.at.length === 2 && b.at.every((n2) => Number.isInteger(n2) && n2 >= 0) ? b.at : void 0;
+    if (!pos) r.problems.push(`${at}: \`at\` must be [column, row], counted from 0`);
+    const span = b.span === void 0 ? 1 : b.span;
+    const okSpan = typeof span === "number" && Number.isInteger(span) && span >= 1 && span <= MAX_COLS;
+    if (!okSpan) r.problems.push(`${at}: \`span\` must be a whole number of columns, 1 to ${MAX_COLS}`);
+    const mark = b.mark;
+    if (mark !== void 0 && mark !== "new" && mark !== "changed") r.problems.push(`${at}: \`mark\` must be new or changed (leave it out for something that is already there)`);
+    const box = {
+      id,
+      col: pos?.[0] ?? 0,
+      row: pos?.[1] ?? 0,
+      span: okSpan ? span : 1,
+      label: r.text(b, "label", at, 80),
+      note: r.maybe(b, "note", at, 80),
+      mark: mark === "new" || mark === "changed" ? mark : void 0,
+      question: r.flag(b, "question", at),
+      covers: r.covers(b, at),
+      detail: r.maybe(b, "detail", at, 320)
+    };
+    if (pos && box.col + box.span > MAX_COLS) r.problems.push(`${at}: it reaches past column ${MAX_COLS - 1}; a drawing has at most ${MAX_COLS} columns`);
+    if (pos && box.row >= MAX_ROWS) r.problems.push(`${at}: it is in row ${box.row}; a drawing has at most ${MAX_ROWS} rows (0 to ${MAX_ROWS - 1})`);
+    if (box.label && !wrapLabel(box.label, room(box, LABEL_CHARS))) r.problems.push(`${at}: the label "${box.label}" does not fit: at most two lines of ${room(box, LABEL_CHARS)} characters. Shorten it, and put the rest in \`detail\``);
+    if (box.note && box.note.length > room(box, NOTE_CHARS)) r.problems.push(`${at}: the note "${box.note}" does not fit: at most ${room(box, NOTE_CHARS)} characters. Put the rest in \`detail\``);
+    return box;
+  });
+  if (!boxes.length) r.problems.push(`${where}: it has no boxes`);
+  if (boxes.length > MAX_BOXES) r.problems.push(`${where}: ${boxes.length} boxes; at most ${MAX_BOXES}. Split it into two drawings, or draw less`);
+  const byId = /* @__PURE__ */ new Map();
+  const taken = /* @__PURE__ */ new Map();
+  for (const b of boxes) {
+    if (b.id && byId.has(b.id)) r.problems.push(`${where}: the box id "${b.id}" is used twice`);
+    byId.set(b.id, b);
+    for (let c = b.col; c < Math.min(b.col + b.span, MAX_COLS); c++) {
+      const cell = `${c},${b.row}`;
+      const other = taken.get(cell);
+      if (other !== void 0 && other !== b.id) r.problems.push(`${where}: boxes "${other}" and "${b.id}" share the place [${c}, ${b.row}]`);
+      taken.set(cell, b.id);
+    }
+  }
+  const pairs = /* @__PURE__ */ new Set();
+  const arrows = r.list(o, "arrows", where).map((a, i) => {
+    const from = String(a.from ?? "");
+    const to = String(a.to ?? "");
+    const at = `${where}, arrow #${i + 1} (${from || "?"} to ${to || "?"})`;
+    r.keys(a, ["from", "to", "label", "removed"], at);
+    for (const end of [from, to]) if (!byId.has(end)) r.problems.push(`${at}: there is no box "${end}"`);
+    if (from && from === to) r.problems.push(`${at}: an arrow needs two different boxes`);
+    if (pairs.has(`${from} ${to}`)) r.problems.push(`${at}: that arrow is already there; put both labels on one`);
+    pairs.add(`${from} ${to}`);
+    return { from, to, label: r.maybe(a, "label", at, ARROW_CHARS), removed: r.flag(a, "removed", at) };
+  });
+  const g = { boxes, arrows };
+  if (r.problems.length === before && layout(g).width > MAX_WIDTH)
+    r.problems.push(`${where}: it is too wide to read. Shorten the arrow labels between boxes in the same row, or use fewer columns`);
+  return g;
+}
+var loose = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+var requirementsOf = (prdMd) => sections(prdMd).get("requirements") ?? sections(prdMd).get("functional requirements") ?? "";
+function requirementIds(prdMd) {
+  const body = requirementsOf(prdMd);
+  const bold = [...body.matchAll(/^\s*[-*]\s+\*\*(FR-\d+)\b/gm)].map((m) => m[1]);
+  return bold.length ? [...new Set(bold)] : ids(body);
+}
+function parseVisual(yaml, prdMd) {
+  const r = new Reader();
+  const empty2 = { title: "", outcome: "", changes: [], drawings: [], choices: [], open: [] };
+  let doc;
+  try {
+    doc = (0, import_yaml2.parse)(yaml);
+  } catch (e) {
+    return { visual: empty2, problems: [`visual.yaml does not parse: ${e.message.split("\n")[0]}`] };
+  }
+  if (!isRaw(doc)) return { visual: empty2, problems: ["visual.yaml must hold title, outcome, changes and drawings"] };
+  r.keys(doc, ["title", "outcome", "changes", "drawings", "choices", "open"], "visual.yaml");
+  const visual = {
+    title: r.text(doc, "title", "visual.yaml", 80),
+    outcome: r.text(doc, "outcome", "visual.yaml", 260),
+    changes: r.list(doc, "changes", "visual.yaml").map((c, i) => {
+      const at = `change #${i + 1}`;
+      r.keys(c, ["before", "after", "covers"], at);
+      return { before: r.text(c, "before", at, 140), after: r.text(c, "after", at, 140), covers: r.covers(c, at) };
+    }),
+    drawings: r.list(doc, "drawings", "visual.yaml").map((d, i) => {
+      const title = r.text(d, "title", `drawing #${i + 1}`, 70);
+      const at = `drawing "${title || `#${i + 1}`}"`;
+      r.keys(d, ["kind", "title", "intro", "boxes", "arrows"], at);
+      if (!KINDS.includes(d.kind)) r.problems.push(`${at}: \`kind\` must be ${KINDS.join(", ")}`);
+      return { kind: d.kind, title, intro: r.maybe(d, "intro", at, 200), ...readGraph(r, d, at) };
+    }),
+    choices: r.list(doc, "choices", "visual.yaml").map((c, i) => {
+      const question = r.text(c, "question", `choice #${i + 1}`, 120);
+      const at = `choice "${question || `#${i + 1}`}"`;
+      r.keys(c, ["question", "picked", "lost", "covers"], at);
+      const lost = r.list(c, "lost", at).map((l, n2) => {
+        r.keys(l, ["option", "because"], `${at}, lost #${n2 + 1}`);
+        return { option: r.text(l, "option", `${at}, lost #${n2 + 1}`, 120), because: r.text(l, "because", `${at}, lost #${n2 + 1}`, 240) };
+      });
+      return { question, picked: r.text(c, "picked", at, 200), lost, covers: r.covers(c, at) };
+    }),
+    open: r.list(doc, "open", "visual.yaml").map((c, i) => {
+      const question = r.text(c, "question", `open choice #${i + 1}`, 120);
+      const at = `open choice "${question || `#${i + 1}`}"`;
+      r.keys(c, ["question", "intro", "covers", "options"], at);
+      const options = r.list(c, "options", at).map((x, n2) => {
+        const label = r.text(x, "label", `${at}, option #${n2 + 1}`, 60);
+        const where = `${at}, option "${label || `#${n2 + 1}`}"`;
+        r.keys(x, ["label", "why", "recommended", "drawing"], where);
+        if (x.drawing !== void 0 && !isRaw(x.drawing)) r.problems.push(`${where}: \`drawing\` must hold boxes and arrows`);
+        if (isRaw(x.drawing)) r.keys(x.drawing, ["boxes", "arrows"], `${where}, drawing`);
+        return { label, why: r.text(x, "why", where, 240), recommended: r.flag(x, "recommended", where), ...isRaw(x.drawing) ? { drawing: readGraph(r, x.drawing, where) } : {} };
+      });
+      if (options.length < 2 || options.length > 3) r.problems.push(`${at}: give two or three options, not ${options.length}`);
+      const picked = options.filter((x) => x.recommended);
+      if (picked.length !== 1) r.problems.push(`${at}: mark exactly one option \`recommended: true\`: it is what gets built unless the user picks another`);
+      else if (!loose(prdMd).includes(loose(picked[0].label)))
+        r.problems.push(`${at}: prd.md does not say "${picked[0].label}", so approving it would not settle the question. Add \`- Assumed: ${question} -> ${picked[0].label}. <why it is easy to undo>\` under ## Assumptions, or use the PRD's words for the option`);
+      return { question, intro: r.maybe(c, "intro", at, 200), covers: r.covers(c, at), options };
+    })
+  };
+  if (!visual.changes.length) r.problems.push("`changes` is empty: say what is there today and what it becomes, one line each");
+  if (!visual.drawings.length) r.problems.push("`drawings` is empty: draw at least how it fits the system");
+  const known = requirementIds(prdMd);
+  const missing = known.filter((id) => !r.used.has(id));
+  if (missing.length) r.problems.push(`${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} in prd.md and nowhere on the page: add ${missing.length === 1 ? "it" : "them"} to the \`covers\` of a change, a box or a choice that shows ${missing.length === 1 ? "it" : "them"}`);
+  const unknown = [...r.used].filter((id) => !known.includes(id));
+  if (unknown.length) r.problems.push(`${unknown.join(", ")} ${unknown.length === 1 ? "is" : "are"} on the page and not in prd.md's Requirements: \`covers\` takes only those ids (FR-, not NFR-)`);
+  return { visual, problems: r.problems };
+}
+function layout(g) {
+  const byId = new Map(g.boxes.map((b) => [b.id, b]));
+  const end = (a) => ({ A: byId.get(a.from), B: byId.get(a.to) });
+  const cells = new Set(g.boxes.flatMap((b) => Array.from({ length: b.span }, (_, i) => `${b.col + i},${b.row}`)));
+  const cols = Math.max(...g.boxes.map((b) => b.col + b.span));
+  const rows2 = Math.max(...g.boxes.map((b) => b.row)) + 1;
+  const both = new Set(g.arrows.filter((a) => g.arrows.some((z) => z.from === a.to && z.to === a.from)));
+  const last = (b) => b.col + b.span - 1;
+  const mid = (b) => b.col + (b.span - 1) / 2;
+  const between = (n2, a, b) => n2 > Math.min(a, b) && n2 < Math.max(a, b);
+  const rowFree = (row, a, b) => !g.boxes.some((z) => z.row === row && Array.from({ length: z.span }, (_, i) => z.col + i).some((c) => between(c, a, b)));
+  const colFree = (col, a, b) => !g.boxes.some((z) => between(z.row, a, b) && z.col <= Math.ceil(col) && last(z) >= Math.floor(col));
+  const gapFree = (at, a, b) => !g.boxes.some((z) => between(z.row, a, b) && z.col < at && last(z) >= at);
+  const beside = (A, B) => A.row === B.row && rowFree(A.row, A.col < B.col ? last(A) : A.col, A.col < B.col ? B.col : last(B));
+  const port = (b, other) => b.span === 1 || mid(b) === mid(other) && b.span === other.span ? mid(b) : Math.min(last(b), Math.max(b.col, Math.floor(mid(other))));
+  const laneOf = (a) => {
+    const { A, B } = end(a);
+    if (A.row === B.row || colFree(port(B, A), A.row, B.row) || colFree(port(A, B), A.row, B.row)) return void 0;
+    const free = Array.from({ length: cols + 1 }, (_, i) => i).filter((i) => gapFree(i, A.row, B.row));
+    return free.sort((p, q2) => Math.abs(p - 0.5 - port(B, A)) - Math.abs(q2 - 0.5 - port(B, A)))[0];
+  };
+  const lanes = new Set(g.arrows.map(laneOf));
+  const gap = Math.max(GAP_X, ...g.arrows.filter((a) => a.label && beside(end(a).A, end(a).B)).map((a) => a.label.length * 6.6 + 30));
+  const left = MARGIN + (lanes.has(0) ? LANE : 0);
+  const x = (b) => left + b.col * (BOX_W + gap);
+  const w = (b) => b.span * BOX_W + (b.span - 1) * gap;
+  const colX = (col) => left + col * (BOX_W + gap) + BOX_W / 2;
+  const right = left + cols * BOX_W + (cols - 1) * gap;
+  const laneX = (at) => at === 0 ? MARGIN + 6 : at === cols ? right + LANE - 6 : left + at * (BOX_W + gap) - gap / 2;
+  const tracks = /* @__PURE__ */ new Map();
+  const trackAt = (gapRow, key2) => {
+    const t = tracks.get(gapRow) ?? [];
+    if (!t.includes(key2)) t.push(key2);
+    tracks.set(gapRow, t);
+    return t.indexOf(key2);
+  };
+  const tall = /* @__PURE__ */ new Map();
+  const gapY = (row) => tall.get(row) ?? GAP_Y;
+  const rowY = (row) => {
+    let at = MARGIN;
+    for (let r = 0; r < row; r++) at += BOX_H + gapY(r);
+    return at;
+  };
+  const y = (b) => rowY(b.row);
+  const track = (gapRow, key2) => {
+    const n2 = trackAt(gapRow, key2);
+    const of = tracks.get(gapRow).length;
+    const top = rowY(gapRow) + BOX_H;
+    return tall.has(gapRow) ? top + TRACK + n2 * TRACK : top + GAP_Y * (n2 + 1) / (of + 1);
+  };
+  const route = (arrow) => {
+    const { A, B } = end(arrow);
+    const pair = both.has(arrow);
+    const toRight = B.col > A.col;
+    if (beside(A, B)) {
+      const off = pair ? toRight ? -14 : 14 : 0;
+      const cy = y(A) + BOX_H / 2 + off;
+      const p = [toRight ? x(A) + w(A) : x(A), cy];
+      const q2 = [toRight ? x(B) : x(B) + w(B), cy];
+      return { arrow, points: [p, q2], ...off > 0 ? { below: true } : {} };
+    }
+    if (A.row === B.row) {
+      const ty2 = track(A.row, `${B.id} under`);
+      const ax2 = x(A) + w(A) / 2 + (toRight ? 18 : -18);
+      const bx2 = x(B) + w(B) / 2 + (toRight ? -18 : 18);
+      const bottom = y(A) + BOX_H;
+      return { arrow, points: [[ax2, bottom], [ax2, ty2], [bx2, ty2], [bx2, bottom]] };
+    }
+    const down = B.row > A.row;
+    const aY = down ? y(A) + BOX_H : y(A);
+    const bY = down ? y(B) : y(B) + BOX_H;
+    const bMid = mid(B);
+    if (A.question && !pair && Number.isInteger(bMid) && (bMid < A.col || bMid > last(A)) && !cells.has(`${bMid},${A.row}`) && rowFree(A.row, bMid > A.col ? last(A) : A.col, bMid) && colFree(bMid, A.row, B.row)) {
+      const cy = y(A) + BOX_H / 2;
+      const sx = bMid > A.col ? x(A) + w(A) : x(A);
+      return { arrow, points: [[sx, cy], [colX(bMid), cy], [colX(bMid), bY]] };
+    }
+    const shift = (down ? pair ? -22 : 0 : 22) + (arrow.removed ? 34 : 0);
+    const ax = colX(port(A, B)) + shift;
+    const bx = colX(port(B, A)) + shift;
+    const outGap = down ? A.row : A.row - 1;
+    const inGap = down ? B.row - 1 : B.row;
+    const lane = laneOf(arrow);
+    if (lane !== void 0) {
+      const t1 = track(outGap, `${B.id} lane`);
+      const t2 = track(inGap, `${B.id} in`);
+      return { arrow, points: [[ax, aY], [ax, t1], [laneX(lane), t1], [laneX(lane), t2], [bx, t2], [bx, bY]] };
+    }
+    if (ax === bx) {
+      const slot = arrow.label ? track(outGap, `${A.id} ${B.id} label`) : void 0;
+      return { arrow, points: [[ax, aY], [bx, bY]], ...slot === void 0 ? {} : { slot } };
+    }
+    const ty = track(colFree(port(B, A), A.row, B.row) ? outGap : inGap, `${B.id} in`);
+    return { arrow, points: [[ax, aY], [ax, ty], [bx, ty], [bx, bY]] };
+  };
+  g.arrows.forEach(route);
+  for (const [row, keys] of tracks) if (keys.length > 1) tall.set(row, Math.max(GAP_Y, (keys.length + 1) * TRACK));
+  const lines = g.arrows.map(route);
+  const under2 = tracks.has(rows2 - 1);
+  const size = { width: right + MARGIN + (lanes.has(cols) ? LANE : 0), height: rowY(rows2 - 1) + BOX_H + MARGIN + (under2 ? gapY(rows2 - 1) - 8 : 0) };
+  placeLabels(lines, g.boxes.map((b) => [x(b), y(b), x(b) + w(b), y(b) + BOX_H]), size);
+  return { ...size, x, y, w, lines };
+}
+var meets = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+var labelRect = (text, at) => [at[0] - text.length * 6.6 / 2 - 3, at[1] - 11, at[0] + text.length * 6.6 / 2 + 3, at[1] + 3];
+function placeLabels(lines, boxes, size) {
+  const segments2 = lines.flatMap((l) => l.points.slice(1).map((q2, i) => {
+    const p = l.points[i];
+    return [Math.min(p[0], q2[0]) - 1, Math.min(p[1], q2[1]) - 1, Math.max(p[0], q2[0]) + 1, Math.max(p[1], q2[1]) + 1];
+  }));
+  const placed = [];
+  for (const l of lines) {
+    const text = l.arrow.label;
+    if (!text) continue;
+    const half = text.length * 6.6 / 2 + 8;
+    const spots = [];
+    for (const flat2 of [true, false])
+      for (let i = 1; i < l.points.length; i++) {
+        const [p, q2] = [l.points[i - 1], l.points[i]];
+        if (p[1] === q2[1] !== flat2) continue;
+        for (const part of [0.5, 0.35, 0.65, 0.2, 0.8]) {
+          const [mx, my] = [p[0] + (q2[0] - p[0]) * part, p[1] + (q2[1] - p[1]) * part];
+          if (flat2) spots.push(...l.below ? [[mx, my + 14], [mx, my - 5]] : [[mx, my - 5], [mx, my + 14]]);
+          else spots.push([mx + half, (l.slot ?? my) + 4], [mx - half, (l.slot ?? my) + 4]);
+        }
+      }
+    const cost = (at) => {
+      const r = labelRect(text, at);
+      const outside = r[0] < 0 || r[1] < 0 || r[2] > size.width || r[3] > size.height;
+      return (outside ? 20 : 0) + 10 * boxes.filter((b) => meets(r, b)).length + 5 * placed.filter((b) => meets(r, b)).length + segments2.filter((b) => meets(r, b)).length;
+    };
+    const best = spots.reduce((a, b) => cost(b) < cost(a) ? b : a);
+    l.label = best;
+    placed.push(labelRect(text, best));
+  }
+}
+
+// plugins/cairn/cli/src/visual-page.ts
 import { createHash as createHash4 } from "node:crypto";
-import { existsSync as existsSync8, mkdirSync as mkdirSync6, readFileSync as readFileSync7, rmSync as rmSync3, writeFileSync as writeFileSync5 } from "node:fs";
+var esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var inline = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+var plain = (s) => s.replace(/\*\*|`/g, "").replace(/\s+/g, " ").trim();
+function entries(body = "") {
+  const out = [];
+  let fresh = true;
+  for (const line of body.replace(/<!--[\s\S]*?-->/g, "").split("\n")) {
+    const text = line.trim().replace(/^(?:[-*]|#{3,6})\s+/, "");
+    if (!text) fresh = true;
+    else {
+      const starts = /^(?:[-*]|#{3,6})\s/.test(line) || fresh && !/^\s/.test(line);
+      if (starts || !out.length) out.push(text);
+      else out[out.length - 1] += ` ${text}`;
+      fresh = /^#{3,6}\s/.test(line);
+    }
+  }
+  return out;
+}
+function requirementParts(body) {
+  const cut = body.split(/^(?=[-*]\s+\*\*FR-\d+\b)/m);
+  const before = /^[-*]\s+\*\*FR-\d/.test(cut[0]) ? "" : cut.shift();
+  return { before: before.replace(/<!--[\s\S]*?-->/g, "").trim(), parts: cut.map((x) => ({ id: x.match(/FR-\d+/)[0], text: x.replace(/^[-*]\s+\*\*(FR-\d+)\*\*:?\s*/, "").replace(/^[-*]\s+/, "") })) };
+}
+var MARK_LABEL = { new: "New", changed: "Changed" };
+var KIND_INTRO = { flow: "Follow the arrows from the top.", states: "Each box is a state, each arrow a way to move between them.", system: "The parts involved, and what talks to what." };
+var STYLE = `
+:root{--ground:#eef1f2;--sheet:#fbfcfc;--ink:#18262d;--soft:#56676f;--line:#c9d2d5;--new:#0b6e6e;--new-bg:#d3ebe8;--chg:#96590a;--chg-bg:#f8e8cb;--gone:#b3362c;--on:#fbfcfc;
+--font:"Avenir Next","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--ground:#10191d;--sheet:#18242a;--ink:#e4ecee;--soft:#9bacb3;--line:#35464e;--new:#6fd0c6;--new-bg:#153e3e;--chg:#ebb765;--chg-bg:#43321a;--gone:#f08a7e;--on:#10191d}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.5 var(--font);overflow-wrap:break-word}
+button,textarea{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--new);outline-offset:2px}
+code{font:.9em var(--mono)}
+.wrap{max-width:940px;margin:0 auto;padding:36px 24px 96px}
+.js .wrap{max-width:1300px;display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:40px;align-items:start}
+main{display:grid;grid-template-columns:minmax(0,1fr);gap:48px;min-width:0}
+h1{font-size:36px;line-height:1.14;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+h2{font-size:23px;line-height:1.2;letter-spacing:-.01em;margin:0 0 4px;text-wrap:balance}h3{font-size:16px;margin:0}
+p{margin:0;max-width:68ch}.lead{font-size:19px;line-height:1.45}.sub{color:var(--soft);margin-bottom:16px}
+.sheet{background:var(--sheet);border:1px solid var(--line);border-radius:6px}
+.num{font:600 12px/1.5 var(--mono);color:var(--soft)}
+.ba{display:grid;grid-template-columns:1fr 1fr}.ba>div{padding:12px 18px;border-top:1px solid var(--line)}
+.ba>div:nth-child(-n+2){border-top:0;font-weight:700}.ba>div:nth-child(odd){color:var(--soft);border-right:1px solid var(--line)}
+.js .press{cursor:pointer}.js .press:hover{text-decoration:underline;text-underline-offset:3px}.press.sel{font-weight:650}
+figure{margin:0;padding:16px;overflow-x:auto}figure svg{display:block;height:auto;margin:auto}
+svg text{font-family:var(--font);fill:var(--ink)}.js g.press{cursor:pointer}g.press:focus{outline:none}
+.box{fill:var(--sheet);stroke:var(--soft);stroke-width:1.3}.new .box{fill:var(--new-bg);stroke:var(--new);stroke-width:2}
+.changed .box{fill:var(--chg-bg);stroke:var(--chg);stroke-width:2;stroke-dasharray:7 3}
+.js g.press:hover .box,g.press:focus-visible .box,g.press.sel .box{stroke:var(--ink);stroke-width:3;stroke-dasharray:none}
+svg .t{font-size:14px;font-weight:650}svg .s{font-size:12px;fill:var(--soft)}svg .i{font:600 10px var(--mono);fill:var(--soft)}
+.noted .i{fill:var(--gone)}.noted .num::after{content:" noted";color:var(--gone)}
+.e{fill:none;stroke:var(--soft);stroke-width:1.5}.e.gone{stroke:var(--gone);stroke-dasharray:5 5;stroke-width:2}
+.el{font-size:12px;stroke:var(--sheet);stroke-width:5;paint-order:stroke}.el.gone{fill:var(--gone);font-weight:650}
+.key{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:13px;color:var(--soft);margin-bottom:12px}.key span{display:inline-flex;align-items:center;gap:7px}
+.key i{width:22px;height:14px;border-radius:3px;border:1.3px solid var(--soft);background:var(--sheet)}.key .kn{border:2px solid var(--new);background:var(--new-bg)}
+.key .kc{border:2px dashed var(--chg);background:var(--chg-bg)}.key .kg{height:0;border:0;border-top:2px dashed var(--gone);border-radius:0}
+details{border-top:1px solid var(--line)}details:first-child{border-top:0}summary{cursor:pointer;padding:11px 18px}
+details p{padding:0 18px 16px;font-size:14.5px;max-width:78ch}
+.about{margin:0;padding:0 18px 14px;display:grid;gap:8px;font-size:14.5px}.about div{display:grid;grid-template-columns:28px 1fr;gap:8px}.about dt,.about dd{margin:0}
+.opts,.dec{display:grid;gap:16px}.opts>section,.dec>div{padding:16px 18px;min-width:0}
+.why{font-size:15px;margin-top:4px}.rec{font-size:13px;font-weight:650;color:var(--new)}
+.opts section.on{border:2px solid var(--new)}
+.go{background:var(--new);color:var(--on);border:0;border-radius:5px;padding:8px 14px;font-weight:650;cursor:pointer;justify-self:start}.go:disabled{opacity:.45;cursor:default}
+.plainb{border:1px solid var(--line);background:none;border-radius:5px;padding:5px 12px;font-size:14px;cursor:pointer;justify-self:start}.plainb:hover{border-color:var(--ink)}.opts .plainb{margin-top:10px}
+.chosen{margin:6px 0 12px;font-size:17px;line-height:1.4}.rej{margin:0;padding:0;list-style:none;display:grid;gap:7px;font-size:14.5px}
+.rej li{display:grid;grid-template-columns:minmax(130px,220px) 1fr;gap:14px;border-top:1px solid var(--line);padding-top:7px}.rej s{text-decoration-color:var(--gone)}.rej span{color:var(--soft)}
+.list{list-style:none;margin:0;padding:0}.list li{display:grid;grid-template-columns:28px 1fr;gap:8px;padding:11px 18px;border-top:1px solid var(--line)}.list li:first-child{border-top:0}
+.list small{color:var(--soft);font-size:14px;display:block}
+aside{position:sticky;top:24px;display:grid;gap:14px;max-height:calc(100vh - 48px);overflow:auto}.panel{padding:16px 18px;display:grid;gap:10px}
+.panel h3{font-size:18px;line-height:1.25}.panel p,.kind{font-size:14px}.kind{color:var(--soft)}
+textarea{width:100%;min-height:74px;background:var(--ground);border:1px solid var(--line);border-radius:5px;padding:8px 10px;font-size:16px;resize:vertical}
+#notes{list-style:none;margin:0;padding:0;display:grid;gap:8px;font-size:14px}#notes li{border-top:1px solid var(--line);padding-top:8px;display:flex;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
+#notes button{border:0;background:none;color:var(--soft);cursor:pointer;font-size:13px;align-self:start}#out{font:12px/1.45 var(--mono);min-height:120px}
+#close,#show{display:none}
+@media (max-width:1000px){.js .wrap{grid-template-columns:minmax(0,1fr);max-width:940px}
+aside{display:none;position:fixed;top:auto;left:0;right:0;bottom:0;max-height:62vh;padding:12px;background:var(--ground);border-top:1px solid var(--line)}aside.open{display:grid}
+#close{display:block}.js #show{display:block;position:fixed;right:16px;bottom:16px}}
+@media (max-width:560px){.wrap{padding:24px 14px 80px}h1{font-size:29px}.rej li{grid-template-columns:1fr;gap:2px}.ba>div{padding:10px 12px}}
+@media print{aside,#show{display:none!important}}
+`;
+var SCRIPT = `
+(function(){
+var d=document,$=function(i){return d.getElementById(i)},notes=[],cur=null,aside=$('side');
+d.documentElement.classList.add('js');aside.hidden=false;$('show').hidden=false;
+function all(q,f){Array.prototype.forEach.call(d.querySelectorAll(q),f)}
+function where(el){return el.dataset.n+' '+el.dataset.title}
+function mark(){all('.noted',function(x){x.classList.remove('noted')});notes.forEach(function(n){n.el.classList.add('noted')})}
+function list(){
+  var ul=$('notes');ul.textContent='';
+  notes.forEach(function(n,i){var li=d.createElement('li'),s=d.createElement('span'),b=d.createElement('b'),x=d.createElement('button');
+    b.textContent=where(n.el)+': ';s.appendChild(b);s.appendChild(d.createTextNode(n.text));x.textContent='Remove';x.setAttribute('aria-label','Remove note on '+n.el.dataset.title);
+    x.onclick=function(){var gone=notes.splice(i,1)[0];if(gone.pick)choose(gone.el.dataset.group,null);list()};li.appendChild(s);li.appendChild(x);ul.appendChild(li)});
+  $('none').hidden=notes.length>0;$('copy').disabled=!notes.length;$('copy').textContent='Copy for cairn';$('out').hidden=true;
+  $('show').textContent=notes.length?'Notes ('+notes.length+')':'Notes';mark();
+}
+function open(el){
+  all('.sel',function(x){x.classList.remove('sel')});el.classList.add('sel');cur=el;
+  $('where').textContent=el.dataset.where+(el.dataset.mark?' \\u00b7 '+el.dataset.mark:'');$('what').textContent=where(el);
+  $('detail').textContent=el.dataset.detail||'';$('covers').textContent=el.dataset.covers?'Covers '+el.dataset.covers:'';
+  $('ask').hidden=false;$('hint').hidden=true;$('note').value='';aside.classList.add('open');
+}
+all('.press',function(el){
+  el.setAttribute('role','button');el.setAttribute('tabindex','0');
+  el.addEventListener('click',function(){open(el)});
+  el.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();open(el);$('note').focus()}});
+});
+$('add').onclick=function(){var t=$('note').value.trim();if(!t||!cur){$('note').focus();return}notes.push({el:cur,text:t});$('note').value='';list()};
+function choose(group,el){all('[data-option="'+group+'"]',function(o){
+  var on=el?o===el:o.dataset.rec==='1',b=o.querySelector('.pick'),f=o.querySelector('.drawn');
+  o.classList.toggle('on',on);b.setAttribute('aria-pressed',String(on));b.textContent=on?'Picked':'Pick this';if(f)f.hidden=!on})}
+all('[data-option]',function(o){
+  var b=d.createElement('button'),g=o.dataset.option,t=o.querySelector('.press');t.dataset.group=g;b.className='plainb pick';b.type='button';
+  b.onclick=function(){notes=notes.filter(function(n){return!(n.pick&&n.el.dataset.group===g)});if(o.dataset.rec!=='1')notes.push({el:t,text:'build this option instead',pick:true});choose(g,o);list()};
+  o.appendChild(b)});
+var groups={};all('[data-option]',function(o){groups[o.dataset.option]=1});Object.keys(groups).forEach(function(g){choose(g,null)});
+$('copy').onclick=function(){
+  var text='revise: notes from the visual brief\\n'+notes.map(function(n){var c=n.el.dataset.covers;return'- '+n.el.dataset.where+', '+where(n.el)+(c?' ('+c+')':'')+': '+n.text}).join('\\n');
+  var out=$('out'),b=$('copy');out.value=text;out.hidden=false;
+  function manual(){out.select();b.textContent='Select and copy below'}
+  try{navigator.clipboard.writeText(text).then(function(){b.textContent='Copied'},manual)}catch(e){manual()}
+};
+$('close').onclick=function(){aside.classList.remove('open')};$('show').onclick=function(){aside.classList.add('open')};
+})();
+`;
+var scriptHash = createHash4("sha256").update(SCRIPT).digest("base64");
+function renderVisual(v, prdMd) {
+  const items = [];
+  let drawn = 0;
+  const item = (where, title, covers = [], detail = "", mark) => {
+    const n2 = items.length + 1;
+    items.push({ n: n2, where, title, covers });
+    const data = { n: String(n2), where, title, covers: covers.join(", "), detail, mark: mark ? MARK_LABEL[mark] : "" };
+    return { n: n2, attrs: Object.entries(data).filter(([, x]) => x).map(([k, x]) => `data-${k}="${esc(x)}"`).join(" ") };
+  };
+  const drawing = (g, title) => {
+    const id = `d${++drawn}`;
+    const at = layout(g);
+    const marker = (name, color) => `<marker id="${id}-${name}" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--${color})"/></marker>`;
+    const lines = at.lines.map((l) => `<path class="e${l.arrow.removed ? " gone" : ""}" marker-end="url(#${id}-${l.arrow.removed ? "gone" : "a"})" d="M${l.points.map((p) => p.join(" ")).join("L")}"/>`).join("");
+    const labels = at.lines.filter((l) => l.label).map((l) => `<text class="el${l.arrow.removed ? " gone" : ""}" x="${l.label[0]}" y="${l.label[1]}" text-anchor="middle">${esc(l.arrow.label)}</text>`).join("");
+    const about = [];
+    const boxes = g.boxes.map((b) => {
+      const it = item(title, b.label, b.covers, [b.note, b.detail].filter(Boolean).join(". "), b.mark);
+      about.push({ n: it.n, box: b });
+      const [x, y, w] = [at.x(b), at.y(b), at.w(b)];
+      const shape2 = b.question ? `<polygon class="box" points="${x + 18},${y} ${x + w - 18},${y} ${x + w},${y + BOX_H / 2} ${x + w - 18},${y + BOX_H} ${x + 18},${y + BOX_H} ${x},${y + BOX_H / 2}"/>` : `<rect class="box" x="${x}" y="${y}" width="${w}" height="${BOX_H}" rx="5"/>`;
+      const rows2 = wrapLabel(b.label, room(b, LABEL_CHARS)) ?? [b.label];
+      const height = rows2.length * 17 + (b.note ? 15 : 0);
+      const top = y + (BOX_H - height) / 2 + 13;
+      const text = rows2.map((r, i) => `<text class="t" x="${x + w / 2}" y="${top + i * 17}" text-anchor="middle">${esc(r)}</text>`).join("");
+      const note = b.note ? `<text class="s" x="${x + w / 2}" y="${top + rows2.length * 17 - 1}" text-anchor="middle">${esc(b.note)}</text>` : "";
+      return `<g class="press${b.mark ? ` ${b.mark}` : ""}" aria-label="${esc([`${it.n}`, b.label, b.note, b.mark ? MARK_LABEL[b.mark] : ""].filter(Boolean).join(", "))}" ${it.attrs}>${shape2}<text class="i" x="${x + (b.question ? 20 : 6)}" y="${y + 12}">${it.n}</text>${text}${note}</g>`;
+    }).join("");
+    const said = about.filter(({ box }) => box.detail);
+    const list4 = said.length ? `<details><summary>What each box does</summary><dl class="about">${said.map(({ n: n2, box }) => `<div><dt class="num">${n2}</dt><dd><b>${esc(box.label)}.</b> ${esc(box.detail)}</dd></div>`).join("")}</dl></details>` : "";
+    const width = Math.round(at.width);
+    return `<figure><svg viewBox="0 0 ${width} ${Math.round(at.height)}" style="width:100%;max-width:${width}px;min-width:${Math.round(Math.min(width, Math.max(300, width * 0.78)))}px" role="group" aria-label="${esc(title)}"><defs>${marker("a", "soft")}${marker("gone", "gone")}</defs>${lines}${labels}${boxes}</svg></figure>${list4}`;
+  };
+  const key2 = (g) => {
+    const parts2 = [
+      g.boxes.some((b) => b.mark === "new") && '<span><i class="kn"></i>New</span>',
+      g.boxes.some((b) => b.mark === "changed") && '<span><i class="kc"></i>Changed</span>',
+      g.arrows.some((a) => a.removed) && '<span><i class="kg"></i>Removed</span>'
+    ].filter(Boolean);
+    return parts2.length && g.boxes.some((b) => !b.mark) ? `<div class="key">${parts2.join("")}<span><i></i>Already there</span></div>` : parts2.length ? `<div class="key">${parts2.join("")}</div>` : "";
+  };
+  const part = (title, sub, body) => `<section><h2>${esc(title)}</h2><p class="sub">${esc(sub)}</p>${body}</section>`;
+  const changes = part("What changes", "What is there today, and what it becomes.", `<div class="sheet ba"><div>Today</div><div>After this plan</div>${v.changes.map((c) => {
+    const it = item("What changes", c.after, c.covers, `Today: ${c.before}`);
+    return `<div>${esc(c.before)}</div><div><span class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(c.after)}</span></div>`;
+  }).join("")}</div>`);
+  const open = v.open.map((o, i) => part(`To decide: ${o.question}`, o.intro ?? "The recommended option is what gets built unless you pick another.", `<div class="opts">${o.options.map((x) => {
+    const it = item(`To decide: ${o.question}`, x.label, o.covers, x.why);
+    return `<section class="sheet" data-option="${i}"${x.recommended ? ' data-rec="1"' : ""}>${x.recommended ? '<span class="rec">Recommended</span>' : ""}<h3 class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(x.label)}</h3><p class="why">${esc(x.why)}</p>${x.drawing ? `<div class="drawn">${drawing(x.drawing, x.label)}</div>` : ""}</section>`;
+  }).join("")}</div>`)).join("");
+  const drawings = v.drawings.map((g) => part(g.title, g.intro ?? KIND_INTRO[g.kind], `${key2(g)}<div class="sheet">${drawing(g, g.title)}</div>`)).join("");
+  const choices = v.choices.length ? part("The choices behind it", "What was picked, and what lost.", `<div class="dec">${v.choices.map((c) => {
+    const it = item("The choices behind it", c.question, c.covers, c.picked);
+    const lost = c.lost.length ? `<ul class="rej">${c.lost.map((l) => `<li><s>${esc(l.option)}</s><span>${esc(l.because)}</span></li>`).join("")}</ul>` : "";
+    return `<div class="sheet"><h3 class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(c.question)}</h3><p class="chosen">${esc(c.picked)}</p>${lost}</div>`;
+  }).join("")}</div>`) : "";
+  const sec = sections(prdMd);
+  const listed2 = (title, sub, entries2) => entries2.length ? part(title, sub, `<ul class="sheet list">${entries2.map((e) => {
+    const it = item(title, plain(e.title), [], plain(e.rest ?? ""));
+    return `<li><span class="num">${it.n}</span><span class="press" ${it.attrs}>${inline(e.title)}${e.rest ? `<small>${inline(e.rest)}</small>` : ""}</span></li>`;
+  }).join("")}</ul>`) : "";
+  const assumed = listed2("Assumed for you", "Nobody asked you these. Say so if one is wrong.", entries(sec.get("assumptions")).map((b) => {
+    const [q2, ...a] = b.replace(/^Assumed:\s*/i, "").split(/\s*(?:->|→)\s*/);
+    return { title: q2, rest: a.join(" ") || void 0 };
+  }));
+  const out = listed2("Not in this plan", "Left out on purpose.", entries(sec.get("non-goals")).map((title) => ({ title })));
+  const block = (text) => text.replace(/<!--[\s\S]*?-->/g, "").split(/\n\s*\n|\n(?=\s*(?:[-*]|#{3,6})\s)/).map((x) => x.trim().replace(/^#{3,6}\s+/, "")).filter(Boolean).map((x) => `<p>${inline(x.replace(/\s+/g, " "))}</p>`).join("");
+  const reqBody = sec.get("requirements") ?? sec.get("functional requirements") ?? "";
+  const { before, parts } = requirementParts(reqBody);
+  const full = [
+    ...sec.get("approach") ? [`<details><summary>The approach</summary>${block(sec.get("approach"))}</details>`] : [],
+    ...before ? [`<details${parts.length ? "" : " open"}><summary>${parts.length ? "About the requirements" : "Requirements"}</summary>${block(before)}</details>`] : [],
+    ...parts.map((r) => {
+      const short2 = plain(r.text).split(/(?<=[.!?])\s|\s*Check:/)[0];
+      return `<details><summary><span class="num">${esc(r.id)}</span> ${esc(short2.length > 110 ? `${short2.slice(0, 107)}...` : short2)}</summary>${block(r.text)}</details>`;
+    })
+  ].join("");
+  const csp = `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash}'; base-uri 'none'; form-action 'none'`;
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${csp}">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(v.title)}</title>
+<style>${STYLE}</style>
+</head>
+<body>
+<div class="wrap">
+<main>
+<header><h1>${esc(v.title)}</h1><p class="lead">${esc(v.outcome)}</p></header>
+${[changes, open, drawings, choices, assumed, out].filter(Boolean).join("\n")}
+${part("The full text", "Word for word from the PRD, which stays the source of truth.", `<div class="sheet">${full}</div>`)}
+<p class="sub">To give feedback, name the number: "12: this should also cover drafts".</p>
+</main>
+<aside id="side" hidden>
+<div class="sheet panel" aria-live="polite"><button class="plainb" id="close" type="button">Close</button><p id="hint">Press any numbered line or box to see more about it or leave a note.</p>
+<div id="ask" class="panel" style="padding:0" hidden><span class="kind" id="where"></span><h3 id="what"></h3><p id="detail"></p><span class="kind" id="covers"></span><label for="note" class="kind">What should change?</label><textarea id="note"></textarea><button class="go" id="add" type="button">Add note</button></div></div>
+<div class="sheet panel"><h3>Your notes</h3><p id="none" class="kind">None yet. Copy them from here and paste them to cairn.</p><ul id="notes"></ul><button class="go" id="copy" type="button" disabled>Copy for cairn</button><textarea id="out" aria-label="Notes to paste to cairn" readonly hidden></textarea></div>
+</aside>
+</div>
+<button class="go" id="show" type="button" hidden>Notes</button>
+<script>${SCRIPT}</script>
+</body>
+</html>
+`;
+  return { html, items };
+}
+
+// plugins/cairn/cli/src/commands/visual.ts
+var VISUAL_DATA = "visual.yaml";
+var VISUAL_PAGE = "visual.html";
+var USAGE3 = 'usage: cairn visual [on | off [--note "<why>"] | build]';
+var approachMissing = (md) => !md || missingSections(md, ["Approach"]).length > 0 || emptySections(md, ["Approach"]).length > 0;
+function pageCurrent(pc, s) {
+  const v = s.visual?.page;
+  if (!v || !existsSync8(planFile(pc, VISUAL_PAGE))) return false;
+  return v.prd === hashText(readText(planFile(pc, "prd.md")) ?? "") && v.data === hashText(readText(planFile(pc, VISUAL_DATA)) ?? "");
+}
+var visualPage = (pc, s) => s.visual?.on && pageCurrent(pc, s) ? planFile(pc, VISUAL_PAGE) : void 0;
+function visualProblems(pc, s, md) {
+  if (!s.visual?.on || s.approvals.prd) return [];
+  if (approachMissing(md)) return ["prd.md has no ## Approach, which a plan with a visual brief settles before the approval"];
+  return pageCurrent(pc, s) ? [] : [s.visual.page ? `${VISUAL_PAGE} was drawn from an older prd.md or ${VISUAL_DATA}` : `${VISUAL_PAGE} has not been built`];
+}
+var VISUAL_FIX = 'have the visual-writer agent write visual.yaml, then run cairn visual build (or cairn visual off --note "<why>")';
+function cmdVisual(ctx, action, opts) {
+  if (action !== void 0 && !["on", "off", "build"].includes(action)) throw new CliError(USAGE3);
+  const pc = planCtx(ctx);
+  if (action === void 0) return show(pc);
+  if (action === "build") return build(pc);
+  return mutate(pc, `visual brief ${action}`, (s) => {
+    if (action === "off") {
+      const why = typeof opts.note === "string" ? opts.note.trim() : "";
+      s.visual = { ...s.visual, on: false };
+      log(s, "visual off", why || void 0);
+      return { message: "Visual brief off: the PRD is approved from its text.", data: { visual: false } };
+    }
+    if (s.track !== "feature") throw new Refusal(`a ${s.track} plan has no PRD to draw`);
+    if (s.milestone) throw new Refusal("a plan of a milestone run is approved with the milestone brief, so it has no visual brief");
+    if (s.approvals.prd) throw new Refusal("the PRD is already approved; the visual brief is for approving it");
+    s.visual = { ...s.visual, on: true };
+    log(s, "visual on");
+    return { message: `Visual brief on. Before the approval: prd.md needs ## Approach, then ${VISUAL_FIX}.`, data: { visual: true } };
+  });
+}
+function build(pc) {
+  const before = loadState(pc.plan.dir);
+  if (!before.visual?.on) throw new Refusal("the visual brief is off for this plan", ["turn it on first: cairn visual on"]);
+  const md = readText(planFile(pc, "prd.md"));
+  const data = readText(planFile(pc, VISUAL_DATA));
+  if (!md) throw new Refusal("there is no prd.md to draw yet", ["write prd.md first"]);
+  if (approachMissing(md)) throw new Refusal("prd.md has no ## Approach", ["the prd-writer adds it: the components, how data flows, and each choice with what lost"]);
+  if (data === void 0) throw new Refusal(`there is no ${VISUAL_DATA} in the plan folder`, ["the visual-writer agent writes it (agents/visual-writer.md has the format)"]);
+  const { visual, problems } = parseVisual(data, md);
+  if (problems.length) throw new Refusal(`${VISUAL_DATA} has ${problems.length} problem${problems.length === 1 ? "" : "s"}`, problems);
+  const { html, items } = renderVisual(visual, md);
+  return mutate(pc, "visual brief", (s) => {
+    writeText(planFile(pc, VISUAL_PAGE), html);
+    s.visual = { on: true, page: { at: now(), prd: hashText(md), data: hashText(data) } };
+    log(s, "visual brief built", `${items.length} items`);
+    return { message: `Built ${planRelOf(pc.plan)}/${VISUAL_PAGE}: ${visual.drawings.length} drawing${visual.drawings.length === 1 ? "" : "s"}, ${items.length} numbered items.`, data: { page: planFile(pc, VISUAL_PAGE), items } };
+  });
+}
+function show(pc) {
+  const s = loadState(pc.plan.dir);
+  const on = !!s.visual?.on;
+  const current2 = pageCurrent(pc, s);
+  if (!on || !current2) return { message: on ? `Visual brief on; ${s.visual?.page ? "the page is older than prd.md or visual.yaml: run cairn visual build" : "no page yet"}.` : "Visual brief off.", data: { visual: on, current: current2, page: null, items: [] } };
+  const md = readText(planFile(pc, "prd.md")) ?? "";
+  const { visual, problems } = parseVisual(readText(planFile(pc, VISUAL_DATA)) ?? "", md);
+  const items = problems.length ? [] : renderVisual(visual, md).items;
+  const lines = items.map((i) => `  ${i.n}. ${i.title} (${i.where}${i.covers.length ? `; ${i.covers.join(", ")}` : ""})`);
+  return { message: [`Visual brief: ${planFile(pc, VISUAL_PAGE)}`, ...lines].join("\n"), data: { visual: on, current: current2, page: planFile(pc, VISUAL_PAGE), items } };
+}
+
+// plugins/cairn/cli/src/commands/prove.ts
+import { createHash as createHash5 } from "node:crypto";
+import { existsSync as existsSync9, mkdirSync as mkdirSync6, readFileSync as readFileSync7, rmSync as rmSync3, writeFileSync as writeFileSync5 } from "node:fs";
 import { basename as basename3, join as join15 } from "node:path";
 
 // plugins/cairn/cli/src/proofenv.ts
@@ -11997,11 +12660,11 @@ function stopServer(pid, port, root) {
 }
 
 // plugins/cairn/cli/src/commands/prove.ts
-var USAGE3 = 'usage: cairn prove [<id>...] [--task <id>] [--here] [--unproven] [--failed] | prove load | prove list [--json] | prove judge <id> pass|fail [--note "\u2026"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "\u2026"] [--corrects <wrong-id>] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
+var USAGE4 = 'usage: cairn prove [<id>...] [--task <id>] [--here] [--unproven] [--failed] | prove load | prove list [--json] | prove judge <id> pass|fail [--note "\u2026"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "\u2026"] [--corrects <wrong-id>] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
 var runDir = (pc, id, here) => join15(workDir(pc), "proofs", here ? `here-${basename3(here)}-${id}` : id);
 var DEFAULT_PROOF_TIMEOUT_MINUTES = 10;
 var PROOF_LOCK_WAIT_MS = 90 * 6e4;
-var proofPort = (cwd) => 41e3 + parseInt(createHash4("sha256").update(cwd).digest("hex").slice(0, 8), 16) % 8e3;
+var proofPort = (cwd) => 41e3 + parseInt(createHash5("sha256").update(cwd).digest("hex").slice(0, 8), 16) % 8e3;
 var redCheck = (s, p) => s.stage === "plan" && !p.lock && p.expect !== "pass";
 var csv = (v) => typeof v === "string" ? v.split(/[,\s]+/).map((x) => x.trim()).filter(Boolean) : [];
 function proofState(p, wt, planRel2, baseMerges) {
@@ -12054,8 +12717,8 @@ function proofApprovalProblems(pc, s) {
   const files = [...new Set(ep.list.flatMap((p) => p.files))];
   const untracked = files.filter((f) => !gitOk(["ls-files", "--error-unmatch", "--", f], pc.plan.worktree));
   const dirty = files.length ? git(["diff", "--name-only", "HEAD", "--", ...files], pc.plan.worktree).split("\n").filter(Boolean) : [];
-  const loose = [.../* @__PURE__ */ new Set([...untracked, ...dirty])];
-  if (loose.length) out.push(`proof files are not committed on the plan branch: ${loose.join(", ")} (commit them, then run cairn prove again)`);
+  const loose2 = [.../* @__PURE__ */ new Set([...untracked, ...dirty])];
+  if (loose2.length) out.push(`proof files are not committed on the plan branch: ${loose2.join(", ")} (commit them, then run cairn prove again)`);
   for (const p of ep.list) {
     if (p.lock || p.retired) continue;
     const h = filesHash(pc.plan.worktree, p.files);
@@ -12067,10 +12730,10 @@ function proofApprovalProblems(pc, s) {
 }
 function hashShots(dir, names) {
   if (!names.length) return void 0;
-  const h = createHash4("sha256");
+  const h = createHash5("sha256");
   for (const n2 of names) {
     const f = join15(dir, `${n2}.png`);
-    h.update(existsSync8(f) ? readFileSync7(f) : "<missing>");
+    h.update(existsSync9(f) ? readFileSync7(f) : "<missing>");
   }
   return h.digest("hex").slice(0, 16);
 }
@@ -12083,7 +12746,7 @@ function runOne(pc, s, p, cwd, here, extraEnv) {
   const r = runSuite(p.run, pc.cfg, cwd, env, minutes);
   const logPath = join15(dir, "run.log");
   writeFileSync5(logPath, r.output ?? "");
-  const missing = (p.shots ?? []).filter((n2) => !existsSync8(join15(dir, `${n2}.png`)));
+  const missing = (p.shots ?? []).filter((n2) => !existsSync9(join15(dir, `${n2}.png`)));
   const ok = r.ok && r.ran && !missing.length;
   const tail = r.timedOut ? `timed out after ${minutes} min; the run was stopped (a proof sets its own limit with \`timeout: <minutes>\` in proofs.md)` : missing.length && r.ok ? `missing screenshots in $CAIRN_SHOTS: ${missing.map((n2) => `${n2}.png`).join(", ")}` : r.tail;
   return {
@@ -12281,12 +12944,12 @@ function cmdJudge(pc, id, verdict, opts) {
   });
 }
 function cmdAdd(pc, id, opts) {
-  if (!id) throw new CliError(USAGE3);
+  if (!id) throw new CliError(USAGE4);
   const covers = csv(opts.covers);
   const files = csv(opts.files);
   const shots = csv(opts.shots);
   const run3 = typeof opts.run === "string" ? opts.run.trim() : "";
-  if (!covers.length || !files.length || !run3) throw new CliError(USAGE3);
+  if (!covers.length || !files.length || !run3) throw new CliError(USAGE4);
   const reqs = new Set(prdIds(readText(planFile(pc, "prd.md")) ?? ""));
   const corrects = typeof opts.corrects === "string" ? opts.corrects.trim() : "";
   return mutate(pc, `proof ${id} added`, (s) => {
@@ -12296,7 +12959,7 @@ function cmdAdd(pc, id, opts) {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) throw new Refusal("the proof id must be kebab-case");
     const bad = covers.filter((c) => !reqs.has(c));
     if (bad.length) throw new Refusal(`${bad.join(", ")} is not a requirement in prd.md`);
-    const gone = files.filter((f) => !existsSync8(join15(pc.plan.worktree, f)));
+    const gone = files.filter((f) => !existsSync9(join15(pc.plan.worktree, f)));
     if (gone.length) throw new Refusal(`${gone.join(", ")} is not on the plan branch yet`, ["merge the task that wrote it first"]);
     if (shots.length && typeof opts.look !== "string") throw new Refusal('a proof with --shots needs --look "<what the screenshots must show>"');
     if (corrects) {
@@ -12344,7 +13007,7 @@ function retireRefusals(pc, s, id, by) {
 }
 function cmdRetire(pc, id, opts) {
   const by = typeof opts["replaced-by"] === "string" ? opts["replaced-by"] : "";
-  if (!id || !by) throw new CliError(USAGE3);
+  if (!id || !by) throw new CliError(USAGE4);
   retireRefusals(pc, loadState(pc.plan.dir), id, by);
   return mutate(pc, `proof ${id} retired`, (s) => {
     retireRefusals(pc, s, id, by);
@@ -12363,13 +13026,13 @@ function cmdProve(ctx, pos, opts) {
   if (sub === "judge") return cmdJudge(pc, a, b, opts);
   if (sub === "add") return cmdAdd(pc, a, opts);
   if (sub === "retire") return cmdRetire(pc, a, opts);
-  if (sub === "help") throw new CliError(USAGE3);
+  if (sub === "help") throw new CliError(USAGE4);
   return cmdRun(pc, ctx, pos, opts);
 }
 
 // plugins/cairn/cli/src/commands/fix.ts
 import { spawnSync as spawnSync5 } from "node:child_process";
-import { existsSync as existsSync9, mkdtempSync, rmSync as rmSync4 } from "node:fs";
+import { existsSync as existsSync10, mkdtempSync, rmSync as rmSync4 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as join16 } from "node:path";
 var DEFAULT_REPRO_TIMEOUT_MINUTES = 10;
@@ -12430,7 +13093,7 @@ function cmdEscalate(ctx, opts) {
     const head = sl.branch && branchExists(sl.branch, pc.plan.worktree) ? sl.branch : sl.tip;
     if (!sl.base || !head) continue;
     const files = changedFiles(pc.plan.worktree, pre.slug, sl.base, head);
-    if (sl.status === "in_progress" && sl.worktree && existsSync9(sl.worktree))
+    if (sl.status === "in_progress" && sl.worktree && existsSync10(sl.worktree))
       for (const args of [["diff", "--name-only", "-z", "HEAD"], ["ls-files", "--others", "--exclude-standard", "-z"]])
         files.push(...git(args, sl.worktree).split("\0").filter((f) => f && !f.startsWith(own)));
     changed.set(sl.id, [...new Set(files.map((f) => f.replace(/[*?]/g, "?")))].sort());
@@ -12500,8 +13163,8 @@ function prdProblems(md) {
 function prdLinearIssues(s, md) {
   return s.linear && md && !isPublished(s.linear) ? prdLinearProblems(s.linear, md) : [];
 }
-function prdApprovalProblems(s, md) {
-  return [...prdProblems(md), ...prdLinearIssues(s, md)];
+function prdApprovalProblems(pc, s, md) {
+  return [...prdProblems(md), ...prdLinearIssues(s, md), ...visualProblems(pc, s, md)];
 }
 var firstSentence = (text = "") => text.replace(/\s+/g, " ").trim().match(/^.*?[.!?](?=\s|$)/)?.[0] ?? text.trim();
 function prdSummary(md) {
@@ -12513,7 +13176,7 @@ function prdEditedSinceApproval(s, prd) {
   return !!s.approvals.prd?.hash && !!prd && hashText(prd) !== s.approvals.prd.hash;
 }
 var PRD_EDITED_NOTE = "**prd.md changed after you approved it. Until you approve it again, the pull request stays a draft.**";
-var WRITING_STEPS = ["drafting", "checking", "recording", "asking"];
+var WRITING_STEPS = ["drafting", "checking", "drawing", "recording", "asking"];
 var readyFor = (pc) => readyCheck(pc).ready;
 function readyCheck(pc) {
   try {
@@ -12522,7 +13185,7 @@ function readyCheck(pc) {
     const ready = (r) => ({ ready: r });
     if (s.approvals.prd && s.stage !== "closed") {
       const md = readText(file("prd.md"));
-      if (!prdEditedSinceApproval(s, md) || !md || prdApprovalProblems(s, md).length) return {};
+      if (!prdEditedSinceApproval(s, md) || !md || prdApprovalProblems(pc, s, md).length) return {};
       return ready({ kind: "prd", file: file("prd.md"), summary: `${PRD_EDITED_NOTE}
 
 ${prdSummary(md)}` });
@@ -12530,7 +13193,8 @@ ${prdSummary(md)}` });
     if (s.step?.stage === s.stage && WRITING_STEPS.includes(s.step.name)) return {};
     if (s.stage === "prd" && !s.approvals.prd) {
       const md = readText(file("prd.md"));
-      return ready(md && !prdApprovalProblems(s, md).length ? { kind: "prd", file: file("prd.md"), summary: prdSummary(md) } : void 0);
+      const page = visualPage(pc, s);
+      return ready(md && !prdApprovalProblems(pc, s, md).length ? { kind: "prd", file: file("prd.md"), summary: prdSummary(md), ...page ? { page } : {} } : void 0);
     }
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
@@ -12555,6 +13219,8 @@ function cmdApprove(ctx, kind, opts, io) {
     const problems = prdProblems(md);
     gate(!problems.length, s, "approve prd", opts, problems.join("; "), ["finish prd.md, resolving open questions with the user"]);
     linearPrdGate(s, md, opts);
+    const undrawn = visualProblems(pc, s, md);
+    gate(!undrawn.length, s, "approve prd", opts, undrawn.join("; "), [VISUAL_FIX]);
     s.approvals.prd = { at: now(), via: "human", source, ...opts.note ? { note: String(opts.note) } : {}, hash: md ? hashText(md) : void 0 };
     log(s, again ? "PRD edits approved" : "PRD approved", source);
     if (md) again ? recordRequirements(s, md) : onPrdApproved(pc, s, md);
@@ -12589,7 +13255,7 @@ function lockPlan(pc, s, opts) {
 function refreshEarlyTasks(pc, s) {
   const failed = [];
   for (const t of allTasks(s)) {
-    if (!t.earlyStart || t.status !== "in_progress" || !t.worktree || !existsSync10(t.worktree)) continue;
+    if (!t.earlyStart || t.status !== "in_progress" || !t.worktree || !existsSync11(t.worktree)) continue;
     if (gitOk(["merge-base", "--is-ancestor", s.branch, "HEAD"], t.worktree)) continue;
     const m = gitTry(["merge", "--no-edit", s.branch], t.worktree);
     if (!m.ok) {
@@ -12817,7 +13483,7 @@ function finishedPlans(plans) {
 }
 function historyOf(finished, level = "standard", cap = DEFAULT_PARALLEL) {
   if (finished.length < MIN_PLANS) return void 0;
-  const build = [];
+  const build2 = [];
   const late = [];
   finished.forEach((p, i) => {
     if (i < MIN_PLANS || i < finished.length - RECENT) return;
@@ -12830,10 +13496,10 @@ function historyOf(finished, level = "standard", cap = DEFAULT_PARALLEL) {
       }
     };
     const over = p.at.verify ?? p.at.review ?? p.end;
-    check(p.at.execute, over, build);
+    check(p.at.execute, over, build2);
     check(over, p.end, late);
   });
-  return { plans: finished.length, ...learn(finished, level), off: { build: offOf(build), late: offOf(late) } };
+  return { plans: finished.length, ...learn(finished, level), off: { build: offOf(build2), late: offOf(late) } };
 }
 var offOf = (seen) => {
   const xs = sorted(seen);
@@ -12850,7 +13516,7 @@ function listPlans(ctx) {
     const ref = planRef(slug, ctx.worktrees, b);
     try {
       const rel = resolvePlanDir(slug, { ref: b, cwd: ctx.top });
-      const raw = ref.dir && existsSync11(join18(ref.dir, "state.json")) ? readFileSync8(join18(ref.dir, "state.json"), "utf8") : git(["show", `${b}:${rel}/state.json`], ctx.top);
+      const raw = ref.dir && existsSync12(join18(ref.dir, "state.json")) ? readFileSync8(join18(ref.dir, "state.json"), "utf8") : git(["show", `${b}:${rel}/state.json`], ctx.top);
       const state = parseState(raw);
       if (state.branch !== b) continue;
       rows2.push({ state, live: !!ref.dir, worktree: ref.worktree, dir: ref.dir ?? join18(ctx.mainRoot, resolvePlanDir(slug, { root: ctx.mainRoot }) ?? rel ?? planRelIn(slug, ctx.mainRoot)) });
@@ -13022,7 +13688,7 @@ ${check2} Follow: ${procedurePath("linear-settle")}` : ""}`, data: { plans: show
       ...w.map((x) => `! ${x}`),
       ...ctx.task ? [`(You are in the worktree for task "${ctx.task}".)`] : []
     ].join("\n"),
-    data: { state: opts.full ? s : slimState(s), ...usage ? { usage } : {}, ...branchReviewer ? { branchReviewer } : {}, suggestionCounts: suggestionCounts(s, openSuggestions, Object.values(hardeningByArea).reduce((a, b) => a + b, 0)), next: next2, ...s.linear ? { foundational: foundationalSafe(s, pc) } : {}, level: levelOf(s), levelLabel: levelLabel(s), timing, prOpen, ...label ? { prLabel: label } : {}, ...settleData(due2), ready: readyFor(pc), warnings: w, task: ctx.task ?? null, planWorktree: pc.plan.worktree, planDir: pc.plan.dir, modActive: modIsActive(ctx), openSuggestions, hardeningItems, hardeningByArea, knownFailures: knownFailures(s).map((x) => ({ key: `${s.slug}:${x.id}`, command: x.testCmd, text: x.text })) }
+    data: { state: opts.full ? s : slimState(s), ...usage ? { usage } : {}, ...branchReviewer ? { branchReviewer } : {}, suggestionCounts: suggestionCounts(s, openSuggestions, Object.values(hardeningByArea).reduce((a, b) => a + b, 0)), next: next2, ...s.linear ? { foundational: foundationalSafe(s, pc) } : {}, level: levelOf(s), levelLabel: levelLabel(s), timing, prOpen, ...label ? { prLabel: label } : {}, ...settleData(due2), ready: readyFor(pc), visual: { on: !!s.visual?.on, page: visualPage(pc, s) ?? null }, warnings: w, task: ctx.task ?? null, planWorktree: pc.plan.worktree, planDir: pc.plan.dir, modActive: modIsActive(ctx), openSuggestions, hardeningItems, hardeningByArea, knownFailures: knownFailures(s).map((x) => ({ key: `${s.slug}:${x.id}`, command: x.testCmd, text: x.text })) }
   };
 }
 var settleData = (due2) => due2.length ? { settle: { plans: due2.map((u) => ({ slug: u.plan.slug, outcome: u.outcome })), procedure: procedurePath("linear-settle") } } : {};
@@ -13092,7 +13758,7 @@ function whyLine(md) {
   const para = body.split(/\n\s*\n/)[0]?.replace(/\s+/g, " ").trim() ?? "";
   return para.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? para;
 }
-var changelogIn = (root, e) => PLANS_DIRS.map((d) => join19(root, d, basename4(e.dir), "changelog.md")).find((p) => existsSync12(p));
+var changelogIn = (root, e) => PLANS_DIRS.map((d) => join19(root, d, basename4(e.dir), "changelog.md")).find((p) => existsSync13(p));
 function changelogEntry(e, root) {
   const path = (root === void 0 ? void 0 : changelogIn(root, e)) ?? e.changelog;
   return path ? stripControl(readText(path) ?? "").trim() : "";
@@ -13117,15 +13783,15 @@ function planEntries(ctx) {
     }
   return [...found.values()].map(({ state, dir }) => {
     let recordPath = join19(dir, "RECORD.md");
-    if (!existsSync12(recordPath)) recordPath = bases.map((b) => join19(b, basename4(dir), "RECORD.md")).find((p) => existsSync12(p)) ?? recordPath;
-    let changelogPath = PLANS_DIRS.map((d) => join19(ctx.top, d, basename4(dir), "changelog.md")).find((p) => existsSync12(p)) ?? join19(dir, "changelog.md");
-    if (!existsSync12(changelogPath)) changelogPath = bases.map((b) => join19(b, basename4(dir), "changelog.md")).find((p) => existsSync12(p)) ?? changelogPath;
+    if (!existsSync13(recordPath)) recordPath = bases.map((b) => join19(b, basename4(dir), "RECORD.md")).find((p) => existsSync13(p)) ?? recordPath;
+    let changelogPath = PLANS_DIRS.map((d) => join19(ctx.top, d, basename4(dir), "changelog.md")).find((p) => existsSync13(p)) ?? join19(dir, "changelog.md");
+    if (!existsSync13(changelogPath)) changelogPath = bases.map((b) => join19(b, basename4(dir), "changelog.md")).find((p) => existsSync13(p)) ?? changelogPath;
     return {
       state,
       dir,
       date: basename4(dir).match(DATE_PREFIX)?.[1] ?? state.created.slice(0, 10),
-      ...existsSync12(recordPath) ? { record: recordPath } : {},
-      ...existsSync12(changelogPath) ? { changelog: changelogPath } : {}
+      ...existsSync13(recordPath) ? { record: recordPath } : {},
+      ...existsSync13(changelogPath) ? { changelog: changelogPath } : {}
     };
   });
 }
@@ -13133,7 +13799,7 @@ function listRecords(ctx) {
   const byMain = { ...ctx, top: dirname4(commonDir(ctx.top)) };
   const followUps = /* @__PURE__ */ new Map();
   for (const x of collectSuggestions(byMain)) followUps.set(x.slug, [...followUps.get(x.slug) ?? [], { text: x.text, area: x.area, status: x.status, ...x.hardening ? { hardening: true } : {} }]);
-  const entries = planEntries(ctx).map((pe) => {
+  const entries2 = planEntries(ctx).map((pe) => {
     const { state, date, record } = pe;
     let entry2 = "";
     try {
@@ -13152,7 +13818,7 @@ function listRecords(ctx) {
     };
   });
   const open = (e) => e.stage === "closed" ? 1 : 0;
-  return entries.sort((a, b) => open(a) - open(b) || b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
+  return entries2.sort((a, b) => open(a) - open(b) || b.date.localeCompare(a.date) || a.slug.localeCompare(b.slug));
 }
 function cmdRecords(ctx) {
   const records = listRecords(ctx);
@@ -13172,7 +13838,7 @@ function cmdRecords(ctx) {
 var OVERVIEW_REL = `${DOCS_DIR}/OVERVIEW.md`;
 var CHANGELOG_MARK = "<!-- Generated by cairn from each plan's changelog entry and record. Edits here are overwritten. -->";
 var NONE = "None yet.";
-var recordRel = (root, e) => PLANS_DIRS.map((d) => `${d}/${basename5(e.dir)}/RECORD.md`).find((rel) => existsSync13(join20(root, rel)));
+var recordRel = (root, e) => PLANS_DIRS.map((d) => `${d}/${basename5(e.dir)}/RECORD.md`).find((rel) => existsSync14(join20(root, rel)));
 var byNewest = (a, b) => b.date.localeCompare(a.date) || a.state.slug.localeCompare(b.state.slug);
 function renderChangelog(root, plans) {
   const out = ["# Changelog", "", CHANGELOG_MARK, ""];
@@ -13262,9 +13928,9 @@ function cmdIndex(ctx) {
 
 // plugins/cairn/cli/src/host.ts
 import { spawnSync as spawnSync6 } from "node:child_process";
-import { existsSync as existsSync14, realpathSync as realpathSync2 } from "node:fs";
+import { existsSync as existsSync15, realpathSync as realpathSync2 } from "node:fs";
 var orcaBin = () => process.env.CAIRN_ORCA || "orca";
-var parse3 = (s) => {
+var parse4 = (s) => {
   try {
     return JSON.parse(s);
   } catch {
@@ -13275,7 +13941,7 @@ function orca(args, opts = {}) {
   const r = spawnSync6(orcaBin(), [...args, "--json"], { encoding: "utf8", timeout: opts.timeoutMs ?? 2e4, ...opts.cwd ? { cwd: opts.cwd } : {} });
   if (r.error || typeof r.stdout !== "string") return { ok: false, error: r.error?.message ?? "no output" };
   try {
-    const v = parse3(r.stdout);
+    const v = parse4(r.stdout);
     return v.ok === true ? { ok: true, result: v.result ?? {} } : { ok: false, error: v.error?.message ?? (r.stderr || "failed").trim() };
   } catch {
     return { ok: false, error: (r.stderr || r.stdout || "not JSON").trim().slice(0, 300) };
@@ -13308,7 +13974,7 @@ function orcaWorktree(repo, o) {
   if (typeof path !== "string") return void 0;
   const head = gitTry(["rev-parse", "--abbrev-ref", "HEAD"], path);
   const at = gitTry(["rev-parse", "HEAD"], path);
-  if (existsSync14(path) && head.out === o.branch && at.out === want.out) return path;
+  if (existsSync15(path) && head.out === o.branch && at.out === want.out) return path;
   orca(["worktree", "rm", "--worktree", `path:${path}`, "--force"]);
   gitTry(["worktree", "remove", "--force", path], o.cwd);
   gitTry(["branch", "-D", o.branch], o.cwd);
@@ -13418,6 +14084,7 @@ function cmdNew(ctx, slug, opts) {
   const level = opts.level;
   if (opts.proofs && opts["no-proofs"]) throw new CliError("use --proofs or --no-proofs, not both");
   const proofs = track === "feature" && (opts.proofs === true || level === "polished" && !opts["no-proofs"]);
+  if (opts.visual && track !== "feature") throw new Refusal(`a ${track} plan has no PRD to draw`, ["leave out --visual"]);
   let wt;
   let made;
   if (opts["no-worktree"]) {
@@ -13463,6 +14130,10 @@ Intent: ${intent}
     log(state, "proofs", proofs ? "on" : "off");
     state.level = level;
     log(state, "level", level);
+    if (opts.visual) {
+      state.visual = { on: true };
+      log(state, "visual on");
+    }
   }
   saveState(dir, state);
   if (cfg.autoCommit) commitPath(wt, rel, `cairn(${slug}): start plan "${title}"`);
@@ -13473,15 +14144,16 @@ Intent: ${intent}
       ...target !== base3 ? [`Its pull request goes into ${target}.`] : [],
       `Worktree: ${wt}${made !== void 0 ? " (made by Orca, so the plan shows on its board)" : ""}`,
       ...track === "feature" ? [proofs ? "Proofs: on. The plan approval needs runnable proofs of the end state, seen failing." : "Proofs: off (only Polished proves its end state)."] : [],
+      ...opts.visual ? ["Visual brief: on. The PRD settles the approach, and a page of drawings is ready when it is time to approve."] : [],
       `The plan is ready. Continue with /cairn:next from where you are.`
     ].join("\n"),
-    data: { slug, branch, base: base3, target, worktree: wt, dir, level: track === "feature" ? level : null, proofs: track === "feature" ? proofs : null, ...stackedOn ? { stackedOn } : {} }
+    data: { slug, branch, base: base3, target, worktree: wt, dir, level: track === "feature" ? level : null, proofs: track === "feature" ? proofs : null, visual: !!opts.visual, ...stackedOn ? { stackedOn } : {} }
   };
 }
 function cmdProductInit(ctx) {
   const dir = join22(ctx.top, `${DOCS_DIR}/product`);
   const prd = join22(dir, "PRD.md");
-  if (existsSync15(prd)) throw new Refusal(`${DOCS_DIR}/product/PRD.md already exists`, ["edit it with the product procedure instead"]);
+  if (existsSync16(prd)) throw new Refusal(`${DOCS_DIR}/product/PRD.md already exists`, ["edit it with the product procedure instead"]);
   writeText(prd, template("product-prd.md") ?? "# Product PRD\n\n## Vision\n\n## Users\n\n## Non-goals\n\n## Non-functional requirements\n\n## Must not trade off\n\n## Roadmap\n");
   writeText(join22(dir, "decisions", ".gitkeep"), "");
   return { message: `Created ${DOCS_DIR}/product/PRD.md and decisions/ on ${ctx.branch}. Fill it in, then commit.`, data: { path: prd } };
@@ -13523,9 +14195,9 @@ _${now().slice(0, 16).replace("T", " ")}_
 }
 
 // plugins/cairn/cli/src/commands/level.ts
-var USAGE4 = "usage: cairn level mvp|standard|polished [--human]";
+var USAGE5 = "usage: cairn level mvp|standard|polished [--human]";
 function cmdLevel(ctx, value, opts, io) {
-  if (!value) throw new CliError(USAGE4);
+  if (!value) throw new CliError(USAGE5);
   if (!isLevel(value)) throw new Refusal(`"${value}" is not a level: use ${LEVELS.join(", ")}`);
   const to = value;
   const pc = planCtx(ctx);
@@ -13596,10 +14268,10 @@ function levelCheck(s, to) {
 }
 
 // plugins/cairn/cli/src/plan-parse.ts
-var import_yaml2 = __toESM(require_dist(), 1);
+var import_yaml3 = __toESM(require_dist(), 1);
 var BLOCK2 = /```ya?ml\s+cairn-tasks\s*\n([\s\S]*?)```/;
 var COMPLEXITY = ["simple", "standard", "complex"];
-var KINDS = ["prefactor"];
+var KINDS2 = ["prefactor"];
 function strList2(v, field, where, problems) {
   if (v === void 0 || v === null) return [];
   if (Array.isArray(v) && v.every((x) => typeof x === "string")) return v;
@@ -13614,7 +14286,7 @@ function parsePlan(planMd, prdMd) {
   if (!block) return { phases: [], problems: [...problems, "plan.md has no ```yaml cairn-tasks block under ## Phases"] };
   let doc;
   try {
-    doc = (0, import_yaml2.parse)(block);
+    doc = (0, import_yaml3.parse)(block);
   } catch (e) {
     return { phases: [], problems: [...problems, `cairn-tasks YAML does not parse: ${e.message}`] };
   }
@@ -13652,7 +14324,7 @@ function parsePlan(planMd, prdMd) {
       const scope = strList2(rs.scope, "scope", where, problems);
       const complexity = rs?.complexity ?? "standard";
       const kind = rs?.kind === void 0 ? void 0 : String(rs.kind);
-      if (kind !== void 0 && !KINDS.includes(kind)) problems.push(`${where}: kind must be ${KINDS.join(" or ")}, or left out`);
+      if (kind !== void 0 && !KINDS2.includes(kind)) problems.push(`${where}: kind must be ${KINDS2.join(" or ")}, or left out`);
       if (!covers.length && kind !== "prefactor") problems.push(`${where}: \`covers\` must list the PRD FR ids it implements (only kind: prefactor may leave it empty)`);
       for (const c of covers) if (!prdIds2.has(c)) problems.push(`${where}: covers ${c}, which is not in the PRD's Requirements`);
       if (!scope.length) problems.push(`${where}: \`scope\` must list the file globs it may touch`);
@@ -13834,7 +14506,7 @@ proofs.md was not read (--plan-only).${earlyBuild(s) ? " Next: start the first t
 }
 
 // plugins/cairn/cli/src/commands/tasks.ts
-import { existsSync as existsSync17 } from "node:fs";
+import { existsSync as existsSync18 } from "node:fs";
 import { basename as basename6, join as join24 } from "node:path";
 
 // plugins/cairn/cli/src/commands/phase.ts
@@ -13917,9 +14589,9 @@ function cmdTest(ctx, opts) {
   const pc = planCtx(ctx);
   const reused = !opts.fresh && suiteGreenOnTree(pc) ? reusedRun(pc.cfg) : void 0;
   const tests = reused ?? recordTestRun(pc, runTests(pc.cfg, pc.plan.worktree));
-  const build = pc.cfg.build ? runTests({ ...pc.cfg, test: pc.cfg.build }, pc.plan.worktree) : void 0;
-  const buildText = build ? ` Build ${build.ok ? "green" : "RED"} (\`${build.cmd}\` \u2192 ${build.tail}).` : "";
-  const buildData = build ? { build: { ran: build.ran, ok: build.ok, command: build.cmd, summary: build.tail } } : {};
+  const build2 = pc.cfg.build ? runTests({ ...pc.cfg, test: pc.cfg.build }, pc.plan.worktree) : void 0;
+  const buildText = build2 ? ` Build ${build2.ok ? "green" : "RED"} (\`${build2.cmd}\` \u2192 ${build2.tail}).` : "";
+  const buildData = build2 ? { build: { ran: build2.ran, ok: build2.ok, command: build2.cmd, summary: build2.tail } } : {};
   return mutate(pc, void 0, (s) => {
     if (!tests) {
       testsGate(tests, s, "check", opts);
@@ -13940,7 +14612,7 @@ ${buildText.trim()}` : buildText}`, data: { ran: tests.ran, ok: tests.ok, comman
 
 // plugins/cairn/cli/src/devstack.ts
 import { spawn as spawn2, spawnSync as spawnSync7 } from "node:child_process";
-import { existsSync as existsSync16 } from "node:fs";
+import { existsSync as existsSync17 } from "node:fs";
 import { join as join23 } from "node:path";
 var STACKS = [
   // plat (Supabase-compatible local stack): `plat dev` writes .plat/; `plat dev --drop` removes its containers and database volume.
@@ -13949,7 +14621,7 @@ var STACKS = [
 function teardownDevStacks(worktree, bin) {
   const lines = [];
   for (const s of STACKS) {
-    if (!existsSync16(join23(worktree, s.marker))) continue;
+    if (!existsSync17(join23(worktree, s.marker))) continue;
     const [cmd, ...args] = s.cmd;
     const r = spawnSync7(bin ? bin(cmd) : cmd, args, { cwd: worktree, encoding: "utf8", timeout: 18e4 });
     if (r.error?.code === "ENOENT") continue;
@@ -13957,10 +14629,10 @@ function teardownDevStacks(worktree, bin) {
   }
   return lines;
 }
-var hasDevStack = (worktree) => STACKS.some((s) => existsSync16(join23(worktree, s.marker)));
+var hasDevStack = (worktree) => STACKS.some((s) => existsSync17(join23(worktree, s.marker)));
 var q = (x) => `'${x.replace(/'/g, `'\\''`)}'`;
 function teardownInBackground(worktree, after2, bin) {
-  const stops = STACKS.filter((s) => existsSync16(join23(worktree, s.marker))).map((s) => `(cd ${q(worktree)} && ${[bin ? bin(s.cmd[0]) : s.cmd[0], ...s.cmd.slice(1)].map(q).join(" ")}) >/dev/null 2>&1`);
+  const stops = STACKS.filter((s) => existsSync17(join23(worktree, s.marker))).map((s) => `(cd ${q(worktree)} && ${[bin ? bin(s.cmd[0]) : s.cmd[0], ...s.cmd.slice(1)].map(q).join(" ")}) >/dev/null 2>&1`);
   const script = [...stops, ...after2.map((c) => `${c.map(q).join(" ")} >/dev/null 2>&1`)].join("; ");
   spawn2("sh", ["-c", script], { detached: true, stdio: "ignore" }).unref();
 }
@@ -14032,7 +14704,7 @@ function taskStart(pc, id, opts) {
     const waiting = ready.waiting.find((w) => w.task.id === id);
     gate(ready.ready.some((x) => x.id === id), s, "task start", opts, waiting ? `task "${sl.name}" is waiting on ${waiting.on.join(", ")}` : `task "${sl.name}" is not in the current phase`, ["cairn ready"]);
     const base3 = git(["rev-parse", pb], plan2.worktree);
-    if (!existsSync17(path)) {
+    if (!existsSync18(path)) {
       if (branchExists(branch, plan2.worktree)) git(["worktree", "add", "-q", path, branch], plan2.worktree);
       else git(["worktree", "add", "-q", "-b", branch, path, pb], plan2.worktree);
       needsSetup = true;
@@ -14079,7 +14751,7 @@ function taskDone(pc, id, opts) {
   if (sl.status !== "in_progress" || !sl.branch) throw new Refusal(`task "${sl.name}" is not running`);
   const pb = pre.branch;
   const merged2 = branchExists(sl.branch, plan2.worktree) && gitOk(["merge-base", "--is-ancestor", sl.branch, pb], plan2.worktree);
-  const dirty = sl.worktree && existsSync17(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
+  const dirty = sl.worktree && existsSync18(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
   const tip = branchExists(sl.branch, plan2.worktree) ? git(["rev-parse", "--short", sl.branch], plan2.worktree) : void 0;
   const commits = tip && sl.base ? Number(git(["rev-list", "--count", `${sl.base}..${sl.branch}`], plan2.worktree)) : 0;
   const planDirty = git(["status", "--porcelain", "--", ".", `:!${planRelOf(plan2)}`], plan2.worktree);
@@ -14134,7 +14806,7 @@ function taskDone(pc, id, opts) {
       data: { phaseComplete: !left, stage: s.stage }
     };
   });
-  if (merged2 && sl.worktree && existsSync17(sl.worktree) && hasDevStack(sl.worktree) && process.env.CAIRN_SYNC_TEARDOWN !== "1") {
+  if (merged2 && sl.worktree && existsSync18(sl.worktree) && hasDevStack(sl.worktree) && process.env.CAIRN_SYNC_TEARDOWN !== "1") {
     teardownInBackground(sl.worktree, [
       ["git", "-C", plan2.worktree, "worktree", "remove", sl.worktree],
       ["git", "-C", plan2.worktree, "branch", "-d", sl.branch]
@@ -14142,7 +14814,7 @@ function taskDone(pc, id, opts) {
     r.message += "\nStopping the task's local stack and removing its worktree in the background.";
     return r;
   }
-  if (merged2 && sl.worktree && existsSync17(sl.worktree)) {
+  if (merged2 && sl.worktree && existsSync18(sl.worktree)) {
     for (const line of teardownDevStacks(sl.worktree)) r.message += `
 ${line}`;
     gitOk(["worktree", "remove", sl.worktree], plan2.worktree);
@@ -14178,7 +14850,7 @@ function preMergeChecks(pc, pre, sl, opts) {
     const other = owner.name;
     throw new Refusal(`the plan branch is red from task ${other}'s merge: fix that first`, [`finish "${other}" (its fix brief carries the failing run), then merge this task`, `Full output: ${pre.lastRed.log}`]);
   }
-  const dirty = sl.worktree && existsSync17(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
+  const dirty = sl.worktree && existsSync18(sl.worktree) ? git(["status", "--porcelain"], sl.worktree) : "";
   if (dirty) throw new Refusal("the task worktree has uncommitted changes", [`commit or discard them in ${sl.worktree}`]);
   const commits = sl.base ? Number(git(["rev-list", "--count", `${sl.base}..${sl.branch}`], plan2.worktree)) : 0;
   if (commits <= 0) throw new Refusal(`${sl.branch} has no commits since the task started`, ["the implementer commits its work on the task branch, in the task worktree"]);
@@ -14292,9 +14964,12 @@ function cmdStep(ctx, name, opts) {
     if (!NAME.test(name) || !valid.includes(name))
       throw new Refusal(`${NAME.test(name) ? `"${name}"` : "that name"} is not a step at ${s.stage}; valid steps: ${list4}`);
     if (s.stage === "prd" && name === "approving" && !s.approvals.prd) {
-      const problems = prdApprovalProblems(s, readText(planFile(pc, "prd.md")));
-      if (problems.length) throw new Refusal(`prd.md is not ready to approve: ${problems.join("; ")}`, ["fix prd.md, then run `cairn step approving` again"]);
+      const md = readText(planFile(pc, "prd.md"));
+      const problems = prdApprovalProblems(pc, s, md);
+      const undrawn = visualProblems(pc, s, md);
+      if (problems.length) throw new Refusal(`prd.md is not ready to approve: ${problems.join("; ")}`, [...problems.length > undrawn.length ? ["fix prd.md"] : [], ...undrawn.length ? [VISUAL_FIX] : [], "then run `cairn step approving` again"]);
     }
+    if (s.stage === "prd" && name === "drawing" && !s.visual?.on) throw new Refusal("the visual brief is off for this plan", ["turn it on first: cairn visual on"]);
     s.step = { stage: s.stage, name, ...count !== void 0 ? { count: Number(count) } : {}, at: now() };
     log(s, "step", `${name}${count !== void 0 ? ` (${count})` : ""}`);
     return { message: `Step at ${s.stage}: ${name}${count !== void 0 ? ` (${count})` : ""}.`, data: { step: s.step } };
@@ -14303,11 +14978,9 @@ function cmdStep(ctx, name, opts) {
 
 // plugins/cairn/cli/src/commands/pr.ts
 import { spawnSync as spawnSync8 } from "node:child_process";
-function assumed(decisions) {
-  const out = [];
-  const re = /^### \d+\. Assumed: (.+)\n\*\*Decision:\*\* (.+)$/gm;
-  for (let m = re.exec(decisions ?? ""); m; m = re.exec(decisions ?? "")) out.push(`${m[1].trim()} \u2192 ${m[2].trim()}`);
-  return out;
+function madeAlone(decisions) {
+  const re = /^### \d+\. (Assumed|Departs from the approach): (.+)\n\*\*Decision:\*\* (.+)$/gm;
+  return [...(decisions ?? "").matchAll(re)].map((m) => `${m[1]}: ${m[2].trim()} \u2192 ${m[3].trim()}`);
 }
 function prReport(pc, s) {
   const tasks = allTasks(s);
@@ -14334,7 +15007,7 @@ function prReport(pc, s) {
     ...total ? [`Proofs: ${proofs.length ? `${proofs.length} problem${proofs.length === 1 ? "" : "s"} (see Not done)` : `all ${total} green`}`] : [],
     `Review: ${review?.result === "pass" ? `passed${review.blocking ? `, ${review.blocking} blocking open` : ", nothing blocking"}` : "not passed"}`
   ];
-  const calls = [...(s.calls ?? []).map((c) => `${c.what} \u2014 ${c.why}`), ...assumed(readText(planFile(pc, "decisions.md"))).map((a) => `Assumed: ${a}`)];
+  const calls = [...(s.calls ?? []).map((c) => `${c.what} \u2014 ${c.why}`), ...madeAlone(readText(planFile(pc, "decisions.md")))];
   return { done, calls, notDone, draft: notDone.length > 0 };
 }
 var BODY_START = "<!-- cairn:start -->";
@@ -14459,17 +15132,17 @@ The user merging it is the sign-off.${s.stage === "ship" ? " Next: cairn advance
 }
 
 // plugins/cairn/cli/src/commands/migrate.ts
-import { existsSync as existsSync18, lstatSync, mkdirSync as mkdirSync7, readdirSync as readdirSync8, renameSync as renameSync4, rmdirSync } from "node:fs";
+import { existsSync as existsSync19, lstatSync, mkdirSync as mkdirSync7, readdirSync as readdirSync8, renameSync as renameSync4, rmdirSync } from "node:fs";
 import { dirname as dirname5, join as join25 } from "node:path";
 var PAIRS = [
   [LEGACY_CAIRN_DIR, CAIRN_DIR],
   [LEGACY_DOCS_DIR, DOCS_DIR]
 ];
 function isCairns(root, old) {
-  if (old === LEGACY_CAIRN_DIR) return existsSync18(join25(root, old, "config.json"));
-  if (existsSync18(join25(root, old, "product"))) return true;
+  if (old === LEGACY_CAIRN_DIR) return existsSync19(join25(root, old, "config.json"));
+  if (existsSync19(join25(root, old, "product"))) return true;
   const plans = join25(root, old, "plans");
-  return existsSync18(plans) && readdirSync8(plans).some((n2) => existsSync18(join25(plans, n2, "state.json")));
+  return existsSync19(plans) && readdirSync8(plans).some((n2) => existsSync19(join25(plans, n2, "state.json")));
 }
 var legacyLayout = (root) => PAIRS.map(([old]) => old).filter((p) => isCairns(root, p));
 var tracked = (root, rel) => git(["ls-files", "--", rel], root) !== "";
@@ -14500,7 +15173,7 @@ function plan(root, old, next2, out) {
   for (const n2 of readdirSync8(join25(root, old))) plan(root, `${old}/${n2}`, `${next2}/${n2}`, out);
 }
 var prune = (root, dirs) => {
-  for (const d of [...dirs].reverse()) if (existsSync18(join25(root, d)) && !readdirSync8(join25(root, d)).length) rmdirSync(join25(root, d));
+  for (const d of [...dirs].reverse()) if (existsSync19(join25(root, d)) && !readdirSync8(join25(root, d)).length) rmdirSync(join25(root, d));
 };
 function cmdMigrate(ctx) {
   if (ctx.plan) throw new Refusal("run cairn migrate on the main branch, outside any plan");
@@ -14528,7 +15201,7 @@ function cmdMigrate(ctx) {
 }
 
 // plugins/cairn/cli/src/commands/context.ts
-import { existsSync as existsSync19 } from "node:fs";
+import { existsSync as existsSync20 } from "node:fs";
 import { join as join26 } from "node:path";
 var CONTEXT_FILES = ["CLAUDE.md", "AGENTS.md"];
 var BLOCK3 = /<!--\s*cairn:context\s+([0-9a-f]{7,40})\s+(\d{4}-\d{2}-\d{2})\s*-->([\s\S]*?)<!--\s*\/cairn:context\s*-->/;
@@ -14554,17 +15227,17 @@ function contextStatus(top) {
   const head = git(["rev-parse", "--short", "HEAD"], top);
   const known = !!b && gitOk(["merge-base", "--is-ancestor", b.sha, "HEAD"], top);
   return {
-    config: [".cairn/config.json", ".sdlc/config.json"].some((f) => existsSync19(join26(top, f))),
-    reviewRules: existsSync19(join26(top, "REVIEW.md")),
+    config: [".cairn/config.json", ".sdlc/config.json"].some((f) => existsSync20(join26(top, f))),
+    reviewRules: existsSync20(join26(top, "REVIEW.md")),
     block: b ? {
       file: b.file,
       sha: b.sha,
       date: b.date,
       lines: b.lines,
       behind: known ? Number(git(["rev-list", "--count", `${b.sha}..HEAD`], top)) : null,
-      gone: namedPaths(b.body).filter((p) => !existsSync19(join26(top, p)))
+      gone: namedPaths(b.body).filter((p) => !existsSync20(join26(top, p)))
     } : null,
-    target: b?.file ?? CONTEXT_FILES.find((f) => existsSync19(join26(top, f))) ?? CONTEXT_FILES[0],
+    target: b?.file ?? CONTEXT_FILES.find((f) => existsSync20(join26(top, f))) ?? CONTEXT_FILES[0],
     stampLine: openLine(head, (/* @__PURE__ */ new Date()).toLocaleDateString("en-CA"))
   };
 }
@@ -14593,7 +15266,7 @@ function cmdContext(ctx, _opts) {
 var systemRemoved = () => new Refusal("cairn system was removed; the project context block replaces docs/cairn/SYSTEM.md", ["/cairn:init writes or refreshes it (cairn context shows where it stands)"]);
 
 // plugins/cairn/cli/src/direction.ts
-var import_yaml3 = __toESM(require_dist(), 1);
+var import_yaml4 = __toESM(require_dist(), 1);
 var BLOCK4 = /```ya?ml[ \t]+cairn-direction[ \t]*\r?\n([\s\S]*?)```/g;
 var VERDICTS = ["aligned", "partial", "missing", "contradicted"];
 var CLASSES = ["pulled-forward", "unplanned", "non-goal-breach", "supporting"];
@@ -14605,7 +15278,7 @@ function parseScorecard(md) {
   if (blocks.length > 1) return { rows: empty(), problems: ["the report has more than one cairn-direction block; keep exactly one"] };
   let doc;
   try {
-    doc = (0, import_yaml3.parse)(blocks[0][1]);
+    doc = (0, import_yaml4.parse)(blocks[0][1]);
   } catch (e) {
     return { rows: empty(), problems: [`cairn-direction YAML does not parse: ${e.message}`] };
   }
@@ -14764,7 +15437,7 @@ function cmdResume(ctx, slug, opts) {
 }
 
 // plugins/cairn/cli/src/commands/hooks.ts
-import { appendFileSync as appendFileSync2, existsSync as existsSync20, readFileSync as readFileSync10, realpathSync as realpathSync3 } from "node:fs";
+import { appendFileSync as appendFileSync2, existsSync as existsSync21, readFileSync as readFileSync10, realpathSync as realpathSync3 } from "node:fs";
 import { dirname as dirname6, isAbsolute as isAbsolute2, join as join28, relative as relative4, resolve as resolve3 } from "node:path";
 
 // plugins/cairn/hooks/mod/guard-rules.ts
@@ -15136,7 +15809,7 @@ function landing(path, cwd) {
   const parts = abs.split("/");
   for (let cut = parts.length; cut >= 1; cut--) {
     const head = parts.slice(0, cut).join("/") || "/";
-    if (!existsSync20(head)) continue;
+    if (!existsSync21(head)) continue;
     const rest = parts.slice(cut).filter((x) => x !== "" && x !== ".");
     if (rest.includes("..")) return void 0;
     return [realpathSync3(head).replace(/\/$/, ""), ...rest].join("/");
@@ -15177,7 +15850,7 @@ function exportPath(envFile = process.env.CLAUDE_ENV_FILE) {
   try {
     const line = `export PATH='${join28(pluginRoot(), "cli", "bin").replaceAll("'", "'\\''")}':"$PATH"
 `;
-    if (existsSync20(envFile) && readFileSync10(envFile, "utf8").includes(line)) return;
+    if (existsSync21(envFile) && readFileSync10(envFile, "utf8").includes(line)) return;
     appendFileSync2(envFile, line);
   } catch {
   }
@@ -15190,7 +15863,7 @@ function hookSessionStart(input) {
   exportPath();
   const ctx = context(input.cwd ?? process.cwd());
   const owed = settleLine(ctx);
-  if (ctx.plan?.dir && existsSync20(join28(ctx.plan.dir, "state.json"))) {
+  if (ctx.plan?.dir && existsSync21(join28(ctx.plan.dir, "state.json"))) {
     const pc = planCtx(ctx);
     const s = loadState(pc.plan.dir);
     if (s.stage === "closed") return startOut("", owed, indexFor(ctx), contextLine(ctx.top));
@@ -15219,7 +15892,7 @@ var ANNOUNCES = [
 ];
 function lastAssistantText(input) {
   if (typeof input.last_assistant_message === "string") return input.last_assistant_message;
-  if (!input.transcript_path || !existsSync20(input.transcript_path)) return "";
+  if (!input.transcript_path || !existsSync21(input.transcript_path)) return "";
   const lines = readFileSync10(input.transcript_path, "utf8").trimEnd().split("\n");
   for (let i = lines.length - 1; i >= 0 && i >= lines.length - 50; i--) {
     try {
@@ -15237,7 +15910,7 @@ function lastAssistantText(input) {
 function hookStop(input) {
   if (input.stop_hook_active) return "";
   const ctx = context(input.cwd ?? process.cwd());
-  if (!ctx.plan?.dir || !existsSync20(join28(ctx.plan.dir, "state.json"))) return "";
+  if (!ctx.plan?.dir || !existsSync21(join28(ctx.plan.dir, "state.json"))) return "";
   const s = loadState(ctx.plan.dir);
   if (s.stage === "closed" || s.paused) return "";
   const text = lastAssistantText(input).trim();
@@ -15257,9 +15930,9 @@ function hookPostEdit(input) {
 function driftFor(file, cwd) {
   const abs = isAbsolute2(file) ? file : resolve3(cwd ?? process.cwd(), file);
   let dir = dirname6(abs);
-  while (!existsSync20(dir) && dirname6(dir) !== dir) dir = dirname6(dir);
+  while (!existsSync21(dir) && dirname6(dir) !== dir) dir = dirname6(dir);
   const ctx = context(dir);
-  if (!ctx.plan?.dir || !existsSync20(join28(ctx.plan.dir, "state.json"))) return "";
+  if (!ctx.plan?.dir || !existsSync21(join28(ctx.plan.dir, "state.json"))) return "";
   const rel = relative4(ctx.top, abs);
   if (rel.startsWith("..") || isAbsolute2(rel)) return "";
   if (isCairnPath(rel) || rel === ".cairn/work" || rel.startsWith(".cairn/work/")) return "";
@@ -15296,7 +15969,7 @@ function driftFor(file, cwd) {
 // plugins/cairn/cli/src/commands/milestone.ts
 import { spawn as spawn3, spawnSync as spawnSync9 } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync as appendFileSync3, closeSync as closeSync5, existsSync as existsSync22, mkdirSync as mkdirSync8, openSync as openSync5, readdirSync as readdirSync10, readSync as readSync3, writeSync as writeSync2 } from "node:fs";
+import { appendFileSync as appendFileSync3, closeSync as closeSync5, existsSync as existsSync23, mkdirSync as mkdirSync8, openSync as openSync5, readdirSync as readdirSync10, readSync as readSync3, writeSync as writeSync2 } from "node:fs";
 import { join as join30 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
@@ -15318,13 +15991,13 @@ function splitMilestone(issues, known, texts, team = "", owned = /* @__PURE__ */
   };
   const heldBy = /* @__PURE__ */ new Map();
   for (const i of issues) if (owned.has(i.key) && !heldBy.has(topOf(i.key))) heldBy.set(topOf(i.key), owned.get(i.key));
-  const loose = (i) => !i.parent && !parents.has(i.key) && !(i.labels ?? []).includes(SPEC_LABEL);
+  const loose2 = (i) => !i.parent && !parents.has(i.key) && !(i.labels ?? []).includes(SPEC_LABEL);
   for (const i of issues) {
     if (forPerson(i) || isDone(i)) continue;
     if (heldBy.has(i.key)) out.push({ key: i.key, reason: `plan ${heldBy.get(i.key)} is already building it` });
-    else if (loose(i) && !heldBy.has(topOf(i.key))) out.push({ key: i.key, reason: "not specced" });
+    else if (loose2(i) && !heldBy.has(topOf(i.key))) out.push({ key: i.key, reason: "not specced" });
   }
-  const buildable = issues.filter((i) => !forPerson(i) && !heldBy.has(topOf(i.key)) && !(loose(i) && !isDone(i)));
+  const buildable = issues.filter((i) => !forPerson(i) && !heldBy.has(topOf(i.key)) && !(loose2(i) && !isDone(i)));
   const loop = findIssueCycle(buildable, [], true);
   if (loop) problems.push(`these tickets wait on each other in a loop: ${loop.join(" \u2192 ")}`);
   const top = topOf;
@@ -15403,7 +16076,7 @@ function briefText(r, stageOf2 = () => void 0) {
 }
 
 // plugins/cairn/cli/src/sessions.ts
-import { closeSync as closeSync4, existsSync as existsSync21, fstatSync as fstatSync2, openSync as openSync4, readdirSync as readdirSync9, readFileSync as readFileSync11, readSync as readSync2, statSync as statSync3 } from "node:fs";
+import { closeSync as closeSync4, existsSync as existsSync22, fstatSync as fstatSync2, openSync as openSync4, readdirSync as readdirSync9, readFileSync as readFileSync11, readSync as readSync2, statSync as statSync3 } from "node:fs";
 import { homedir } from "node:os";
 import { join as join29 } from "node:path";
 var TAIL_BYTES = 64 * 1024;
@@ -15423,7 +16096,7 @@ function tailLines(file, bytes = TAIL_BYTES) {
     if (fd !== void 0) closeSync4(fd);
   }
 }
-var parse6 = (line) => {
+var parse7 = (line) => {
   try {
     const v = JSON.parse(line);
     return typeof v === "object" && v !== null ? v : void 0;
@@ -15444,7 +16117,7 @@ function readLines(lines) {
   let openId;
   let usd2;
   for (const line of lines) {
-    const o = parse6(line);
+    const o = parse7(line);
     if (o === void 0) continue;
     if (o.type === "cost-state" && typeof o.totalCostUSD === "number") usd2 = o.totalCostUSD;
     const content = o.message?.content;
@@ -15479,7 +16152,7 @@ function transcriptOf(sessionId) {
   }
   for (const d of dirs) {
     const f = join29(root, d, `${sessionId}.jsonl`);
-    if (existsSync21(f)) return f;
+    if (existsSync22(f)) return f;
   }
   return void 0;
 }
@@ -15501,7 +16174,7 @@ function agentsOf(transcript) {
     return [];
   }
   return names.flatMap((name) => {
-    const meta = parse6(readFileSync11(join29(dir, name), "utf8"));
+    const meta = parse7(readFileSync11(join29(dir, name), "utf8"));
     if (meta === void 0) return [];
     const finished = meta.finished === true;
     const activity = finished ? void 0 : readTail(join29(dir, name.replace(/\.meta\.json$/, ".jsonl"))).activity;
@@ -15530,7 +16203,7 @@ function readSession(a, nowMs = Date.now()) {
 }
 
 // plugins/cairn/cli/src/commands/milestone.ts
-var USAGE5 = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished [--proofs | --no-proofs] [--slug <slug>]
+var USAGE6 = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished [--proofs | --no-proofs] [--slug <slug>]
   | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | launch <plan> [--run <slug>] [--call "\u2026"] | wait [<slug>] [--timeout <sec>] | land <plan> [--run <slug>]
   | open <plan> [--run <slug>] | feed <log file> (stdin)
   | hold <plan> --why "\u2026" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
@@ -15549,7 +16222,7 @@ function change(ctx, slug, fn) {
 }
 function load(ctx, slug) {
   const dir = dirOf(ctx);
-  const all = existsSync22(dir) ? readdirSync10(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")) : [];
+  const all = existsSync23(dir) ? readdirSync10(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")) : [];
   const pick = slug ?? (all.length === 1 ? all[0] : void 0);
   if (!pick) throw all.length ? new Refusal(`several milestone runs exist: ${all.join(", ")}`, ["name one: cairn milestone status <slug>"]) : new Refusal("no milestone run has been set up in this repo", ['/cairn:milestone "<milestone name>" writes the brief']);
   const text = readText(fileOf(ctx, pick));
@@ -15621,7 +16294,7 @@ function cmdMilestone(ctx, sub, arg, opts, io) {
     case "pr":
       return pullRequest(ctx, arg);
     default:
-      throw new CliError(USAGE5);
+      throw new CliError(USAGE6);
   }
 }
 function create(ctx, opts) {
@@ -16179,7 +16852,7 @@ The user merging it is the sign-off for ${r.milestone}.`, data: { url, draft, ti
 }
 
 // plugins/cairn/cli/src/main.ts
-var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "ready", "clear", "unproven", "failed", "blocks-milestone", "plan-only", "fresh", "read", "dry-run"]);
+var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "visual", "ready", "clear", "unproven", "failed", "blocks-milestone", "plan-only", "fresh", "read", "dry-run"]);
 var REPEATABLE = /* @__PURE__ */ new Set(["where", "for"]);
 function parseArgs(argv, cwd = process.cwd()) {
   const pos = [];
@@ -16190,11 +16863,11 @@ function parseArgs(argv, cwd = process.cwd()) {
       pos.push(a);
       continue;
     }
-    const [name, inline] = a.slice(2).split(/=(.*)/s, 2);
+    const [name, inline2] = a.slice(2).split(/=(.*)/s, 2);
     if (BOOLEAN.has(name)) opts[name] = true;
     else {
-      if (inline === void 0 && i + 1 >= argv.length) throw new CliError(`--${name} needs a value`);
-      const v = inline ?? argv[++i];
+      if (inline2 === void 0 && i + 1 >= argv.length) throw new CliError(`--${name} needs a value`);
+      const v = inline2 ?? argv[++i];
       const prev = opts[name];
       opts[name] = REPEATABLE.has(name) && typeof prev === "string" ? `${prev}
 ${v}` : v;
@@ -16218,8 +16891,9 @@ ${v}` : v;
   }
   return { pos, opts };
 }
-var USAGE6 = `cairn: plan state for the agent-driven lifecycle. See references/cli.md.
-  next | status [--all] [--json [--full]] | new <slug> --title "\u2026" [--level \u2026] [--proofs | --no-proofs] [--notes <file> | --notes -] [--from <branch> | --after <plan>] | product init | decide "<q>" "<a>" [--why] | decide --file <path>
+var USAGE7 = `cairn: plan state for the agent-driven lifecycle. See references/cli.md.
+  next | status [--all] [--json [--full]] | new <slug> --title "\u2026" [--level \u2026] [--proofs | --no-proofs] [--visual] [--notes <file> | --notes -] [--from <branch> | --after <plan>] | product init | decide "<q>" "<a>" [--why] | decide --file <path>
+  visual [on | off [--note "\u2026"] | build] (the visual brief: a page of drawings to approve the PRD from)
   approve prd | pr body|open|not-done | level mvp|standard|polished [--human] | advance [--to <stage>] | plan load [--replan] [--plan-only] | ready
   prove [<id>...] [--task <id>] [--here] [--unproven] [--failed] | prove load | prove list | prove judge <id> pass|fail | prove add <id> --covers \u2026 --run "\u2026" --files \u2026 [--corrects <wrong-id>]
   task start|step|done|merge <id> | task brief <id> [--role build|review|security|fix] [--again] | task report <id> <path> | review record <task-id|branch> <path> | test | step <name> [--count N] | phase finish | evidence verify|review pass|fail | evidence phase | drift ack <path>|--all
@@ -16332,13 +17006,15 @@ function dispatch(argv, cwd, stdin) {
       return cmdLinear(ctx(), a, b, opts);
     case "milestone":
       return cmdMilestone(ctx(), a, b, opts);
+    case "visual":
+      return cmdVisual(ctx(), a, opts);
     case void 0:
     case "help":
     case "--help":
-      return { message: USAGE6 };
+      return { message: USAGE7 };
     default:
       throw new CliError(`unknown command "${cmd}"
-${USAGE6}`);
+${USAGE7}`);
   }
 }
 function readStdin() {

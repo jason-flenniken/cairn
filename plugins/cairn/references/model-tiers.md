@@ -26,8 +26,9 @@ Opus builds a task only when the plan marks it (`model: opus` with a `model_reas
 | acceptance-checker (MVP and Polished; at Standard the branch review covers it) | sonnet | default |
 | proof-writer | sonnet (opus at Polished) | medium (high at Polished) |
 | visual-checker | sonnet | default |
+| visual-writer (only with the visual brief on) | sonnet | default |
 | recorder | sonnet | low |
-| prd-writer, plan-writer | opus | default |
+| prd-writer, plan-writer | opus (sonnet when the prd-writer adds only the approach) | default |
 | linear-sender | haiku | low |
 | branch-reviewer | `branchReviewer` in `cairn status --json` (opus at Polished; at Standard opus only for a complex task or 10 or more tasks, else sonnet) | high |
 | plan-reviewer (Polished plans only) | sonnet | default |

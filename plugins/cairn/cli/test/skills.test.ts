@@ -36,6 +36,7 @@ const SUBCOMMANDS = [
   'merge-check',
   'context',
   'milestone',
+  'visual',
 ];
 
 type Skill = { name: string; allowedTools: string[] };

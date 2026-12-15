@@ -4,6 +4,7 @@ import { STEPS, STEP_CLEAR } from '../types.ts';
 import { now, readText, Refusal } from '../util.ts';
 import { mutate, planCtx, planFile, type Opts, type Result } from '../shared.ts';
 import { prdApprovalProblems } from './stages.ts';
+import { VISUAL_FIX, visualProblems } from './visual.ts';
 
 const NAME = /^[a-z-]{1,20}$/;
 const COUNT = /^\d{1,6}$/;
@@ -28,9 +29,12 @@ export function cmdStep(ctx: Ctx, name: string | undefined, opts: Opts): Result 
       throw new Refusal(`${NAME.test(name) ? `"${name}"` : 'that name'} is not a step at ${s.stage}; valid steps: ${list}`);
     // The user is asked to approve once the step is `approving`, so a PRD that approval would refuse goes back first.
     if (s.stage === 'prd' && name === 'approving' && !s.approvals.prd) {
-      const problems = prdApprovalProblems(s, readText(planFile(pc, 'prd.md')));
-      if (problems.length) throw new Refusal(`prd.md is not ready to approve: ${problems.join('; ')}`, ['fix prd.md, then run `cairn step approving` again']);
+      const md = readText(planFile(pc, 'prd.md'));
+      const problems = prdApprovalProblems(pc, s, md);
+      const undrawn = visualProblems(pc, s, md);
+      if (problems.length) throw new Refusal(`prd.md is not ready to approve: ${problems.join('; ')}`, [...(problems.length > undrawn.length ? ['fix prd.md'] : []), ...(undrawn.length ? [VISUAL_FIX] : []), 'then run `cairn step approving` again']);
     }
+    if (s.stage === 'prd' && name === 'drawing' && !s.visual?.on) throw new Refusal('the visual brief is off for this plan', ['turn it on first: cairn visual on']);
     s.step = { stage: s.stage, name, ...(count !== undefined ? { count: Number(count) } : {}), at: now() };
     log(s, 'step', `${name}${count !== undefined ? ` (${count})` : ''}`);
     return { message: `Step at ${s.stage}: ${name}${count !== undefined ? ` (${count})` : ''}.`, data: { step: s.step } };

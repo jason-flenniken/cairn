@@ -27,12 +27,13 @@ export interface PrReport {
   draft: boolean;
 }
 
-/** Decisions the run made alone (`cairn decide "Assumed: …"`), as `question → answer`. */
-function assumed(decisions: string | undefined): string[] {
-  const out: string[] = [];
-  const re = /^### \d+\. Assumed: (.+)\n\*\*Decision:\*\* (.+)$/gm;
-  for (let m = re.exec(decisions ?? ''); m; m = re.exec(decisions ?? '')) out.push(`${m[1].trim()} → ${m[2].trim()}`);
-  return out;
+/**
+ * Decisions the run made alone (`cairn decide "Assumed: …"`), and where the plan left the approach the user approved
+ * (`cairn decide "Departs from the approach: …"`), as `question → answer`.
+ */
+function madeAlone(decisions: string | undefined): string[] {
+  const re = /^### \d+\. (Assumed|Departs from the approach): (.+)\n\*\*Decision:\*\* (.+)$/gm;
+  return [...(decisions ?? '').matchAll(re)].map((m) => `${m[1]}: ${m[2].trim()} → ${m[3].trim()}`);
 }
 
 export function prReport(pc: PlanCtx, s: State): PrReport {
@@ -61,7 +62,7 @@ export function prReport(pc: PlanCtx, s: State): PrReport {
     ...(total ? [`Proofs: ${proofs.length ? `${proofs.length} problem${proofs.length === 1 ? '' : 's'} (see Not done)` : `all ${total} green`}`] : []),
     `Review: ${review?.result === 'pass' ? `passed${review.blocking ? `, ${review.blocking} blocking open` : ', nothing blocking'}` : 'not passed'}`,
   ];
-  const calls = [...(s.calls ?? []).map((c) => `${c.what} — ${c.why}`), ...assumed(readText(planFile(pc, 'decisions.md'))).map((a) => `Assumed: ${a}`)];
+  const calls = [...(s.calls ?? []).map((c) => `${c.what} — ${c.why}`), ...madeAlone(readText(planFile(pc, 'decisions.md')))];
   return { done, calls, notDone, draft: notDone.length > 0 };
 }
 
