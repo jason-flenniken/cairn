@@ -8583,8 +8583,8 @@ ${r.stderr ?? ""}`.split("\n").map((l) => l.trim()).filter(Boolean);
   const output = lines.join("\n");
   if (r.error?.code === "ETIMEDOUT")
     return { ok: false, ran: true, timedOut: true, cmd, tail: `timed out after ${minutes} min (testTimeoutMinutes); the suite was stopped`, output };
-  const after = testInput(cwd);
-  if (before !== after)
+  const after2 = testInput(cwd);
+  if (before !== after2)
     return { ok: false, ran: true, cmd, tail: "the checkout changed while the tests ran (a commit, checkout or edit), so the result belongs to no single commit; run again", output };
   return { ok: r.status === 0, ran: !r.error, cmd, tail: testSummary(lines) ?? `exit ${r.status}`, output, head: before?.split("\n")[0] };
 }
@@ -9318,8 +9318,8 @@ function buildBoard(input) {
     return { key: b, slug: o.slug, stage: o.stage, branch: o.state.branch };
   };
   const alongsideOf = (blockers) => {
-    const after = blockers.map(alongsideBlocker);
-    return after.length && after.every((a) => !!a) ? after : void 0;
+    const after2 = blockers.map(alongsideBlocker);
+    return after2.length && after2.every((a) => !!a) ? after2 : void 0;
   };
   const openBlockers = (i) => linearOrder(effectiveBlockers(i, lookup, depends2).filter((b) => !isDone(lookup.get(b))));
   const statusOf2 = (i) => {
@@ -9333,8 +9333,8 @@ function buildBoard(input) {
     if (isDone(i)) return { ...base3, status: "done", blockedBy: [] };
     if (owner) return { ...base3, status: "in plan", plan: { slug: owner.slug, stage: owner.stage, progress: progress3.get(owner.slug)?.get(i.key) ?? "not started" } };
     if (!blockers.length) return { ...base3, status: "ready" };
-    const after = alongsideOf(blockers);
-    return after ? { ...base3, status: "alongside", after } : { ...base3, status: "blocked" };
+    const after2 = alongsideOf(blockers);
+    return after2 ? { ...base3, status: "alongside", after: after2 } : { ...base3, status: "blocked" };
   };
   const childOf = new Set(snap.issues.map((i) => i.parent).filter((p) => !!p && byKey.has(p)));
   const parents = new Set(snap.issues.filter((i) => childOf.has(i.key)).map((i) => i.key));
@@ -9382,11 +9382,11 @@ function buildBoard(input) {
       const outsideBlockers2 = k.blockedBy.map((b) => b.key).filter((b) => !inside.has(b));
       const real2 = outsideBlockers2.filter((b) => !alongsideBlocker(b));
       if (real2.length) return { k, status: "blocked", after: [], real: real2 };
-      const after2 = outsideBlockers2.map(alongsideBlocker).filter((a) => !!a);
-      return { k, status: after2.length ? "alongside" : "ready", after: after2, real: real2 };
+      const after3 = outsideBlockers2.map(alongsideBlocker).filter((a) => !!a);
+      return { k, status: after3.length ? "alongside" : "ready", after: after3, real: real2 };
     });
     const state = kids.some((k) => k.status === "in plan") ? "active" : !open.length ? "done" : view2.every((v) => v.status === "ready") ? "ready" : view2.every((v) => v.status === "ready" || v.status === "alongside") ? "alongside" : "waiting";
-    const after = state === "alongside" ? uniqueAfter(view2.flatMap((v) => v.after)) : void 0;
+    const after2 = state === "alongside" ? uniqueAfter(view2.flatMap((v) => v.after)) : void 0;
     const outside = [...reach([...inside])].filter((k) => !inside.has(k));
     return {
       key: p,
@@ -9398,7 +9398,7 @@ function buildBoard(input) {
       state,
       waitsOn: linearOrder((state === "waiting" ? view2.flatMap((v) => v.real) : open.flatMap((k) => k.blockedBy.map((b) => b.key))).filter((b) => !inside.has(b))),
       unblocks: outside.length,
-      ...after ? { after } : {}
+      ...after2 ? { after: after2 } : {}
     };
   };
   const count = (xs) => ({ total: xs.length, done: xs.filter((x) => x.status === "done").length, inPlan: xs.filter((x) => x.status === "in plan").length, ready: xs.filter((x) => x.status === "ready").length, alongside: xs.filter((x) => x.status === "alongside").length, blocked: xs.filter((x) => x.status === "blocked").length });
@@ -10919,7 +10919,7 @@ function loadSnapshot(ctx, project) {
 }
 var FULL_READ_DAYS = 3;
 var blockedText = (x) => `blocked by ${x.blockedBy.map((b) => b.where ? `${b.key} [${b.where}]` : b.key).join(", ")}`;
-var alongsideText = (after) => `alongside ${after.map((a) => `${a.key} (plan ${a.slug}, ${a.stage})`).join(", ")}`;
+var alongsideText = (after2) => `alongside ${after2.map((a) => `${a.key} (plan ${a.slug}, ${a.stage})`).join(", ")}`;
 var issueLine = (x, indent) => `${indent}${x.status === "done" ? "\u2713" : x.status === "in plan" ? "\u25B8" : x.status === "ready" ? "\u25CB" : x.status === "alongside" ? "\u21C9" : "\u2717"} ${x.key} ${x.title}${x.plan ? `: ${x.plan.slug} (${x.plan.stage}, ${x.plan.progress})` : ""}${x.status === "blocked" ? `: ${blockedText(x)}` : ""}${x.status === "alongside" ? `: ${alongsideText(x.after ?? [])}` : ""}`;
 function board(ctx, opts) {
   const snap = loadSnapshot(ctx, typeof opts.project === "string" ? opts.project : void 0);
@@ -12705,7 +12705,18 @@ var LATE = ["verify", "review", "ship"];
 var DEFAULT_PARALLEL = 3;
 var rows = (x) => Array.isArray(x) ? x.filter((v) => v !== null && typeof v === "object") : [];
 var time = (x) => typeof x === "string" ? Date.parse(x) : NaN;
-var tasksIn = (p) => rows(p.phases).flatMap((ph) => rows(ph.tasks));
+var phasesIn = (p) => rows(p.phases);
+var after = (t) => (Array.isArray(t.blockedBy) ? t.blockedBy : []).filter((b) => typeof b === "string");
+function phasesBefore(p, index) {
+  const phases = phasesIn(p);
+  let from = index;
+  while (from > 0 && phases[from]?.overlap) from--;
+  return phases.slice(0, from);
+}
+var ordered = (p) => phasesIn(p).flatMap((ph, i) => {
+  const earlier = phasesBefore(p, i).flatMap((x) => rows(x.tasks)).map((t) => t.id ?? "");
+  return rows(ph.tasks).map((t) => ({ t, after: [...after(t), ...earlier] }));
+});
 var sorted = (xs) => [...xs].sort((a, b) => a - b);
 function quantile(xs, p) {
   if (xs.length === 0) return NaN;
@@ -12716,8 +12727,8 @@ function quantile(xs, p) {
 }
 function timeline(p) {
   const stages = rows(p.stageHistory);
-  const tasks = tasksIn(p);
-  const marks = sorted([...rows(p.log).map((e) => time(e.at)), ...stages.map((h) => time(h.at)), ...tasks.flatMap((t) => [time(t.startedAt), time(t.doneAt)])].filter((x) => !Number.isNaN(x)));
+  const tasks = ordered(p);
+  const marks = sorted([...rows(p.log).map((e) => time(e.at)), ...stages.map((h) => time(h.at)), ...tasks.flatMap(({ t }) => [time(t.startedAt), time(t.doneAt)])].filter((x) => !Number.isNaN(x)));
   const gaps = [];
   for (let i = 1; i < marks.length; i++) {
     const ms = marks[i] - marks[i - 1];
@@ -12731,7 +12742,7 @@ function timeline(p) {
     at,
     // Ship ends with the pull request open.
     end: at.learn ?? at.closed ?? NaN,
-    tasks: tasks.map((t) => ({ id: t.id ?? "", size: t.complexity ?? "standard", after: Array.isArray(t.blockedBy) ? t.blockedBy : [], start: clock(time(t.startedAt)), done: clock(time(t.doneAt)) })),
+    tasks: tasks.map(({ t, after: after2 }) => ({ id: t.id ?? "", size: t.complexity ?? "standard", after: after2, start: clock(time(t.startedAt)), done: clock(time(t.doneAt)) })),
     clock,
     last: marks.at(-1) ?? NaN
   };
@@ -12924,9 +12935,15 @@ function readyRow(r, ctx) {
   return { ready, ...error ? { readyError: error } : {}, needsUser: ready !== void 0 || asked, ...pc ? { maxParallel: pc.cfg.maxParallel } : {} };
 }
 var reviewedTasks = (s) => allTasks(s).filter((t) => taskReviewOf(t.startedAt ? t : { ...t, level: levelOf(s), lean: levelOf(s) === "standard" }).review).map((t) => t.id);
-function historyByLevel(rows2, maxParallel) {
+function historyByLevel(rows2, ctx) {
   const levels = new Set(rows2.filter((r) => r.state.stage !== "closed" && r.state.track === "feature").map((r) => levelOf(r.state)));
   if (!levels.size) return void 0;
+  let maxParallel;
+  try {
+    maxParallel = loadConfig(ctx.top, ctx.mainRoot).maxParallel;
+  } catch {
+    maxParallel = void 0;
+  }
   const finished = finishedPlans(rows2.map((r) => r.state));
   const found = [...levels].flatMap((level) => {
     const h = historyOf(finished, level, maxParallel);
@@ -12961,7 +12978,7 @@ function statusOf(ctx, opts) {
     next: ${nextFor(r.state).text}${r.worktree ? "" : " (not checked out)"}`) : ["No plans yet. Start one with /cairn:new."];
     const openSuggestions2 = openSuggestionCount(ctx);
     const check2 = unsettledText(due3);
-    const history = historyByLevel(rows2, loadConfig(ctx.top, ctx.mainRoot).maxParallel);
+    const history = historyByLevel(rows2, ctx);
     return { message: `${active.length} active plan(s).
 ${lines.join("\n")}${check2 ? `
 ${check2} Follow: ${procedurePath("linear-settle")}` : ""}`, data: { plans: shown.map((r) => ({ ...r, state: opts.full ? r.state : slimRow(r.state), next: nextFor(r.state), stepText: stepText(r.state), level: levelOf(r.state), levelLabel: levelLabel(r.state), timing: stageTimes(r.state), ...linearRowFields(r.state), openSuggestions: openSuggestions2, ...r.state.stage === "closed" ? {} : { reviewed: reviewedTasks(r.state) }, ...readyRow(r, ctx) })), ...history ? { history } : {}, modActive: modIsActive(ctx), openSuggestions: openSuggestions2, ...settleData(due3) } };
@@ -13194,16 +13211,16 @@ function memoryIndex(root, plansOf) {
 var removed = (what) => new Refusal(`${what} was removed; the changelog in ${OVERVIEW_REL} replaces it.`);
 function refreshMemory(root, ctx) {
   const before = readText(join21(root, OVERVIEW_REL));
-  const after = renderChangelog(root, planEntries(ctx));
-  if (before === after) return [];
-  writeText(join21(root, OVERVIEW_REL), after);
+  const after2 = renderChangelog(root, planEntries(ctx));
+  if (before === after2) return [];
+  writeText(join21(root, OVERVIEW_REL), after2);
   return [OVERVIEW_REL];
 }
 function refreshUsage(root) {
   const before = readText(join21(root, USAGE_REL));
-  const after = renderUsage(root);
-  if (before === after) return [];
-  writeText(join21(root, USAGE_REL), after);
+  const after2 = renderUsage(root);
+  if (before === after2) return [];
+  writeText(join21(root, USAGE_REL), after2);
   return [USAGE_REL];
 }
 function writeMemory(pc, s) {
@@ -13936,9 +13953,9 @@ function teardownDevStacks(worktree, bin) {
 }
 var hasDevStack = (worktree) => STACKS.some((s) => existsSync16(join23(worktree, s.marker)));
 var q = (x) => `'${x.replace(/'/g, `'\\''`)}'`;
-function teardownInBackground(worktree, after, bin) {
+function teardownInBackground(worktree, after2, bin) {
   const stops = STACKS.filter((s) => existsSync16(join23(worktree, s.marker))).map((s) => `(cd ${q(worktree)} && ${[bin ? bin(s.cmd[0]) : s.cmd[0], ...s.cmd.slice(1)].map(q).join(" ")}) >/dev/null 2>&1`);
-  const script = [...stops, ...after.map((c) => `${c.map(q).join(" ")} >/dev/null 2>&1`)].join("; ");
+  const script = [...stops, ...after2.map((c) => `${c.map(q).join(" ")} >/dev/null 2>&1`)].join("; ");
   spawn2("sh", ["-c", script], { detached: true, stdio: "ignore" }).unref();
 }
 
@@ -14243,9 +14260,9 @@ function startReady(pc) {
       lines.push(`Could not start ${t.id}: ${e.message}`);
     }
   }
-  const after = loadState(pc.plan.dir);
-  const running = allTasks(after).filter((x) => x.status === "in_progress" && x.substep !== "blocked" && !started.includes(x.id));
-  const next2 = after.paused ? 'Next: the plan is paused: start nothing new (procedures/execute-cases.md, "The plan is paused")' : started.length ? `Next: dispatch an implementer for each Start line (its model and effort, "Build \xB7 <task name>", prompt "Brief: <path>. Plugin root: <root>."), in one message` : after.stage === "execute" && running.length ? "Next: wait for the running tasks (end the turn, no message)" : "Next: cairn next --json";
+  const after2 = loadState(pc.plan.dir);
+  const running = allTasks(after2).filter((x) => x.status === "in_progress" && x.substep !== "blocked" && !started.includes(x.id));
+  const next2 = after2.paused ? 'Next: the plan is paused: start nothing new (procedures/execute-cases.md, "The plan is paused")' : started.length ? `Next: dispatch an implementer for each Start line (its model and effort, "Build \xB7 <task name>", prompt "Brief: <path>. Plugin root: <root>."), in one message` : after2.stage === "execute" && running.length ? "Next: wait for the running tasks (end the turn, no message)" : "Next: cairn next --json";
   return { message: [...lines, next2].join("\n"), started, next: next2 };
 }
 
@@ -14332,9 +14349,9 @@ ${rest}` : mine;
 var list3 = (xs) => xs.length ? xs.map((x) => `- ${x.replace(/\s*\n\s*/g, " ")}`) : ["- None"];
 function prBody(pc, s) {
   const r = prReport(pc, s);
-  let after = [];
+  let after2 = [];
   try {
-    after = crossPlanBlockers(pc.ctx, s);
+    after2 = crossPlanBlockers(pc.ctx, s);
   } catch {
   }
   const built = (sections(readText(planFile(pc, "RECORD.md")) ?? "").get("what was built") ?? "").trim();
@@ -14352,7 +14369,7 @@ function prBody(pc, s) {
     ...list3(r.notDone),
     "",
     ...moved.length ? [`## Moved out of this pass (${moved.length})`, ...list3(moved), "", "Too big for a polish pass: kept as follow-ups (filed in Linear when the repo uses it).", ""] : [],
-    ...after.length ? [`**Merge after:** ${after.join("; ")}`, ""] : [],
+    ...after2.length ? [`**Merge after:** ${after2.join("; ")}`, ""] : [],
     r.draft ? "This is a draft because something above is not done. Merge it as it is, or send it back with notes." : "Everything the PRD asked for is done and green. Merging is your sign-off.",
     "",
     `Plan: \`${s.slug}\` \xB7 record: \`RECORD.md\` in the plan folder`,
@@ -15315,7 +15332,7 @@ function splitMilestone(issues, known, texts, team = "", owned = /* @__PURE__ */
   const plans = groups.map((g) => {
     const head = byKey.get(g);
     const members = buildable.filter((i) => top(i.key) === g);
-    const after = /* @__PURE__ */ new Set();
+    const after2 = /* @__PURE__ */ new Set();
     const waitsOn = /* @__PURE__ */ new Set();
     for (const leaf of members.filter((i) => !parents.has(i.key) && !isDone(i)))
       for (const b of effectiveBlockers(leaf, byKey)) {
@@ -15323,28 +15340,28 @@ function splitMilestone(issues, known, texts, team = "", owned = /* @__PURE__ */
         if (isDone(blocker)) continue;
         const group = mine.has(b) && blocker && !forPerson(blocker) ? top(b) : void 0;
         if (group === g) continue;
-        if (group && building.has(group)) after.add(group);
+        if (group && building.has(group)) after2.add(group);
         else if (!group || heldBy.has(group) || issues.some((i) => top(i.key) === group && !parents.has(i.key) && !isDone(i))) waitsOn.add(b);
       }
     let slug = planSlugFor(g, head.title);
     for (let n2 = 2; taken.has(slug); n2++) slug = `${planSlugFor(g, head.title).slice(0, 37)}-${n2}`;
     taken.add(slug);
-    return { slug, ...parents.has(g) ? { epic: g } : {}, title: head.title, issues: members.map((i) => i.key), after: [...after], waitsOn: [...waitsOn] };
+    return { slug, ...parents.has(g) ? { epic: g } : {}, title: head.title, issues: members.map((i) => i.key), after: [...after2], waitsOn: [...waitsOn] };
   });
   const slugOf = new Map(groups.map((g, n2) => [g, plans[n2].slug]));
   for (const p of plans) p.after = p.after.map((g) => slugOf.get(g));
-  const ordered = [];
+  const ordered2 = [];
   const left = [...plans];
   while (left.length) {
-    const at = left.findIndex((p) => p.after.every((a) => ordered.some((o) => o.slug === a)));
+    const at = left.findIndex((p) => p.after.every((a) => ordered2.some((o) => o.slug === a)));
     if (at < 0) {
       problems.push(`these epics wait on each other's parts, so neither can go first: ${left.map((p) => p.epic ?? p.issues[0]).join(", ")}. Move the sub-issue that causes it, or narrow the link (/cairn:spec)`);
-      ordered.push(...left);
+      ordered2.push(...left);
       break;
     }
-    ordered.push(...left.splice(at, 1));
+    ordered2.push(...left.splice(at, 1));
   }
-  return { plans: ordered, out, problems };
+  return { plans: ordered2, out, problems };
 }
 function planChain(plans) {
   const depth = /* @__PURE__ */ new Map();
@@ -15796,8 +15813,8 @@ function lanesOf(r, rows2, sessions = /* @__PURE__ */ new Map()) {
     const session = sessions.get(p.slug);
     if (s && row?.worktree) return s.paused ? { ...base3, ...at, where: "held", why: "the plan is paused" } : { ...base3, ...at, where: "running", ...session ? { session } : {} };
     if (p.waitsOn.length) return { ...base3, where: "waiting", on: p.waitsOn };
-    const after = p.after.filter((a) => !landedBy.has(a));
-    return after.length ? { ...base3, where: "waiting", on: after } : { ...base3, where: "canStart" };
+    const after2 = p.after.filter((a) => !landedBy.has(a));
+    return after2.length ? { ...base3, where: "waiting", on: after2 } : { ...base3, where: "canStart" };
   });
 }
 function rowsOf(ctx) {

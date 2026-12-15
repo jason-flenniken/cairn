@@ -19,6 +19,8 @@ const now = atom({ plugin: 'cairn', key: 'now' } as const, 0)
 const TICK_MS = 1_000
 const FEED_KEPT = 200
 const KEEP_ENDED_MS = 180_000
+/** How many of the newest cards keep a finished agent that had a brief, whatever its age. */
+const BRIEFED_KEPT = 60
 /** How long a finished card stays on the Now tab; History keeps it after that. */
 export const LINGER_MS = { done: 30_000, failed: 30_000 }
 const ACTIVE = ['running', 'pending', 'waiting']
@@ -243,7 +245,8 @@ export function turnComplete($: EngineInterface, e: Complete): Promise<void> {
     const cost = e.usage?.model === undefined ? undefined : estimateUsd(e.usage.model, e.usage)
     await update($, agents, list =>
       list
-        .filter(c => c.status === 'working' || c.endedAt === undefined || t - c.endedAt < KEEP_ENDED_MS)
+        // An agent on a task may be asked to go on long after it ended, and its task's view lists it: the last ones stay.
+        .filter((c, i, all) => c.status === 'working' || c.endedAt === undefined || t - c.endedAt < KEEP_ENDED_MS || (c.brief !== undefined && i >= all.length - BRIEFED_KEPT))
         .map(c => (c.agentId === id ? { ...c, status: ok ? 'done' : 'failed', endedAt: t, durationMs, tokens, tokensLive: undefined, usd: cost ?? c.usd, action: undefined, call: undefined, lastCall: c.call ?? c.lastCall } : c)),
     )
     const size = tokens === undefined ? '' : ` · ${tokenCount(tokens)}`

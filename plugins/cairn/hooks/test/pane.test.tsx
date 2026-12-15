@@ -1059,7 +1059,7 @@ describe('tabs and the Now view (FR-01..FR-06, FR-19)', () => {
     const ui = await mount($, 'terminal')
     await spawn($, ['agent-1'])
     await clock.advance(1_000)
-    expect(await drawn(ui)).not.toMatch(/suggestion|follow-up|Core|Polish/)
+    expect(await drawn(ui)).not.toMatch(/suggestion|follow-up|Polish/)
     await ui.unmount()
   })
 

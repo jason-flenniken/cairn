@@ -128,21 +128,110 @@ describe('the Now tab while building', () => {
     await ui.unmount()
   })
 
-  test('a task with no review of its own shows none; fixing names the round; blocked is red', async ($, on) => {
+  test('a task with no review of its own shows none; fixing names the round', async ($, on) => {
     const tasks = [
       task('a', 'A', { status: 'in_progress', substep: 'implementing' }),
       task('b', 'B', { status: 'in_progress', substep: 'fixing', fixRound: 2 }),
-      task('c', 'C', { status: 'in_progress', substep: 'blocked' }),
     ]
-    world(on, { rows: [{ ...row(building(tasks), WT), reviewed: ['b', 'c'] }] })
+    world(on, { rows: [{ ...row(building(tasks), WT), reviewed: ['b'] }] })
     await start($, WT)
     const ui = await mount($, 'terminal')
     const steps = async (id: string) => (await keyed(ui, `task:${id}`)).find(l => l.key.endsWith(':steps'))!.text
     expect(await steps('a')).toContain('● build ── ○ merge')
     expect(await steps('b')).toContain('✓ build ── ● fix, round 2 ── ○ merge')
-    expect(await steps('c')).toContain('✗ blocked ── ○ review ── ○ merge')
-    const border = (await ui.findAll({ type: 'Text' })).find((t: any) => t.text.startsWith('╭ C '))
-    expect(border.props.color).toBe('red')
+    await ui.unmount()
+  })
+
+  const ASIDE = [
+    task('a', 'Cart', { status: 'in_progress', substep: 'implementing', startedAt: ago(5) }),
+    task('b', 'Payments', { status: 'in_progress', substep: 'blocked', startedAt: ago(200) }),
+    task('c', 'Receipts', { blockedBy: ['b'] }),
+  ]
+
+  test('a task set aside is a line, not a running card, and what waits on it is left out', async ($, on) => {
+    world(on, { rows: [row(building(ASIDE), WT)] })
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    const text = await oneLine(ui)
+    expect(text).toMatch(/✗ Payments +set aside/)
+    expect(text).toMatch(/○ Receipts +left out: needs Paym/)
+    expect(text).toContain('╭ Cart ')
+    expect(text).not.toContain('╭ Payments')
+    await ui.press({ key: 'task:b' })
+    expect(await oneLine(ui)).toContain('set aside: this run goes on without it')
+    await ui.unmount()
+  })
+
+  test('after Build, a task set aside does not keep the tasks on the tab', async ($, on) => {
+    const tasks = [{ ...ASIDE[0], status: 'done', doneAt: ago(1) }, ASIDE[1], ASIDE[2]] as Record<string, unknown>[]
+    world(on, { rows: [row(building(tasks, { stage: 'verify' }), WT)] })
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    const text = await oneLine(ui)
+    expect(text).toContain('╭ Main session')
+    expect(text).not.toContain('Payments')
+    await ui.unmount()
+  })
+
+  test('a task in a later phase waits on the phase before it, unless its phase may overlap', async ($, on) => {
+    const phases = (overlap: boolean) => [
+      { id: 'p1', name: 'Core', status: 'in_progress', tasks: [task('a', 'Cart', { status: 'in_progress' })] },
+      { id: 'p2', name: 'Edges', status: 'pending', ...(overlap ? { overlap: true } : {}), tasks: [task('b', 'Docs')] },
+    ]
+    const { w, clock } = world(on, { rows: [row(building([], { phases: phases(false) }), WT)] })
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    expect(await oneLine(ui)).toMatch(/○ Docs +waits on Core/)
+    w.rows = [row(building([], { phases: phases(true) }), WT)]
+    w.mtimes.set('/repo/.git/refs/heads/feature', 2)
+    await clock.advance(2_000)
+    expect(await oneLine(ui)).toMatch(/○ Docs +next/)
+    await ui.unmount()
+  })
+
+  test('a night with nobody at work does not make a task long', async ($, on) => {
+    const log = [{ at: ago(845), event: 'task started', detail: 'Cart' }, { at: ago(840), event: 'paused' }, { at: ago(3), event: 'resumed' }]
+    const { w } = world(on, { rows: [row(building([complex('a', 'Cart', { status: 'in_progress', substep: 'implementing', startedAt: ago(845) })], { log, stageHistory: [{ stage: 'execute', at: ago(846) }] }), WT)] })
+    w.history = HISTORY
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    const text = await oneLine(ui)
+    expect(text).toContain('8m · usually 9–24m')
+    expect(text).not.toContain('running long')
+    await ui.press({ key: 'task:a' })
+    expect(await oneLine(ui)).toContain('build 8m so far')
+    await ui.unmount()
+  })
+
+  test('a task\'s steps leave out those of one whose name starts the same', async ($, on) => {
+    const log = [
+      { at: ago(50), event: 'task started', detail: 'Cart (mobile)' }, { at: ago(30), event: 'task reviewing', detail: 'Cart (mobile)' },
+      { at: ago(10), event: 'task started', detail: 'Cart' }, { at: ago(4), event: 'task fixing', detail: 'Cart (attempt 1): the total' },
+    ]
+    world(on, { rows: [row(building([
+      task('a', 'Cart', { status: 'in_progress', substep: 'fixing', fixRound: 1, startedAt: ago(10) }), task('b', 'Cart (mobile)', { status: 'in_progress', startedAt: ago(50) }),
+    ], { log }), WT)] })
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    await ui.press({ key: 'task:a' })
+    expect(await oneLine(ui)).toContain('STEPS build 6m fix 4m so far')
+    await ui.unmount()
+  })
+
+  test('an agent asked to go on long after it ended is shown at work on its task again', async ($, on) => {
+    const { clock } = world(on, { rows: [row(building([task('a', 'Cart', { status: 'in_progress', startedAt: ago(5) })]), WT)] })
+    spawns(on)
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    await $.agent.spawn({ prompt: brief('a-build'), description: 'Build · Cart', subagentType: 'cairn:implementer' })
+    await $.turn.complete({ agentId: 'agent-1', turnId: 't1', reason: 'answer', answer: 'done' } as never)
+    expect(await oneLine(ui)).toContain('no agent working')
+    await clock.advance(200_000)
+    await $.agent.spawn({ prompt: 'Look around', description: 'Look around', subagentType: 'Explore' })
+    await $.turn.complete({ agentId: 'agent-2', turnId: 't2', reason: 'answer', answer: 'done' } as never)
+    await $.turn.start({ agentId: 'agent-1', text: 'go on', turnId: 't3' } as never)
+    await clock.advance(1_000)
+    expect(await oneLine(ui)).not.toContain('no agent working')
     await ui.unmount()
   })
 

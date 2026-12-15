@@ -2,7 +2,7 @@
 // learned from the repository's finished plans. The CLI builds the history (`historyOf`, sent once with `status --all
 // --json`) and the pane reads it against the clock (`planRange`, `usualTime`), so this file imports nothing.
 
-export type EstTask = { id?: string; name?: string; status?: string; complexity?: string; startedAt?: string; doneAt?: string; blockedBy?: unknown }
+export type EstTask = { id?: string; name?: string; status?: string; complexity?: string; startedAt?: string; doneAt?: string; blockedBy?: unknown; substep?: string }
 export type EstPlan = {
   slug?: string
   track?: string
@@ -46,7 +46,38 @@ const DEFAULT_PARALLEL = 3
 
 const rows = <T>(x: unknown): T[] => (Array.isArray(x) ? (x.filter(v => v !== null && typeof v === 'object') as T[]) : [])
 const time = (x: unknown) => (typeof x === 'string' ? Date.parse(x) : NaN)
-const tasksIn = (p: EstPlan) => rows<{ tasks?: unknown }>(p.phases).flatMap(ph => rows<EstTask>(ph.tasks))
+type EstPhase = { name?: string; status?: string; overlap?: unknown; tasks?: unknown }
+const phasesIn = (p: EstPlan) => rows<EstPhase>(p.phases)
+const tasksIn = (p: EstPlan) => phasesIn(p).flatMap(ph => rows<EstTask>(ph.tasks))
+const after = (t: EstTask) => (Array.isArray(t.blockedBy) ? t.blockedBy : []).filter((b): b is string => typeof b === 'string')
+
+/** A task the run gave up on: it keeps `in_progress` with the step `blocked` to the end of the plan, and nobody works on it. */
+export const isSetAside = (t: EstTask) => t.status === 'in_progress' && t.substep === 'blocked'
+
+/** The ids of the tasks this run will not build: set aside, or waiting behind one that is (as the CLI's `leftOut`). */
+export function leftOutOf(p: EstPlan): Set<string> {
+  const tasks = tasksIn(p)
+  const out = new Set(tasks.filter(isSetAside).map(t => t.id ?? ''))
+  for (let size = -1; size !== out.size; ) {
+    size = out.size
+    for (const t of tasks) if (t.status === 'pending' && after(t).some(b => out.has(b))) out.add(t.id ?? '')
+  }
+  return out
+}
+
+/** The phases that must finish before this one's tasks may start: all before it, or before the run of `overlap` phases it is in. */
+export function phasesBefore(p: EstPlan, index: number): EstPhase[] {
+  const phases = phasesIn(p)
+  let from = index
+  while (from > 0 && phases[from]?.overlap) from--
+  return phases.slice(0, from)
+}
+
+/** Every task with what must be done before it starts: its own blockers, and the phases before its own. */
+const ordered = (p: EstPlan) => phasesIn(p).flatMap((ph, i) => {
+  const earlier = phasesBefore(p, i).flatMap(x => rows<EstTask>(x.tasks)).map(t => t.id ?? '')
+  return rows<EstTask>(ph.tasks).map(t => ({ t, after: [...after(t), ...earlier] }))
+})
 const sorted = (xs: number[]) => [...xs].sort((a, b) => a - b)
 
 /** The value `p` of the way through a sorted list, between neighbours when it falls between them. */
@@ -63,8 +94,8 @@ type Timeline = { level: string; at: Record<string, number>; end: number; tasks:
 
 function timeline(p: EstPlan): Timeline {
   const stages = rows<{ stage?: string; at?: string }>(p.stageHistory)
-  const tasks = tasksIn(p)
-  const marks = sorted([...rows<{ at?: string }>(p.log).map(e => time(e.at)), ...stages.map(h => time(h.at)), ...tasks.flatMap(t => [time(t.startedAt), time(t.doneAt)])].filter(x => !Number.isNaN(x)))
+  const tasks = ordered(p)
+  const marks = sorted([...rows<{ at?: string }>(p.log).map(e => time(e.at)), ...stages.map(h => time(h.at)), ...tasks.flatMap(({ t }) => [time(t.startedAt), time(t.doneAt)])].filter(x => !Number.isNaN(x)))
   const gaps: [from: number, ms: number][] = []
   for (let i = 1; i < marks.length; i++) {
     const ms = (marks[i] as number) - (marks[i - 1] as number)
@@ -78,10 +109,20 @@ function timeline(p: EstPlan): Timeline {
     at,
     // Ship ends with the pull request open.
     end: at.learn ?? at.closed ?? NaN,
-    tasks: tasks.map(t => ({ id: t.id ?? '', size: t.complexity ?? 'standard', after: (Array.isArray(t.blockedBy) ? t.blockedBy : []) as string[], start: clock(time(t.startedAt)), done: clock(time(t.doneAt)) })),
+    tasks: tasks.map(({ t, after }) => ({ id: t.id ?? '', size: t.complexity ?? 'standard', after, start: clock(time(t.startedAt)), done: clock(time(t.doneAt)) })),
     clock,
     last: marks.at(-1) ?? NaN,
   }
+}
+
+/**
+ * A plan's own work clock: the time between two moments on it leaves out the stretches nobody worked, so a task left
+ * overnight is not a long one. While the plan is paused it stands still.
+ */
+export function workClock(p: EstPlan): (ms: number) => number {
+  const { clock } = timeline(p)
+  const pausedAt = time((p.paused as { at?: string } | null | undefined)?.at)
+  return ms => clock(Number.isNaN(pausedAt) ? ms : Math.min(ms, pausedAt))
 }
 
 type Known = Pick<PlanHistory, 'tasks' | 'stages'>
@@ -219,15 +260,19 @@ export function planRange(p: EstPlan, history: PlanHistory | undefined, nowMs: n
   if (p.stage === 'execute') {
     const tasks = tasksIn(p)
     if (tasks.length === 0) return undefined
-    const work = tasks.map((t, i): Work => {
+    const out = leftOutOf(p)
+    const work = tasks.flatMap((t, i): Work[] => {
+      // The plan ships without these, so it does not wait for them.
+      if (out.has(t.id ?? '')) return []
       const start = line.tasks[i]?.start ?? NaN
       const state = t.status === 'done' ? 'done' : t.status === 'in_progress' ? 'running' : 'waiting'
-      return { id: t.id ?? '', size: t.complexity ?? 'standard', after: line.tasks[i]?.after ?? [], state, spent: Number.isNaN(start) ? 0 : Math.max(0, at - start) }
+      return [{ id: t.id ?? '', size: t.complexity ?? 'standard', after: line.tasks[i]?.after ?? [], state, spent: Number.isNaN(start) ? 0 : Math.max(0, at - start) }]
     })
     ms = buildLeft(work, history, cap) + lateLeft(history, undefined)
   } else if (LATE.includes(p.stage as (typeof LATE)[number])) {
-    const from = line.at[p.stage as string]
-    ms = lateLeft(history, p.stage, from === undefined ? 0 : Math.max(0, at - from))
+    // A stage entered again (a re-plan, a raised level) counts from the last time, not the first.
+    const since = line.clock(time(rows<{ stage?: string; at?: string }>(p.stageHistory).filter(h => h.stage === p.stage).at(-1)?.at))
+    ms = lateLeft(history, p.stage, Number.isNaN(since) ? 0 : Math.max(0, at - since))
   } else return undefined
   const off = p.stage === 'execute' ? history.off.build : history.off.late
   return { low: Math.max(FLOOR_MS, ms * off.low), high: Math.max(2 * FLOOR_MS, ms * off.high) }

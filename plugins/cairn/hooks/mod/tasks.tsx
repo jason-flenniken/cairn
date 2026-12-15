@@ -1,11 +1,11 @@
 // The plan's tasks on the Now tab: each running one as a card with its steps, its time against what is usual, and
-// what its agents do; the waiting and merged ones a line each. A press shows that task in full, agents included.
+// what its agents do; the waiting, merged and set-aside ones a line each. A press shows that task in full, agents included.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { AgentCard, CairnPlanRow } from '../../types/index.d.ts'
 import { agentCard, bottomBorder, fitSegs, orderCards, pressLine, STATUS_COLOR, topBorder, type CardContext, type Seg } from './cards.tsx'
-import { usualText, usualTime, type PlanHistory } from './estimate.ts'
-import { list, tasksOf, type Task } from './header.tsx'
+import { isSetAside, leftOutOf, phasesBefore, usualText, usualTime, workClock, type PlanHistory } from './estimate.ts'
+import { list, phasesOf, tasksOf, type Task } from './header.tsx'
 import { substepText } from './lanes.tsx'
 import { modelName } from './usage.ts'
 import { act, cells, clean, fit, fitting, fmtDuration } from './util.ts'
@@ -29,10 +29,13 @@ const nameOf = (t: Task) => clean(t.name ?? t.id ?? '?')
 const blockersOf = (t: Task) => (Array.isArray(t.blockedBy) ? (t.blockedBy as unknown[]) : []).filter((b): b is string => typeof b === 'string')
 const keysOf = (r: CairnPlanRow, t: Task) => (r.taskIssues?.[t.name ?? t.id ?? ''] ?? []).map(clean).filter(k => k !== '')
 
+/** Someone works on it: a task set aside stays `in_progress` to the end of the plan, and nobody does. */
+export const isRunning = (t: Task) => t.status === 'in_progress' && !isSetAside(t)
+
 /** True while the tasks are what the plan is about: in Build, and whenever one runs (a plan being written may start some). */
 export const showsTasks = (r: CairnPlanRow) => {
   const tasks = tasksOf(r.state)
-  return tasks.length > 0 && (r.state.stage === 'execute' || tasks.some(t => t.status === 'in_progress'))
+  return tasks.length > 0 && (r.state.stage === 'execute' || tasks.some(isRunning))
 }
 
 /**
@@ -49,11 +52,24 @@ export function taskOfAgent(c: AgentCard, tasks: Task[]): Task | undefined {
   return named === undefined ? undefined : tasks.find(t => nameOf(t) === named)
 }
 
+/** A task's agents, working and finished; one that ended before the task began was on another plan's task of that name. */
+const agentsOf = (v: TaskView, t: Task) => {
+  const tasks = tasksOf(v.row.state)
+  const from = Date.parse(t.startedAt ?? '') || 0
+  return v.agents.filter(c => taskOfAgent(c, tasks) === t && (c.status === 'working' || (c.endedAt ?? 0) >= from))
+}
+
+/** How long a task has run, on the plan's work clock; NaN before it starts. */
+function ranFor(v: TaskView, t: Task, untilMs: number): number {
+  const clock = workClock(v.row.state)
+  return clock(untilMs) - clock(Date.parse(t.startedAt ?? ''))
+}
+
 /** The agents no running task's card speaks for: whole-plan ones, and one still at work on a task that does not run. */
 export function looseAgents(cards: AgentCard[], tasks: Task[]): AgentCard[] {
   return cards.filter(c => {
     const t = taskOfAgent(c, tasks)
-    return t === undefined || (t.status !== 'in_progress' && c.status === 'working')
+    return t === undefined || (!isRunning(t) && c.status === 'working')
   })
 }
 
@@ -74,7 +90,7 @@ export function stepSegs(r: CairnPlanRow, t: Task): Seg[] {
 
 /** `27m · usually 9–24m · running long`, yellow once it has run longer than three in four tasks of its size. */
 function timeSeg(v: TaskView, t: Task, nowMs: number): Seg {
-  const spent = nowMs - Date.parse(t.startedAt ?? '')
+  const spent = ranFor(v, t, nowMs)
   const usual = usualTime(v.history, t.complexity)
   if (Number.isNaN(spent)) return { text: usual === undefined ? '' : `usually ${usualText(usual)}`, isDim: true }
   const isLong = usual !== undefined && spent > usual.high && !v.row.state.paused
@@ -95,7 +111,7 @@ function agentSeg(c: AgentCard, inner: number, withRole: boolean): Seg {
 
 /** What a running task's agents do, a line each; with none at work, the last one's end, or that nobody is on it. */
 function agentSegs(v: TaskView, t: Task, inner: number): Seg[] {
-  const mine = v.agents.filter(c => taskOfAgent(c, tasksOf(v.row.state)) === t)
+  const mine = agentsOf(v, t)
   const working = mine.filter(c => c.status === 'working')
   if (working.length > 0) {
     const shown = working.slice(0, AGENTS_SHOWN).map(c => agentSeg(c, inner, working.length > 1))
@@ -112,7 +128,7 @@ function agentSegs(v: TaskView, t: Task, inner: number): Seg[] {
 function taskCard($: EngineInterface, cx: CardContext, v: TaskView, t: Task) {
   const { Box, Button, Text } = cx.ui
   const key = `task:${t.id}`
-  const color = t.substep === 'blocked' ? STATUS_COLOR.failed : STATUS_COLOR.running
+  const color = STATUS_COLOR.running
   const keys = keysOf(v.row, t)
   const corner = keys.length === 0 ? '' : `${keys[0]}${keys.length > 1 ? ` +${keys.length - 1}` : ''}`
   const press = () => act($, () => setTaskFocus($, t.id ?? null))
@@ -162,36 +178,46 @@ function taskRow($: EngineInterface, cx: CardContext, t: Task, mark: Seg, right:
   return pressLine(cx, key, [mark, { text: fit(name, left) }, ...(shown === '' ? [] : [{ text: `  ${shown}`, isDim: true }])], press)
 }
 
-/** What a waiting task waits on, by name; `next` when nothing holds it. */
-function waitsText(t: Task, tasks: Task[]): string {
-  const open = blockersOf(t).map(b => tasks.find(x => x.id === b)).filter((x): x is Task => x !== undefined && x.status !== 'done')
-  const [first, ...more] = open
-  return first === undefined ? 'next' : `waits on ${nameOf(first)}${more.length > 0 ? ` +${more.length}` : ''}`
+/** What a waiting task waits on: other tasks by name, else the phase that has to finish first; `next` when nothing holds it. */
+function waitsOn(v: TaskView, t: Task): string[] {
+  const tasks = tasksOf(v.row.state)
+  const open = blockersOf(t).map(b => tasks.find(x => x.id === b)).filter((x): x is Task => x !== undefined && x.status !== 'done').map(nameOf)
+  if (open.length > 0) return open
+  const at = phasesOf(v.row.state).findIndex(p => list<Task>(p.tasks).some(x => x.id === t.id))
+  const phase = phasesBefore(v.row.state, at).find(p => p.status !== 'done')
+  return phase === undefined ? [] : [clean(phase.name ?? 'an earlier phase')]
+}
+
+function waitsText(v: TaskView, t: Task, isLeftOut: boolean): string {
+  const [first, ...more] = waitsOn(v, t)
+  if (first === undefined) return 'next'
+  return isLeftOut ? `left out: needs ${first}` : `waits on ${first}${more.length > 0 ? ` +${more.length}` : ''}`
 }
 
 /** `1 fix  15m`: how a merged task went. */
-function doneText(t: Task): string {
-  const took = Date.parse(t.doneAt ?? '') - Date.parse(t.startedAt ?? '')
+function doneText(v: TaskView, t: Task): string {
+  const took = ranFor(v, t, Date.parse(t.doneAt ?? ''))
   const round = typeof t.fixRound === 'number' ? t.fixRound : 0
   return [round > 0 && `${round} fix${round === 1 ? '' : 'es'}`, took >= 0 && fmtDuration(took, true)].filter(Boolean).join('  ')
 }
 
-const isRunning = (t: Task) => t.status === 'in_progress'
-
-/** Every task of the plan: a card for each running one, oldest first, then the waiting and the merged ones a line each. */
+/** Every task of the plan: a card for each running one, oldest first, then the waiting, set-aside and merged ones a line each. */
 export function taskList($: EngineInterface, cx: CardContext, v: TaskView) {
   const { Box } = cx.ui
   const tasks = tasksOf(v.row.state)
   const started = (t: Task) => Date.parse(t.startedAt ?? '') || 0
   const running = tasks.filter(isRunning).sort((a, b) => started(a) - started(b))
-  const waiting = tasks.filter(t => t.status !== 'done' && !isRunning(t))
+  const aside = tasks.filter(isSetAside)
+  const waiting = tasks.filter(t => t.status !== 'done' && !isRunning(t) && !isSetAside(t))
   const done = tasks.filter(t => t.status === 'done')
+  const out = leftOutOf(v.row.state)
   return [
     ...running.map(t => taskCard($, cx, v, t)),
-    waiting.length + done.length > 0 && (
+    waiting.length + aside.length + done.length > 0 && (
       <Box key="tasks" flexDirection="column">
-        {waiting.map(t => taskRow($, cx, t, { text: '○ ', isDim: true }, waitsText(t, tasks)))}
-        {done.map(t => taskRow($, cx, t, { text: '✓ ', color: STATUS_COLOR.completed }, doneText(t)))}
+        {waiting.map(t => taskRow($, cx, t, { text: '○ ', isDim: true }, waitsText(v, t, out.has(t.id ?? ''))))}
+        {aside.map(t => taskRow($, cx, t, { text: '✗ ', color: STATUS_COLOR.failed }, 'set aside'))}
+        {done.map(t => taskRow($, cx, t, { text: '✓ ', color: STATUS_COLOR.completed }, doneText(v, t)))}
       </Box>
     ),
   ]
@@ -204,7 +230,7 @@ export function taskLines(v: TaskView, nowMs: number): { key: string; text: stri
     const isLong = timeSeg(v, t, nowMs).color !== undefined
     const key = keysOf(v.row, t)[0]
     const text = `● ${key === undefined ? '' : `${key} `}${nameOf(t)} · ${[substepText(t), time, isLong && 'running long'].filter(Boolean).join(' · ')}`
-    return { key: `task:${t.id}`, text, ...(t.substep === 'blocked' ? { color: STATUS_COLOR.failed } : isLong ? { color: 'yellow' } : {}) }
+    return { key: `task:${t.id}`, text, ...(isLong ? { color: 'yellow' } : {}) }
   })
 }
 
@@ -213,8 +239,10 @@ const STEP_OF: Record<string, string> = { 'task started': 'build', 'task impleme
 /** Each step the task went through with how long it took, from the plan's log, which names the task at the start of an entry. */
 export function stepTimes(v: TaskView, t: Task, nowMs: number): string[] {
   const name = t.name ?? t.id ?? ''
+  const clock = workClock(v.row.state)
   const mine = list<{ at?: string; event?: string; detail?: string }>(v.row.state.log)
-    .filter(e => e.detail === name || e.detail?.startsWith(`${name}:`) === true || e.detail?.startsWith(`${name} (`) === true)
+    // Only the forms the CLI writes, so "Cart" does not take the steps of "Cart (mobile)".
+    .filter(e => e.detail === name || e.detail?.startsWith(`${name}: `) === true || e.detail?.startsWith(`${name} (attempt `) === true)
   const steps: { word: string; at: number }[] = []
   for (const e of mine) {
     const at = Date.parse(e.at ?? '')
@@ -222,7 +250,7 @@ export function stepTimes(v: TaskView, t: Task, nowMs: number): string[] {
     if (word === undefined || Number.isNaN(at)) continue
     if (steps.at(-1)?.word !== word) steps.push({ word, at })
   }
-  return steps.flatMap((s, i) => (s.word === 'done' ? [] : [`${s.word.padEnd(8)} ${fmtDuration((steps[i + 1]?.at ?? nowMs) - s.at, true)}${steps[i + 1] === undefined ? ' so far' : ''}`]))
+  return steps.flatMap((s, i) => (s.word === 'done' ? [] : [`${s.word.padEnd(8)} ${fmtDuration(clock(steps[i + 1]?.at ?? nowMs) - clock(s.at), true)}${steps[i + 1] === undefined ? ' so far' : ''}`]))
 }
 
 /** One task in full: its tickets, steps with their times, what it waits on and holds up, and its agents as cards. */
@@ -230,8 +258,8 @@ export function taskDetail($: EngineInterface, cx: CardContext, v: TaskView, t: 
   const { Box, Button, Text } = cx.ui
   const tasks = tasksOf(v.row.state)
   const keys = keysOf(v.row, t)
-  const agents = orderCards(v.agents.filter(c => taskOfAgent(c, tasks) === t))
-  const waits = blockersOf(t).map(b => tasks.find(x => x.id === b)).filter((x): x is Task => x !== undefined && x.status !== 'done').map(nameOf)
+  const agents = orderCards(agentsOf(v, t))
+  const waits = t.status === 'pending' ? waitsOn(v, t) : []
   const holds = tasks.filter(x => x.status !== 'done' && blockersOf(x).includes(t.id ?? '')).map(nameOf)
   const section = (key: string, head: string, lines: string[]) => lines.length > 0 && (
     <Box key={`task:${key}`} flexDirection="column">
@@ -239,7 +267,7 @@ export function taskDetail($: EngineInterface, cx: CardContext, v: TaskView, t: 
       {lines.map((x, i) => <Text key={`${key}:${i}`} wrap="truncate-end">{x}</Text>)}
     </Box>
   )
-  const time = t.status === 'done' ? { text: doneText(t) } : timeSeg(v, t, cx.nowMs)
+  const time = t.status === 'done' ? { text: doneText(v, t) } : isSetAside(t) ? { text: 'set aside: this run goes on without it', color: STATUS_COLOR.failed } : timeSeg(v, t, cx.nowMs)
   return [
     <Button key="task:back" label="Back" onPress={() => act($, () => setTaskFocus($, null))} />,
     <Box key="task:head" flexDirection="column">

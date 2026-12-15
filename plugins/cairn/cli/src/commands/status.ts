@@ -162,9 +162,16 @@ const reviewedTasks = (s: State): string[] =>
  * What the repository's finished plans say about how long one takes, for each level an open plan has: the pane's
  * "PR in roughly …" and "usually …". Undefined with no open feature plan, or too few finished ones.
  */
-function historyByLevel(rows: IndexRow[], maxParallel: number): Record<string, PlanHistory> | undefined {
+function historyByLevel(rows: IndexRow[], ctx: Ctx): Record<string, PlanHistory> | undefined {
   const levels = new Set(rows.filter((r) => r.state.stage !== 'closed' && r.state.track === 'feature').map((r) => levelOf(r.state)));
   if (!levels.size) return undefined;
+  // An unreadable config stops the commands that need it, not a list of plans: the estimate's own default stands in.
+  let maxParallel: number | undefined;
+  try {
+    maxParallel = loadConfig(ctx.top, ctx.mainRoot).maxParallel;
+  } catch {
+    maxParallel = undefined;
+  }
   const finished = finishedPlans(rows.map((r) => r.state));
   const found = [...levels].flatMap((level) => {
     const h = historyOf(finished, level, maxParallel);
@@ -211,7 +218,7 @@ function statusOf(ctx: Ctx, opts: Opts): Result {
       : ['No plans yet. Start one with /cairn:new.'];
     const openSuggestions = openSuggestionCount(ctx);
     const check = unsettledText(due);
-    const history = historyByLevel(rows, loadConfig(ctx.top, ctx.mainRoot).maxParallel);
+    const history = historyByLevel(rows, ctx);
     return { message: `${active.length} active plan(s).\n${lines.join('\n')}${check ? `\n${check} Follow: ${procedurePath('linear-settle')}` : ''}`, data: { plans: shown.map((r) => ({ ...r, state: opts.full ? r.state : slimRow(r.state), next: nextFor(r.state), stepText: stepText(r.state), level: levelOf(r.state), levelLabel: levelLabel(r.state), timing: stageTimes(r.state), ...linearRowFields(r.state), openSuggestions, ...(r.state.stage === 'closed' ? {} : { reviewed: reviewedTasks(r.state) }), ...readyRow(r, ctx) })), ...(history ? { history } : {}), modActive: modIsActive(ctx), openSuggestions, ...settleData(due) } };
   }
   const pc = planCtx(ctx);

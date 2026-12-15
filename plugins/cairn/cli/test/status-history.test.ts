@@ -1,7 +1,7 @@
 import './no-auto-gc.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -64,6 +64,18 @@ test('status --all: the history comes once enough plans finished, for the open p
   assert.equal(open.maxParallel, 2);
   assert.deepEqual(open.reviewed, ['risky-one', 'big'], 'at Standard only risky and complex tasks get their own review');
   assert.equal(all.plans.find((p) => p.state.slug === 'done-0')!.reviewed, undefined);
+});
+
+test('a config that does not parse leaves the list of plans readable', () => {
+  const file = join(repo, '.cairn/config.json');
+  const good = readFileSync(file, 'utf8');
+  writeFileSync(file, '<<<<<<< HEAD\n{}');
+  try {
+    assert.ok(status().plans.length >= 6);
+    assert.ok(status().history);
+  } finally {
+    writeFileSync(file, good);
+  }
 });
 
 test('readingOnce asks git each question once, and only while it runs', () => {

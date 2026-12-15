@@ -115,3 +115,21 @@ test('a range reads in steps the estimate can carry', () => {
   assert.equal(text(1, 2), '5m');
   assert.equal(text(66, 190), '1h–3h15m');
 });
+
+test('a task set aside, and what waits behind it, add nothing: the plan ships without them', () => {
+  const alone = [complex('a', { status: 'in_progress', startedAt: ago(5) })];
+  const aside = [...alone, complex('b', { status: 'in_progress', substep: 'blocked', startedAt: ago(25) }), complex('c', { status: 'pending', blockedBy: ['b'] }), complex('d', { status: 'pending', blockedBy: ['c'] })];
+  assert.deepEqual(planRange(building(aside), HISTORY, NOW), planRange(building(alone), HISTORY, NOW));
+});
+
+test('a stage entered again counts from the last time', () => {
+  const at = (stageHistory: { stage: string; at: string }[]) => planRange(building([], { stage: 'verify', stageHistory, log: [{ at: ago(60), event: 'x' }, { at: ago(1), event: 'x' }] }), HISTORY, NOW);
+  assert.deepEqual(at([{ stage: 'verify', at: ago(60) }, { stage: 'execute', at: ago(30) }, { stage: 'verify', at: ago(2) }]), at([{ stage: 'verify', at: ago(2) }]));
+});
+
+test('a later phase starts once the one before it is done, unless it may overlap', () => {
+  const phases = (overlap: boolean) => [{ tasks: [complex('a', { status: 'pending' })] }, { overlap, tasks: [complex('b', { status: 'pending' })] }];
+  const one = planRange(building([], { phases: phases(false) }), HISTORY, NOW)!;
+  const side = planRange(building([], { phases: phases(true) }), HISTORY, NOW)!;
+  assert.ok(one.low > side.low);
+});

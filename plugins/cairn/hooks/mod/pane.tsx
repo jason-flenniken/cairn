@@ -20,7 +20,7 @@ import { flushWakes, hasWakes, pause, plan, resume, stopNow, turnRunning, wakeCh
 import { lastOwnPlan, ownPlan, ownRun } from './own.ts'
 import { keyOfRow, laneRows, progress, readFocus, runHead, runLanes, runPace, setFocus } from './lanes.tsx'
 import { laneDetail } from './lane.tsx'
-import { looseAgents, readTaskFocus, setTaskFocus, showsTasks, taskDetail, taskLines, taskList, type TaskView } from './tasks.tsx'
+import { isRunning as isRunningTask, looseAgents, readTaskFocus, setTaskFocus, showsTasks, taskDetail, taskLines, taskList, type TaskView } from './tasks.tsx'
 import { inlineUsage, install as installUsage, limitsLine, modelLine, modelName, planLine, readUsage } from './usage.ts'
 import { primeLedger, readPlanUsage, trackLedger } from './ledger.ts'
 
@@ -547,7 +547,7 @@ export function install(on: On): void {
       const drift = openDrift(s)
       const ready = row.ready
       const isPaused = !!s.paused
-      const isTaskRunning = tasks.some(x => x.status === 'in_progress')
+      const isTaskRunning = tasks.some(isRunningTask)
       // While tasks are the work, they are what shows; an agent with no task of its own keeps its card.
       const isTasks = showsTasks(row)
       const taskView: TaskView = { row, history: historyFor(row, v ?? {}), isMainIdle: main === null, agents: allAgents }
