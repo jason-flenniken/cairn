@@ -85,7 +85,7 @@ const MAX_WIDTH = 1060;
 // ---------- reading and checking ----------
 
 type Raw = Record<string, unknown>;
-const isRaw = (v: unknown): v is Raw => !!v && typeof v === 'object' && !Array.isArray(v);
+export const isRaw = (v: unknown): v is Raw => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** Split a label into at most `lines` lines of `max` characters, on spaces. Undefined when it does not fit. */
 export function wrapLabel(text: string, max: number, lines = 2): string[] | undefined {
@@ -102,7 +102,7 @@ export function wrapLabel(text: string, max: number, lines = 2): string[] | unde
 export const room = (b: Pick<Box, 'span' | 'question'>, chars: number) =>
   Math.floor((chars * (b.span * BOX_W + (b.span - 1) * GAP_X)) / BOX_W) - (b.question ? 4 : 0);
 
-class Reader {
+export class Reader {
   problems: string[] = [];
   used = new Set<string>();
   /** What `covers` lists, for its message. */
@@ -247,17 +247,26 @@ export function requirementIds(prdMd: string): string[] {
   return bold.length ? [...new Set(bold)] : ids(body);
 }
 
-/** Read visual.yaml and check it against prd.md. `visual` is only safe to draw when there are no problems. */
-export function parseVisual(yaml: string, prdMd: string): { visual: Visual; problems: string[] } {
+/**
+ * Read visual.yaml and check it against prd.md. `visual` is only safe to draw when there are no problems, or none but
+ * `drift`: the ones that only say prd.md and the page differ. They are in `problems` too, since a page to approve from
+ * may have none; a page drawn after the build may, when the PRD was changed on the way.
+ */
+export function parseVisual(yaml: string, prdMd: string): { visual: Visual; problems: string[]; drift: string[] } {
   const r = new Reader();
+  const drift: string[] = [];
+  const differs = (problem: string) => {
+    drift.push(problem);
+    r.problems.push(problem);
+  };
   const empty: Visual = { title: '', outcome: '', changes: [], drawings: [], choices: [], open: [] };
   let doc: unknown;
   try {
     doc = parse(yaml);
   } catch (e) {
-    return { visual: empty, problems: [`visual.yaml does not parse: ${(e as Error).message.split('\n')[0]}`] };
+    return { visual: empty, drift, problems: [`visual.yaml does not parse: ${(e as Error).message.split('\n')[0]}`] };
   }
-  if (!isRaw(doc)) return { visual: empty, problems: ['visual.yaml must hold title, outcome, changes and drawings'] };
+  if (!isRaw(doc)) return { visual: empty, drift, problems: ['visual.yaml must hold title, outcome, changes and drawings'] };
   r.keys(doc, ['title', 'outcome', 'changes', 'drawings', 'choices', 'open'], 'visual.yaml');
   const visual: Visual = {
     title: r.text(doc, 'title', 'visual.yaml', 80),
@@ -295,7 +304,7 @@ export function parseVisual(yaml: string, prdMd: string): { visual: Visual; prob
       if (picked.length !== 1) r.problems.push(`${at}: mark exactly one option \`recommended: true\`: it is what gets built unless the user picks another`);
       // Approving the PRD accepts the recommended option, so the PRD has to say it.
       else if (!loose(prdMd).includes(loose(picked[0].label)))
-        r.problems.push(`${at}: prd.md does not say "${picked[0].label}", so approving it would not settle the question. Add \`- Assumed: ${question} -> ${picked[0].label}. <why it is easy to undo>\` under ## Assumptions, or use the PRD's words for the option`);
+        differs(`${at}: prd.md does not say "${picked[0].label}", so approving it would not settle the question. Add \`- Assumed: ${question} -> ${picked[0].label}. <why it is easy to undo>\` under ## Assumptions, or use the PRD's words for the option`);
       return { question, intro: r.maybe(c, 'intro', at, 200), covers: r.covers(c, at), options };
     }),
   };
@@ -303,10 +312,10 @@ export function parseVisual(yaml: string, prdMd: string): { visual: Visual; prob
   if (!visual.drawings.length) r.problems.push('`drawings` is empty: draw at least how it fits the system');
   const known = requirementIds(prdMd);
   const missing = known.filter((id) => !r.used.has(id));
-  if (missing.length) r.problems.push(`${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} in prd.md and nowhere on the page: add ${missing.length === 1 ? 'it' : 'them'} to the \`covers\` of a change, a box or a choice that shows ${missing.length === 1 ? 'it' : 'them'}`);
+  if (missing.length) differs(`${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} in prd.md and nowhere on the page: add ${missing.length === 1 ? 'it' : 'them'} to the \`covers\` of a change, a box or a choice that shows ${missing.length === 1 ? 'it' : 'them'}`);
   const unknown = [...r.used].filter((id) => !known.includes(id));
-  if (unknown.length) r.problems.push(`${unknown.join(', ')} ${unknown.length === 1 ? 'is' : 'are'} on the page and not in prd.md's Requirements: \`covers\` takes only those ids (FR-, not NFR-)`);
-  return { visual, problems: r.problems };
+  if (unknown.length) differs(`${unknown.join(', ')} ${unknown.length === 1 ? 'is' : 'are'} on the page and not in prd.md's Requirements: \`covers\` takes only those ids (FR-, not NFR-)`);
+  return { visual, problems: r.problems, drift };
 }
 
 /** What an agent adds to a milestone's page: what each plan changes for the person using the product, in plain words. */

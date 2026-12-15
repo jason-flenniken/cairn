@@ -1,6 +1,6 @@
 # Visual brief: design and build plan
 
-Status: design agreed 2026-12-15. 0.51.0 (single plans) merged the same day, 0.52.0 (milestone briefs) built after it; 0.53.0 (the claude.ai copy, the as-built update) not started. `agents/visual-writer.md` holds the exact `visual.yaml` format.
+Status: design agreed 2026-12-15. 0.51.0 (single plans) merged the same day, 0.52.0 (milestone briefs) the same day, and 0.53.0 (the claude.ai copy, the as-built update) built after it. `agents/visual-writer.md` holds the exact `visual.yaml` format.
 
 ## What you will see
 
@@ -91,7 +91,14 @@ With `"visual": { "publish": "claude" }` in `.cairn/config.json`, the main sessi
 
 ### 6. After the build
 
-At ship, the `visual-writer` marks each box as built as planned, changed (with why) or not built, from the diff and the calls recorded. `cairn visual build --as-built` redraws the page. The record and changelog link to it, and nothing updates it afterwards.
+At ship, the `visual-writer` marks each numbered part as built as planned, changed (with why) or not built, from the code and the calls recorded. `cairn visual build --as-built` redraws the page. The record, the changelog and the pull request link to it, and it is not judged again afterwards.
+
+Settled while building 0.53.0:
+- **Every part has to be judged.** The CLI refuses a file that leaves a change, a new or changed box, or a choice out, and one that calls a part built when no finished task built its requirements.
+- **cairn writes the bad news itself.** The calls made and what is not done come from its own records, and are brought up to date when the pull request opens.
+- **The numbers stay as approved,** so a note written before the build still points at the same part.
+- **The copy is updated once after the build,** when the pull request is open: a permission prompt there holds nothing up.
+- **The session makes the copy, not the CLI,** which has no access to claude.ai. A copy opens only for the account the session is signed in with.
 
 ## Build order
 

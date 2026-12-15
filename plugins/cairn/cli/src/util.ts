@@ -44,6 +44,12 @@ export function writeAtomic(p: string, s: string): void {
   }
 }
 
+/** The local calendar day of a timestamp, the way plan folders are dated. */
+export const localDay = (iso: string): string => {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
 export const hashText =(s: string): string => createHash('sha256').update(s).digest('hex').slice(0, 16);
 
 export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

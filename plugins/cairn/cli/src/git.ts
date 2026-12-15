@@ -134,6 +134,15 @@ function gitIndexed(args: string[], cwd: string): string {
   }
 }
 
+/** What a file held in each commit that changed it on this branch, newest first, byte for byte. */
+export function fileVersions(cwd: string, path: string): string[] {
+  const shas = gitTry(['log', '--format=%H', '--', path], cwd);
+  return (shas.ok ? shas.out.split('\n').filter(Boolean) : []).flatMap((sha) => {
+    const r = run(['show', `${sha}:${path}`], cwd);
+    return r.status === 0 ? [r.stdout] : [];
+  });
+}
+
 /** Commit only the given path, if it has changes. */
 export function commitPath(cwd: string, path: string, message: string): boolean {
   gitIndexed(['add', '-A', '--', path, ...scratch(path)], cwd);

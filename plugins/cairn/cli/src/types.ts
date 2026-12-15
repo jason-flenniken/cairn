@@ -318,9 +318,10 @@ export interface State {
   source?: 'notes';
   /**
    * The visual brief (`cairn visual`): a page that shows the PRD as drawings, to approve from. Absent or off: the PRD is
-   * approved from its text. `page` holds the hashes of the prd.md and visual.yaml it was drawn from.
+   * approved from its text. `page` holds the hashes of the prd.md and visual.yaml it was drawn from, `built` when it was
+   * updated to what was built, and `copy` the private page on claude.ai with the hash of the file it was made from.
    */
-  visual?: { on: boolean; page?: { at: string; prd: string; data: string } };
+  visual?: { on: boolean; page?: { at: string; prd: string; data: string }; built?: { at: string }; copy?: { at: string; url: string; html: string } };
   configHash?: string;
   /** The setup, test and build commands the user last approved, shown as old → new when they change. */
   approvedCommands?: { setup?: string; test?: string; build?: string; proofSetup?: string; proofServer?: string };
@@ -500,6 +501,11 @@ export interface Config {
   linear?: LinearConfig;
   /** Milestone runs: how many plans build at once (default 2) and the spending cap, in US dollars, of each plan's background session (default 15). */
   milestone?: { maxPlans?: number; budgetUsd?: number };
+  /**
+   * `publish: "claude"`: the session keeps a private copy of each visual brief and milestone page on claude.ai, for reading
+   * away from this machine. Off unless set: it sends what the plan says to claude.ai (references/visual-copy.md).
+   */
+  visual?: { publish?: 'claude' };
   /** Codex only: a model name per cairn tier for `spawn_agent`. Unset tiers use the session's model (references/hosts.md). */
   codex?: { models?: Partial<Record<'haiku' | 'sonnet' | 'opus', string>> };
 }

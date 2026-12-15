@@ -85,3 +85,12 @@ open:
           arrows: [{ from: a, to: b }]
       - { label: Place nothing, why: Nobody is surprised by a short order }
 `;
+
+/** What an agent found after the build: the numbers are the ones the page above gets. */
+export const BUILT = `summary: "It repeats, and the job runs hourly."
+built: [1, 2, 7, 8, 9, 13, 16, 18, 19]
+changed:
+  - { n: 14, now: "The job runs hourly", why: "Shops in other zones got theirs late" }
+missing:
+  - { n: 11, why: "No time left" }
+`;

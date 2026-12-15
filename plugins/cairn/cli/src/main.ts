@@ -50,7 +50,7 @@ import { sendable } from './linear.ts';
 import { loadState } from './state.ts';
 import { procedurePath } from './commands/status.ts';
 
-const BOOLEAN = new Set(['json', 'full', 'all', 'replan', 'now', 'no-worktree', 'human', 'open', 'dismiss', 'lasting', 'refresh', 'board', 'merge', 'links', 'claim', 'again', 'force', 'here', 'proofs', 'no-proofs', 'visual', 'summary', 'no-summary', 'ready', 'clear', 'unproven', 'failed', 'blocks-milestone', 'plan-only', 'fresh', 'read', 'dry-run']);
+const BOOLEAN = new Set(['json', 'full', 'all', 'replan', 'now', 'no-worktree', 'human', 'open', 'dismiss', 'lasting', 'refresh', 'board', 'merge', 'links', 'claim', 'again', 'force', 'here', 'proofs', 'no-proofs', 'visual', 'summary', 'no-summary', 'as-built', 'ready', 'clear', 'unproven', 'failed', 'blocks-milestone', 'plan-only', 'fresh', 'read', 'dry-run']);
 /** Flags that may repeat; the values are joined with newlines. */
 const REPEATABLE = new Set(['where', 'for']);
 
@@ -93,7 +93,7 @@ export function parseArgs(argv: string[], cwd = process.cwd()): { pos: string[];
 
 const USAGE = `cairn: plan state for the agent-driven lifecycle. See references/cli.md.
   next | status [--all] [--json [--full]] | new <slug> --title "…" [--level …] [--proofs | --no-proofs] [--visual] [--notes <file> | --notes -] [--from <branch> | --after <plan>] | product init | decide "<q>" "<a>" [--why] | decide --file <path>
-  visual [on | off [--note "…"] | build] (the visual brief: a page of drawings to approve the PRD from)
+  visual [on | off [--note "…"] | build [--as-built] | link <url>] (the visual brief: a page of drawings to approve the PRD from)
   approve prd | pr body|open|not-done | level mvp|standard|polished [--human] | advance [--to <stage>] | plan load [--replan] [--plan-only] | ready
   prove [<id>...] [--task <id>] [--here] [--unproven] [--failed] | prove load | prove list | prove judge <id> pass|fail | prove add <id> --covers … --run "…" --files … [--corrects <wrong-id>]
   task start|step|done|merge <id> | task brief <id> [--role build|review|security|fix] [--again] | task report <id> <path> | review record <task-id|branch> <path> | test | step <name> [--count N] | phase finish | evidence verify|review pass|fail | evidence phase | drift ack <path>|--all
@@ -213,7 +213,7 @@ function dispatch(argv: string[], cwd: string, stdin?: string): Result {
     case 'milestone':
       return cmdMilestone(ctx(), a, b, opts);
     case 'visual':
-      return cmdVisual(ctx(), a, opts);
+      return cmdVisual(ctx(), a, opts, b);
     case undefined:
     case 'help':
     case '--help':

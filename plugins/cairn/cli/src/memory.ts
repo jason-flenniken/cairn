@@ -13,6 +13,9 @@ const NONE = 'None yet.';
 /** Repo-relative path of a plan's record as it exists under `root` (new plans root first). Undefined when this checkout does not hold it, so no link points at a missing file. */
 const recordRel = (root: string, e: PlanEntry): string | undefined =>
   PLANS_DIRS.map((d) => `${d}/${basename(e.dir)}/RECORD.md`).find((rel) => existsSync(join(root, rel)));
+/** The same for a plan's visual brief, when it was approved from one. */
+const visualRel = (root: string, e: PlanEntry): string | undefined =>
+  e.state.visual?.on && e.state.visual.page ? PLANS_DIRS.map((d) => `${d}/${basename(e.dir)}/visual.html`).find((rel) => existsSync(join(root, rel))) : undefined;
 const byNewest = (a: PlanEntry, b: PlanEntry) => b.date.localeCompare(a.date) || a.state.slug.localeCompare(b.state.slug);
 
 /** The generated changelog: one block per closed plan, newest first. Links are relative to the OVERVIEW. */
@@ -27,10 +30,10 @@ export function renderChangelog(root: string, plans: PlanEntry[]): string {
     } catch {
       // An unreadable entry leaves the date and title only.
     }
-    const r = recordRel(root, p);
     out.push(`## ${p.date} · ${stripControl(p.state.title)}`, '');
     if (text) out.push(text, '');
-    if (r) out.push(`[Record](${posix.relative(DOCS_DIR, r)})`, '');
+    const links = [['Record', recordRel(root, p)], ['Visual brief', visualRel(root, p)]].flatMap(([name, rel]) => (rel ? [`[${name}](${posix.relative(DOCS_DIR, rel)})`] : []));
+    if (links.length) out.push(links.join(' · '), '');
   }
   return `${out.join('\n').replace(/\n+$/, '')}\n`;
 }

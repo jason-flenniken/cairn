@@ -121,6 +121,16 @@ describe('pane content and buttons (FR-09, FR-12)', () => {
       await ui.unmount()
     })
 
+    test(`a PRD with a visual brief: the page and its private copy are named on the card (${surface})`, async ($, on) => {
+      world(on, { rows: [row(plan({ stage: 'prd' }), WT, undefined, { ...ready('prd'), page: '/wt/visual.html', copy: 'https://claude.ai/artifact/abc' })] })
+      await start($, WT)
+      const ui = await mount($, surface)
+      const text = (await drawn(ui)).replace(/\s+/g, '')
+      expect(text).toContain('/wt/visual.html')
+      expect(text).toContain('https://claude.ai/artifact/abc')
+      await ui.unmount()
+    })
+
     test(`the PRD stage with ready absent: no Approve, no Waiting on you (${surface})`, async ($, on) => {
       world(on, { rows: [row(plan({ stage: 'prd' }), WT)] })
       await start($, WT)
