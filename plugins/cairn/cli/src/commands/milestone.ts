@@ -7,7 +7,7 @@ import { loadConfig } from '../config.ts';
 import { commonDir, git, gitOk, gitTry, prCacheFile, readingOnce, rememberPrState } from '../git.ts';
 import { isDone, linearConfig, outsideBlockers, parentKeys, parseJson, readPlanImport } from '../linear.ts';
 import { context, type Ctx } from '../locate.ts';
-import { briefHash, briefText, splitMilestone, type MilestonePlan, type MilestoneRecord } from '../milestone.ts';
+import { briefHash, briefShort, briefText, fullText, splitMilestone, type MilestonePlan, type MilestoneRecord } from '../milestone.ts';
 import { humanProof, type ProofIO } from '../proof.ts';
 import { loadState } from '../state.ts';
 import { isLevel, LEVELS, type Level, type LinearIssue } from '../types.ts';
@@ -21,10 +21,12 @@ import { cmdDecide, cmdNew } from './plans.ts';
 import { readSession, toolPhrase, type Attempt, type SessionView } from '../sessions.ts';
 import { hostFor, hostNamed, sh, type Card } from '../host.ts';
 import { workDir } from './brief.ts';
+import { currentPage, drawPage, dropPage, keepPage, summaryFile, ticketsFile, writeTickets } from './milestone-page.ts';
 import { approvePrdByBrief, cmdAdvance } from './stages.ts';
 import { listPlans } from './status.ts';
 
-const USAGE = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished [--proofs | --no-proofs] [--slug <slug>]
+const USAGE = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished [--proofs | --no-proofs] [--summary] [--slug <slug>]
+  | page [<slug>] [--summary | --no-summary]
   | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | launch <plan> [--run <slug>] [--call "…"] | wait [<slug>] [--timeout <sec>] | land <plan> [--run <slug>]
   | open <plan> [--run <slug>] | feed <log file> (stdin)
   | hold <plan> --why "…" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
@@ -108,9 +110,11 @@ export function cmdMilestone(ctx: Ctx, sub: string | undefined, arg: string | un
       // It only reads, and lists every plan of the repo twice: each git question is asked once.
       return readingOnce(() => {
         const r = load(ctx, arg);
-        return { message: briefText(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: undefined, ...statusView(ctx, r) } };
+        return { message: (opts.full ? fullText : briefText)(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: undefined, pagePath: currentPage(ctx, r) ?? null, ...statusView(ctx, r) } };
       });
     }
+    case 'page':
+      return page(ctx, arg, opts);
     case 'approve':
       return approve(ctx, arg, opts, io);
     case 'next':
@@ -153,11 +157,13 @@ function create(ctx: Ctx, opts: Opts): Result {
   if (!SLUG.test(slug)) throw new CliError(`"${slug}" is not a kebab-case slug: pass --slug <slug>`);
 
   const prev = readText(fileOf(ctx, slug));
+  let keptPage: string | undefined;
   if (prev !== undefined) {
     const old = JSON.parse(prev) as MilestoneRecord;
     const seen = stageOf(ctx, old);
     const started = old.plans.filter((p) => seen(p.slug)).map((p) => p.slug);
     if (started.length) throw new Refusal(`the ${old.milestone} run has plans under way: ${started.join(', ')}`, ['finish the run (cairn milestone status), or pass --slug <another slug> for a new one']);
+    keptPage = old.keptPage;
   }
 
   // Work an open plan already holds stays that plan's.
@@ -188,12 +194,58 @@ function create(ctx: Ctx, opts: Opts): Result {
     texts: Object.fromEntries(doc.descriptions),
     createdAt: now(),
     landed: [],
+    ...(opts.summary ? { summary: true } : {}),
+    ...(keptPage ? { keptPage } : {}),
   };
+  const drawn = firstPage(ctx, r);
   save(ctx, r);
+  const human = `They approve it in their own terminal with\n  ${pluginRoot()}/cli/bin/cairn milestone approve ${slug} --human`;
   return {
-    message: `${briefText(r)}\n\nShow the user this brief. It is the one approval of the run: they approve it in their own terminal with\n  ${pluginRoot()}/cli/bin/cairn milestone approve ${slug} --human`,
-    data: { slug, branch: r.branch, base, plans, out },
+    message: 'page' in drawn
+      ? [
+          briefShort(r),
+          '',
+          `Page, with every ticket in full: ${drawn.page}`,
+          `The same as text: cairn milestone status ${slug} --full`,
+          ...(r.summary ? [`The user asked for a written summary: have the visual-writer agent write ${summaryFile(ctx, slug)} from ${ticketsFile(ctx, slug)}, then run cairn milestone page ${slug}.`] : []),
+          '',
+          `Show the user this and the page. It is the one approval of the run. ${human}`,
+        ].join('\n')
+      : `${fullText(r)}\n\nThe page could not be drawn (${drawn.problem}), so this text is what the user approves from: show them all of it. It is the one approval of the run. ${human}`,
+    data: { slug, branch: r.branch, base, plans, out, page: 'page' in drawn ? drawn.page : null, ...(r.summary ? { summary: summaryFile(ctx, slug), tickets: ticketsFile(ctx, slug) } : {}) },
   };
+}
+
+/** The page of a brief just written. A failed drawing leaves the brief's text to approve from. */
+function firstPage(ctx: Ctx, r: MilestoneRecord): { page: string } | { problem: string } {
+  try {
+    dropPage(ctx, r.slug);
+    writeTickets(ctx, r);
+    drawPage(ctx, r, false);
+    return { page: currentPage(ctx, r)! };
+  } catch (e) {
+    return { problem: (e as Error).message.split('\n')[0] };
+  }
+}
+
+/** Draws the brief's page again, with the agent's summary when the user asked for one, and lists what each number on it stands for. */
+function page(ctx: Ctx, arg: string | undefined, opts: Opts): Result {
+  const r = load(ctx, arg);
+  if (opts.summary && opts['no-summary']) throw new CliError('use --summary or --no-summary, not both');
+  if (approved(r)) throw new Refusal(`the ${r.milestone} brief is approved, and its page stays as it was then`, [r.keptPage ? `it is on ${r.branch}: ${r.keptPage}` : `its text: cairn milestone status ${r.slug} --full`]);
+  if (opts.summary) r.summary = true;
+  if (opts['no-summary']) delete r.summary;
+  writeTickets(ctx, r);
+  const items = drawPage(ctx, r, !!r.summary);
+  const { summary, page: drawn } = r;
+  change(ctx, r.slug, (fresh) => {
+    if (summary) fresh.summary = true;
+    else delete fresh.summary;
+    fresh.page = drawn;
+  });
+  const path = currentPage(ctx, r)!;
+  const lines = items.map((i) => `  ${i.n}. ${i.title} (${i.where})`);
+  return { message: [`Drew the ${r.milestone} brief${summary ? ' with its summary' : ''}: ${path}`, ...lines].join('\n'), data: { slug: r.slug, page: path, summary: !!summary, items } };
 }
 
 /** The one approval of a run. It takes the proof a PRD approval takes, and makes the milestone branch. */
@@ -207,16 +259,25 @@ function startOf(ctx: Ctx, base: string): string {
 function approve(ctx: Ctx, arg: string | undefined, opts: Opts, io?: ProofIO): Result {
   const r = load(ctx, arg);
   // At a terminal the user reads what they are approving before the prompt.
-  if (opts.human && !io) process.stdout.write(`${briefText(r)}\n\n`);
+  if (opts.human && !io) process.stdout.write(`${briefText(r)}\n\nEvery ticket in full: ${currentPage(ctx, r) ?? `cairn milestone status ${r.slug} --full`}\n\n`);
   const proof = humanProof(ctx, opts, io);
   if (!proof)
     throw new Refusal('approvals come from the user, and this command has no proof that one did', [`the user runs, in their own terminal: cd ${ctx.mainRoot} && ${pluginRoot()}/cli/bin/cairn milestone approve ${r.slug} --human`]);
   if (approved(r)) return { message: `The ${r.milestone} brief is already approved.` };
   r.approval = { at: now(), source: proof.source, hash: briefHash(r) };
   if (!gitOk(['rev-parse', '--verify', '-q', `refs/heads/${r.branch}`], ctx.mainRoot)) git(['branch', '--no-track', r.branch, startOf(ctx, r.base)], ctx.mainRoot);
+  // The approval is saved first: nothing about the page may lose it.
   save(ctx, r);
+  const kept = keepPage(ctx, r);
+  if ('path' in kept) {
+    const { page, keptPage } = r;
+    change(ctx, r.slug, (fresh) => {
+      fresh.page = page;
+      fresh.keptPage = keptPage;
+    });
+  }
   const first = r.plans.filter((p) => !p.after.length).map((p) => p.slug);
-  return { message: `Brief approved. ${r.branch} starts from ${r.base}. These plans can start now: ${first.join(', ')} (cairn milestone start <plan>).`, data: { slug: r.slug, branch: r.branch, canStart: first } };
+  return { message: `Brief approved. ${r.branch} starts from ${r.base}. These plans can start now: ${first.join(', ')} (cairn milestone start <plan>). ${'path' in kept ? `The brief's page is on ${r.branch}: ${kept.path}.` : `The brief's page could not be kept on ${r.branch}: ${kept.problem}.`}`, data: { slug: r.slug, branch: r.branch, canStart: first, page: 'path' in kept ? kept.path : null } };
 }
 
 /**

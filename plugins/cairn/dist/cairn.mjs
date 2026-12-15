@@ -1104,18 +1104,18 @@ ${indent}${text.slice(fold + 1, end2)}`;
     }
     function consumeMoreIndentedLines(text, i, indent) {
       let end = i;
-      let start2 = i + 1;
-      let ch = text[start2];
+      let start3 = i + 1;
+      let ch = text[start3];
       while (ch === " " || ch === "	") {
-        if (i < start2 + indent) {
+        if (i < start3 + indent) {
           ch = text[++i];
         } else {
           do {
             ch = text[++i];
           } while (ch && ch !== "\n");
           end = i;
-          start2 = i + 1;
-          ch = text[start2];
+          start3 = i + 1;
+          ch = text[start3];
         }
       }
       return end;
@@ -1146,12 +1146,12 @@ var require_stringifyString = __commonJS({
       const strLen = str2.length;
       if (strLen <= limit)
         return false;
-      for (let i = 0, start2 = 0; i < strLen; ++i) {
+      for (let i = 0, start3 = 0; i < strLen; ++i) {
         if (str2[i] === "\n") {
-          if (i - start2 > limit)
+          if (i - start3 > limit)
             return true;
-          start2 = i + 1;
-          if (strLen - start2 <= limit)
+          start3 = i + 1;
+          if (strLen - start3 <= limit)
             return false;
         }
       }
@@ -1165,19 +1165,19 @@ var require_stringifyString = __commonJS({
       const minMultiLineLength = ctx.options.doubleQuotedMinMultiLineLength;
       const indent = ctx.indent || (containsDocumentMarker(value) ? "  " : "");
       let str2 = "";
-      let start2 = 0;
+      let start3 = 0;
       for (let i = 0, ch = json[i]; ch; ch = json[++i]) {
         if (ch === " " && json[i + 1] === "\\" && json[i + 2] === "n") {
-          str2 += json.slice(start2, i) + "\\ ";
+          str2 += json.slice(start3, i) + "\\ ";
           i += 1;
-          start2 = i;
+          start3 = i;
           ch = "\\";
         }
         if (ch === "\\")
           switch (json[i + 1]) {
             case "u":
               {
-                str2 += json.slice(start2, i);
+                str2 += json.slice(start3, i);
                 const code = json.substr(i + 2, 4);
                 switch (code) {
                   case "0000":
@@ -1211,14 +1211,14 @@ var require_stringifyString = __commonJS({
                       str2 += json.substr(i, 6);
                 }
                 i += 5;
-                start2 = i + 1;
+                start3 = i + 1;
               }
               break;
             case "n":
               if (implicitKey || json[i + 2] === '"' || json.length < minMultiLineLength) {
                 i += 1;
               } else {
-                str2 += json.slice(start2, i) + "\n\n";
+                str2 += json.slice(start3, i) + "\n\n";
                 while (json[i + 2] === "\\" && json[i + 3] === "n" && json[i + 4] !== '"') {
                   str2 += "\n";
                   i += 2;
@@ -1227,14 +1227,14 @@ var require_stringifyString = __commonJS({
                 if (json[i + 2] === " ")
                   str2 += "\\";
                 i += 1;
-                start2 = i + 1;
+                start3 = i + 1;
               }
               break;
             default:
               i += 1;
           }
       }
-      str2 = start2 ? str2 + json.slice(start2) : json;
+      str2 = start3 ? str2 + json.slice(start3) : json;
       return implicitKey ? str2 : foldFlowLines.foldFlowLines(str2, indent, foldFlowLines.FOLD_QUOTED, getFoldOptions(ctx, false));
     }
     function singleQuotedString(value, ctx) {
@@ -1313,10 +1313,10 @@ ${indent}`) + "'";
         else
           break;
       }
-      let start2 = value.substring(0, startNlPos < startEnd ? startNlPos + 1 : startEnd);
-      if (start2) {
-        value = value.substring(start2.length);
-        start2 = start2.replace(/\n+/g, `$&${indent}`);
+      let start3 = value.substring(0, startNlPos < startEnd ? startNlPos + 1 : startEnd);
+      if (start3) {
+        value = value.substring(start3.length);
+        start3 = start3.replace(/\n+/g, `$&${indent}`);
       }
       const indentSize = indent ? "2" : "1";
       let header = (startWithSpace ? indentSize : "") + chomp;
@@ -1334,14 +1334,14 @@ ${indent}`) + "'";
             literalFallback = true;
           };
         }
-        const body = foldFlowLines.foldFlowLines(`${start2}${foldedValue}${end}`, indent, foldFlowLines.FOLD_BLOCK, foldOptions);
+        const body = foldFlowLines.foldFlowLines(`${start3}${foldedValue}${end}`, indent, foldFlowLines.FOLD_BLOCK, foldOptions);
         if (!literalFallback)
           return `>${header}
 ${indent}${body}`;
       }
       value = value.replace(/\n+/g, `$&${indent}`);
       return `|${header}
-${indent}${start2}${value}${end}`;
+${indent}${start3}${value}${end}`;
     }
     function plainString(item, ctx, onComment, onChompKeep) {
       const { type, value } = item;
@@ -1972,23 +1972,23 @@ ${indent}${line}` : "\n";
         lines.push(str2);
         linesAtValue = lines.length;
       }
-      const { start: start2, end } = flowChars;
+      const { start: start3, end } = flowChars;
       if (lines.length === 0) {
-        return start2 + end;
+        return start3 + end;
       } else {
         if (!reqNewline) {
           const len = lines.reduce((sum, line) => sum + line.length + 2, 2);
           reqNewline = ctx.options.lineWidth > 0 && len > ctx.options.lineWidth;
         }
         if (reqNewline) {
-          let str2 = start2;
+          let str2 = start3;
           for (const line of lines)
             str2 += line ? `
 ${indentStep}${indent}${line}` : "\n";
           return `${str2}
 ${indent}${end}`;
         } else {
-          return `${start2}${fcPadding}${lines.join(" ")}${fcPadding}${end}`;
+          return `${start3}${fcPadding}${lines.join(" ")}${fcPadding}${end}`;
         }
       }
     }
@@ -3783,7 +3783,7 @@ var require_resolve_props = __commonJS({
       let newlineAfterProp = null;
       let comma = null;
       let found = null;
-      let start2 = null;
+      let start3 = null;
       for (const token of tokens) {
         if (reqSpace) {
           if (token.type !== "space" && token.type !== "newline" && token.type !== "comma")
@@ -3835,7 +3835,7 @@ var require_resolve_props = __commonJS({
             if (token.source.endsWith(":"))
               onError(token.offset + token.source.length - 1, "BAD_ALIAS", "Anchor ending in : is ambiguous", true);
             anchor = token;
-            start2 ?? (start2 = token.offset);
+            start3 ?? (start3 = token.offset);
             atNewline = false;
             hasSpace = false;
             reqSpace = true;
@@ -3844,7 +3844,7 @@ var require_resolve_props = __commonJS({
             if (tag)
               onError(token, "MULTIPLE_TAGS", "A node can have at most one tag");
             tag = token;
-            start2 ?? (start2 = token.offset);
+            start3 ?? (start3 = token.offset);
             atNewline = false;
             hasSpace = false;
             reqSpace = true;
@@ -3892,7 +3892,7 @@ var require_resolve_props = __commonJS({
         tag,
         newlineAfterProp,
         end,
-        start: start2 ?? end
+        start: start3 ?? end
       };
     }
     exports.resolveProps = resolveProps;
@@ -3994,8 +3994,8 @@ var require_resolve_block_map = __commonJS({
       let offset = bm.offset;
       let commentEnd = null;
       for (const collItem of bm.items) {
-        const { start: start2, key: key2, sep, value } = collItem;
-        const keyProps = resolveProps.resolveProps(start2, {
+        const { start: start3, key: key2, sep, value } = collItem;
+        const keyProps = resolveProps.resolveProps(start3, {
           indicator: "explicit-key-ind",
           next: key2 ?? sep?.[0],
           offset,
@@ -4022,14 +4022,14 @@ var require_resolve_block_map = __commonJS({
             continue;
           }
           if (keyProps.newlineAfterProp || utilContainsNewline.containsNewline(key2)) {
-            onError(key2 ?? start2[start2.length - 1], "MULTILINE_IMPLICIT_KEY", "Implicit keys need to be on a single line");
+            onError(key2 ?? start3[start3.length - 1], "MULTILINE_IMPLICIT_KEY", "Implicit keys need to be on a single line");
           }
         } else if (keyProps.found?.indent !== bm.indent) {
           onError(offset, "BAD_INDENT", startColMsg);
         }
         ctx.atKey = true;
         const keyStart = keyProps.end;
-        const keyNode = key2 ? composeNode(ctx, key2, keyProps, onError) : composeEmptyNode(ctx, keyStart, start2, null, keyProps, onError);
+        const keyNode = key2 ? composeNode(ctx, key2, keyProps, onError) : composeEmptyNode(ctx, keyStart, start3, null, keyProps, onError);
         if (ctx.schema.compat)
           utilFlowIndentCheck.flowIndentCheck(bm.indent, key2, onError);
         ctx.atKey = false;
@@ -4099,8 +4099,8 @@ var require_resolve_block_seq = __commonJS({
         ctx.atKey = false;
       let offset = bs.offset;
       let commentEnd = null;
-      for (const { start: start2, value } of bs.items) {
-        const props = resolveProps.resolveProps(start2, {
+      for (const { start: start3, value } of bs.items) {
+        const props = resolveProps.resolveProps(start3, {
           indicator: "seq-item-ind",
           next: value,
           offset,
@@ -4121,7 +4121,7 @@ var require_resolve_block_seq = __commonJS({
             continue;
           }
         }
-        const node = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, start2, null, props, onError);
+        const node = value ? composeNode(ctx, value, props, onError) : composeEmptyNode(ctx, props.end, start3, null, props, onError);
         if (ctx.schema.compat)
           utilFlowIndentCheck.flowIndentCheck(bs.indent, value, onError);
         offset = node.range[2];
@@ -4205,8 +4205,8 @@ var require_resolve_flow_collection = __commonJS({
       let offset = fc.offset + fc.start.source.length;
       for (let i = 0; i < fc.items.length; ++i) {
         const collItem = fc.items[i];
-        const { start: start2, key: key2, sep, value } = collItem;
-        const props = resolveProps.resolveProps(start2, {
+        const { start: start3, key: key2, sep, value } = collItem;
+        const props = resolveProps.resolveProps(start3, {
           flow: fcName,
           indicator: "explicit-key-ind",
           next: key2 ?? sep?.[0],
@@ -4246,7 +4246,7 @@ var require_resolve_flow_collection = __commonJS({
             onError(props.start, "MISSING_CHAR", `Missing , between ${fcName} items`);
           if (props.comment) {
             let prevItemComment = "";
-            loop: for (const st of start2) {
+            loop: for (const st of start3) {
               switch (st.type) {
                 case "comma":
                 case "space":
@@ -4279,7 +4279,7 @@ var require_resolve_flow_collection = __commonJS({
         } else {
           ctx.atKey = true;
           const keyStart = props.end;
-          const keyNode = key2 ? composeNode(ctx, key2, props, onError) : composeEmptyNode(ctx, keyStart, start2, null, props, onError);
+          const keyNode = key2 ? composeNode(ctx, key2, props, onError) : composeEmptyNode(ctx, keyStart, start3, null, props, onError);
           if (isBlock(key2))
             onError(keyNode.range, "BLOCK_IN_FLOW", blockMsg);
           ctx.atKey = false;
@@ -4442,10 +4442,10 @@ var require_resolve_block_scalar = __commonJS({
     "use strict";
     var Scalar = require_Scalar();
     function resolveBlockScalar(ctx, scalar, onError) {
-      const start2 = scalar.offset;
+      const start3 = scalar.offset;
       const header = parseBlockScalarHeader(scalar, ctx.options.strict, onError);
       if (!header)
-        return { value: "", type: null, comment: "", range: [start2, start2, start2] };
+        return { value: "", type: null, comment: "", range: [start3, start3, start3] };
       const type = header.mode === ">" ? Scalar.Scalar.BLOCK_FOLDED : Scalar.Scalar.BLOCK_LITERAL;
       const lines = scalar.source ? splitLines(scalar.source) : [];
       let chompStart = lines.length;
@@ -4458,10 +4458,10 @@ var require_resolve_block_scalar = __commonJS({
       }
       if (chompStart === 0) {
         const value2 = header.chomp === "+" && lines.length > 0 ? "\n".repeat(Math.max(1, lines.length - 1)) : "";
-        let end2 = start2 + header.length;
+        let end2 = start3 + header.length;
         if (scalar.source)
           end2 += scalar.source.length;
-        return { value: value2, type, comment: header.comment, range: [start2, end2, end2] };
+        return { value: value2, type, comment: header.comment, range: [start3, end2, end2] };
       }
       let trimIndent = scalar.indent + header.indent;
       let offset = scalar.offset + header.length;
@@ -4542,8 +4542,8 @@ var require_resolve_block_scalar = __commonJS({
         default:
           value += "\n";
       }
-      const end = start2 + header.length + scalar.source.length;
-      return { value, type, comment: header.comment, range: [start2, end, end] };
+      const end = start3 + header.length + scalar.source.length;
+      return { value, type, comment: header.comment, range: [start3, end, end] };
     }
     function parseBlockScalarHeader({ offset, props }, strict, onError) {
       if (props[0].type !== "block-scalar-header") {
@@ -5065,7 +5065,7 @@ var require_compose_doc = __commonJS({
     var composeNode = require_compose_node();
     var resolveEnd = require_resolve_end();
     var resolveProps = require_resolve_props();
-    function composeDoc(options, directives, { offset, start: start2, value, end }, onError) {
+    function composeDoc(options, directives, { offset, start: start3, value, end }, onError) {
       const opts = Object.assign({ _directives: directives }, options);
       const doc = new Document.Document(void 0, opts);
       const ctx = {
@@ -5075,7 +5075,7 @@ var require_compose_doc = __commonJS({
         options: doc.options,
         schema: doc.schema
       };
-      const props = resolveProps.resolveProps(start2, {
+      const props = resolveProps.resolveProps(start3, {
         indicator: "doc-start",
         next: value ?? end?.[0],
         offset,
@@ -5088,7 +5088,7 @@ var require_compose_doc = __commonJS({
         if (value && (value.type === "block-map" || value.type === "block-seq") && !props.hasNewline)
           onError(props.end, "MISSING_CHAR", "Block collection cannot start on same line with directives-end marker");
       }
-      doc.contents = value ? composeNode.composeNode(ctx, value, props, onError) : composeNode.composeEmptyNode(ctx, props.end, start2, null, props, onError);
+      doc.contents = value ? composeNode.composeNode(ctx, value, props, onError) : composeNode.composeEmptyNode(ctx, props.end, start3, null, props, onError);
       const contentEnd = doc.contents.range[2];
       const re = resolveEnd.resolveEnd(end, contentEnd, false, onError);
       if (re.comment)
@@ -5537,9 +5537,9 @@ var require_cst_stringify = __commonJS({
         }
       }
     }
-    function stringifyItem({ start: start2, key: key2, sep, value }) {
+    function stringifyItem({ start: start3, key: key2, sep, value }) {
       let res = "";
-      for (const st of start2)
+      for (const st of start3)
         res += st.source;
       if (key2)
         res += stringifyToken(key2);
@@ -6329,8 +6329,8 @@ var require_line_counter = __commonJS({
             return { line: low + 1, col: 1 };
           if (low === 0)
             return { line: 0, col: offset };
-          const start2 = this.lineStarts[low - 1];
-          return { line: low, col: offset - start2 + 1 };
+          const start3 = this.lineStarts[low - 1];
+          return { line: low, col: offset - start3 + 1 };
         };
       }
     };
@@ -6710,7 +6710,7 @@ var require_parser = __commonJS({
       *scalar(scalar) {
         if (this.type === "map-value-ind") {
           const prev = getPrevProps(this.peek(2));
-          const start2 = getFirstKeyStartProps(prev);
+          const start3 = getFirstKeyStartProps(prev);
           let sep;
           if (scalar.end) {
             sep = scalar.end;
@@ -6722,7 +6722,7 @@ var require_parser = __commonJS({
             type: "block-map",
             offset: scalar.offset,
             indent: scalar.indent,
-            items: [{ start: start2, key: scalar, sep }]
+            items: [{ start: start3, key: scalar, sep }]
           };
           this.onKeyLine = true;
           this.stack[this.stack.length - 1] = map;
@@ -6797,7 +6797,7 @@ var require_parser = __commonJS({
         if (this.indent >= map.indent) {
           const atMapIndent = !this.onKeyLine && this.indent === map.indent;
           const atNextItem = atMapIndent && (it.sep || it.explicitKey) && this.type !== "seq-item-ind";
-          let start2 = [];
+          let start3 = [];
           if (atNextItem && it.sep && !it.value) {
             const nl = [];
             for (let i = 0; i < it.sep.length; ++i) {
@@ -6817,14 +6817,14 @@ var require_parser = __commonJS({
               }
             }
             if (nl.length >= 2)
-              start2 = it.sep.splice(nl[1]);
+              start3 = it.sep.splice(nl[1]);
           }
           switch (this.type) {
             case "anchor":
             case "tag":
               if (atNextItem || it.value) {
-                start2.push(this.sourceToken);
-                map.items.push({ start: start2 });
+                start3.push(this.sourceToken);
+                map.items.push({ start: start3 });
                 this.onKeyLine = true;
               } else if (it.sep) {
                 it.sep.push(this.sourceToken);
@@ -6837,8 +6837,8 @@ var require_parser = __commonJS({
                 it.start.push(this.sourceToken);
                 it.explicitKey = true;
               } else if (atNextItem || it.value) {
-                start2.push(this.sourceToken);
-                map.items.push({ start: start2, explicitKey: true });
+                start3.push(this.sourceToken);
+                map.items.push({ start: start3, explicitKey: true });
               } else {
                 this.stack.push({
                   type: "block-map",
@@ -6855,12 +6855,12 @@ var require_parser = __commonJS({
                   if (includesToken(it.start, "newline")) {
                     Object.assign(it, { key: null, sep: [this.sourceToken] });
                   } else {
-                    const start3 = getFirstKeyStartProps(it.start);
+                    const start4 = getFirstKeyStartProps(it.start);
                     this.stack.push({
                       type: "block-map",
                       offset: this.offset,
                       indent: this.indent,
-                      items: [{ start: start3, key: null, sep: [this.sourceToken] }]
+                      items: [{ start: start4, key: null, sep: [this.sourceToken] }]
                     });
                   }
                 } else if (it.value) {
@@ -6870,10 +6870,10 @@ var require_parser = __commonJS({
                     type: "block-map",
                     offset: this.offset,
                     indent: this.indent,
-                    items: [{ start: start2, key: null, sep: [this.sourceToken] }]
+                    items: [{ start: start3, key: null, sep: [this.sourceToken] }]
                   });
                 } else if (isFlowToken(it.key) && !includesToken(it.sep, "newline")) {
-                  const start3 = getFirstKeyStartProps(it.start);
+                  const start4 = getFirstKeyStartProps(it.start);
                   const key2 = it.key;
                   const sep = it.sep;
                   sep.push(this.sourceToken);
@@ -6883,10 +6883,10 @@ var require_parser = __commonJS({
                     type: "block-map",
                     offset: this.offset,
                     indent: this.indent,
-                    items: [{ start: start3, key: key2, sep }]
+                    items: [{ start: start4, key: key2, sep }]
                   });
-                } else if (start2.length > 0) {
-                  it.sep = it.sep.concat(start2, this.sourceToken);
+                } else if (start3.length > 0) {
+                  it.sep = it.sep.concat(start3, this.sourceToken);
                 } else {
                   it.sep.push(this.sourceToken);
                 }
@@ -6894,7 +6894,7 @@ var require_parser = __commonJS({
                 if (!it.sep) {
                   Object.assign(it, { key: null, sep: [this.sourceToken] });
                 } else if (it.value || atNextItem) {
-                  map.items.push({ start: start2, key: null, sep: [this.sourceToken] });
+                  map.items.push({ start: start3, key: null, sep: [this.sourceToken] });
                 } else if (includesToken(it.sep, "map-value-ind")) {
                   this.stack.push({
                     type: "block-map",
@@ -6914,7 +6914,7 @@ var require_parser = __commonJS({
             case "double-quoted-scalar": {
               const fs = this.flowScalar(this.type);
               if (atNextItem || it.value) {
-                map.items.push({ start: start2, key: fs, sep: [] });
+                map.items.push({ start: start3, key: fs, sep: [] });
                 this.onKeyLine = true;
               } else if (it.sep) {
                 this.stack.push(fs);
@@ -6938,7 +6938,7 @@ var require_parser = __commonJS({
                     return;
                   }
                 } else if (atMapIndent) {
-                  map.items.push({ start: start2 });
+                  map.items.push({ start: start3 });
                 }
                 this.stack.push(bv);
                 return;
@@ -7075,7 +7075,7 @@ var require_parser = __commonJS({
             yield* this.step();
           } else if (this.type === "map-value-ind" && parent.type !== "flow-collection") {
             const prev = getPrevProps(parent);
-            const start2 = getFirstKeyStartProps(prev);
+            const start3 = getFirstKeyStartProps(prev);
             fixFlowSeqItems(fc);
             const sep = fc.end.splice(1, fc.end.length);
             sep.push(this.sourceToken);
@@ -7083,7 +7083,7 @@ var require_parser = __commonJS({
               type: "block-map",
               offset: fc.offset,
               indent: fc.indent,
-              items: [{ start: start2, key: fc, sep }]
+              items: [{ start: start3, key: fc, sep }]
             };
             this.onKeyLine = true;
             this.stack[this.stack.length - 1] = map;
@@ -7142,35 +7142,35 @@ var require_parser = __commonJS({
           case "explicit-key-ind": {
             this.onKeyLine = true;
             const prev = getPrevProps(parent);
-            const start2 = getFirstKeyStartProps(prev);
-            start2.push(this.sourceToken);
+            const start3 = getFirstKeyStartProps(prev);
+            start3.push(this.sourceToken);
             return {
               type: "block-map",
               offset: this.offset,
               indent: this.indent,
-              items: [{ start: start2, explicitKey: true }]
+              items: [{ start: start3, explicitKey: true }]
             };
           }
           case "map-value-ind": {
             this.onKeyLine = true;
             const prev = getPrevProps(parent);
-            const start2 = getFirstKeyStartProps(prev);
+            const start3 = getFirstKeyStartProps(prev);
             return {
               type: "block-map",
               offset: this.offset,
               indent: this.indent,
-              items: [{ start: start2, key: null, sep: [this.sourceToken] }]
+              items: [{ start: start3, key: null, sep: [this.sourceToken] }]
             };
           }
         }
         return null;
       }
-      atIndentedComment(start2, indent) {
+      atIndentedComment(start3, indent) {
         if (this.type !== "comment")
           return false;
         if (this.indent <= indent)
           return false;
-        return start2.every((st) => st.type === "newline" || st.type === "space");
+        return start3.every((st) => st.type === "newline" || st.type === "space");
       }
       *documentEnd(docEnd) {
         if (this.type !== "doc-mode") {
@@ -7371,7 +7371,8 @@ import { basename, dirname as dirname2, join as join3, relative } from "node:pat
 
 // plugins/cairn/cli/src/git.ts
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync as readFileSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { mkdtempSync, readFileSync as readFileSync2, rmSync as rmSync2, writeFileSync as writeFileSync2 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join as join2 } from "node:path";
 
 // plugins/cairn/cli/src/paths.ts
@@ -7517,10 +7518,10 @@ function gitOk(args, cwd) {
 function worktrees(cwd) {
   const out = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd, encoding: "utf8" });
   const list4 = [];
-  for (const block of out.split("\n\n")) {
-    const path = block.match(/^worktree (.+)$/m)?.[1];
+  for (const block2 of out.split("\n\n")) {
+    const path = block2.match(/^worktree (.+)$/m)?.[1];
     if (!path) continue;
-    const branch = block.match(/^branch refs\/heads\/(.+)$/m)?.[1];
+    const branch = block2.match(/^branch refs\/heads\/(.+)$/m)?.[1];
     list4.push({ path, branch });
   }
   return list4;
@@ -7530,6 +7531,28 @@ var topLevel = (cwd) => git(["rev-parse", "--show-toplevel"], cwd);
 var commonDir = (cwd) => git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd);
 var branchExists = (name, cwd) => gitOk(["show-ref", "--verify", "--quiet", `refs/heads/${name}`], cwd);
 var scratch = (path) => [`:(exclude)${path}/.lock`, `:(exclude,glob)${path}/*.tmp`];
+function commitOnto(cwd, branch, path, content, message) {
+  if (worktrees(cwd).some((w) => w.branch === branch)) throw new CliError(`${branch} is checked out in a worktree`);
+  const dir = mkdtempSync(join2(tmpdir(), "cairn-index-"));
+  const at = (args, input) => {
+    const r = spawnSync("git", [...NO_AUTO_MAINTENANCE, ...args], { cwd, encoding: "utf8", env: { ...quietEnv(), GIT_INDEX_FILE: join2(dir, "index") }, ...input === void 0 ? {} : { input } });
+    if (r.status !== 0) throw new CliError(`git ${args[0]} failed: ${(r.stderr || r.stdout || "").trim()}`);
+    return r.stdout.trim();
+  };
+  try {
+    const head = at(["rev-parse", "--verify", `refs/heads/${branch}`]);
+    at(["read-tree", head]);
+    const blob = at(["hash-object", "-w", "--stdin", "--no-filters"], content);
+    at(["update-index", "--add", "--cacheinfo", `100644,${blob},${path}`]);
+    const tree = at(["write-tree"]);
+    if (tree === at(["rev-parse", `${head}^{tree}`])) return;
+    const sign = gitTry(["config", "--bool", "commit.gpgsign"], cwd).out === "true" ? ["-S"] : [];
+    const commit = at(["commit-tree", tree, "-p", head, ...sign, "-m", message]);
+    at(["update-ref", `refs/heads/${branch}`, commit, head]);
+  } finally {
+    rmSync2(dir, { recursive: true, force: true });
+  }
+}
 var INDEX_LOCK_TRIES = 5;
 var INDEX_LOCK_PAUSE_MS = 250;
 function gitIndexed(args, cwd) {
@@ -7648,8 +7671,8 @@ function landedState(cwd, pr, base3, planRel2, cacheFile) {
 }
 var branchName = (ref) => ref.replace(/^refs\/heads\//, "").replace(/^(?:refs\/remotes\/)?origin\//, "");
 var onOrigin = (cwd, branch) => gitOk(["show-ref", "--verify", "--quiet", `refs/remotes/origin/${branch}`], cwd);
-function targetBranch(cwd, start2, preferred) {
-  const here = branchName(start2);
+function targetBranch(cwd, start3, preferred) {
+  const here = branchName(start3);
   if (!gitOk(["remote", "get-url", "origin"], cwd) || onOrigin(cwd, here)) return here;
   if (preferred) return branchName(preferred);
   const head = gitTry(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], cwd);
@@ -8038,7 +8061,7 @@ function ticketChains(phases) {
 
 // plugins/cairn/cli/src/proof.ts
 import { createHash as createHash2, randomBytes as randomBytes2, timingSafeEqual } from "node:crypto";
-import { closeSync as closeSync2, constants, fstatSync, linkSync, openSync as openSync2, readFileSync as readFileSync4, readSync, renameSync as renameSync2, rmSync as rmSync2 } from "node:fs";
+import { closeSync as closeSync2, constants, fstatSync, linkSync, openSync as openSync2, readFileSync as readFileSync4, readSync, renameSync as renameSync2, rmSync as rmSync3 } from "node:fs";
 import { join as join5 } from "node:path";
 var HEARTBEAT_FRESH_MS = 1e4;
 var cairnDir = (common) => join5(common, "cairn");
@@ -8093,7 +8116,7 @@ function claim(path) {
 }
 function removeClaimed(claimed) {
   try {
-    rmSync2(claimed, { force: true });
+    rmSync3(claimed, { force: true });
   } catch {
   }
 }
@@ -9349,9 +9372,9 @@ function buildBoard(input) {
   const subtree = (k) => [k, ...snap.issues.filter((i) => ancestors(i.key).includes(k)).map((i) => i.key)];
   const waitersOf = /* @__PURE__ */ new Map();
   for (const x of leaves) for (const b of x.blockedBy) waitersOf.set(b.key, [...waitersOf.get(b.key) ?? [], x.key]);
-  const reach = (start2) => {
+  const reach = (start3) => {
     const seen = /* @__PURE__ */ new Set();
-    const queue = [...start2];
+    const queue = [...start3];
     const expanded = /* @__PURE__ */ new Set();
     while (queue.length) {
       const k = queue.shift();
@@ -11116,11 +11139,11 @@ var prdIds = (prdMd) => {
 };
 function parseProofs(md, prdMd, planMd, worktree, alone = false) {
   const problems = [];
-  const block = md.match(BLOCK)?.[1];
-  if (!block) return { warnings: [], list: [], notProvable: [], problems: ["proofs.md has no ```yaml cairn-proofs block"] };
+  const block2 = md.match(BLOCK)?.[1];
+  if (!block2) return { warnings: [], list: [], notProvable: [], problems: ["proofs.md has no ```yaml cairn-proofs block"] };
   let doc;
   try {
-    doc = (0, import_yaml.parse)(block);
+    doc = (0, import_yaml.parse)(block2);
   } catch (e) {
     return { warnings: [], list: [], notProvable: [], problems: [`cairn-proofs YAML does not parse: ${e.message}`] };
   }
@@ -11238,14 +11261,14 @@ function workDirIfUsed(worktree, slug) {
 var reportPath = (pc, task, role) => join13(workDir(pc), "reports", `${task}-${role}.md`);
 function taskSection(planMd, id) {
   const lines = planMd.split("\n");
-  let start2 = -1;
+  let start3 = -1;
   let fenced = false;
   for (let i = 0; i < lines.length; i++) {
     if (/^\s*(```|~~~)/.test(lines[i])) fenced = !fenced;
-    if (!fenced && start2 < 0 && new RegExp(`^###\\s+Task:\\s*${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`).test(lines[i])) start2 = i;
-    else if (!fenced && start2 >= 0 && /^#{1,3}\s/.test(lines[i])) return lines.slice(start2, i).join("\n").trim();
+    if (!fenced && start3 < 0 && new RegExp(`^###\\s+Task:\\s*${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`).test(lines[i])) start3 = i;
+    else if (!fenced && start3 >= 0 && /^#{1,3}\s/.test(lines[i])) return lines.slice(start3, i).join("\n").trim();
   }
-  return start2 < 0 ? void 0 : lines.slice(start2).join("\n").trim();
+  return start3 < 0 ? void 0 : lines.slice(start3).join("\n").trim();
 }
 function requirementText2(prdMd, fr) {
   const sec = sections(prdMd);
@@ -11253,11 +11276,11 @@ function requirementText2(prdMd, fr) {
   if (!body) return void 0;
   const lines = body.split("\n");
   const head = new RegExp(`^\\s*[-*]\\s+\\*\\*${fr}\\*\\*`);
-  const start2 = lines.findIndex((l) => head.test(l));
-  if (start2 < 0) return void 0;
-  let end = start2 + 1;
+  const start3 = lines.findIndex((l) => head.test(l));
+  if (start3 < 0) return void 0;
+  let end = start3 + 1;
   while (end < lines.length && !/^\s*[-*]\s+\*\*FR-\d+\*\*/.test(lines[end]) && !/^#{1,6}\s/.test(lines[end])) end++;
-  return lines.slice(start2, end).join("\n").trim();
+  return lines.slice(start3, end).join("\n").trim();
 }
 var clean = (md) => md.replace(/<!--[\s\S]*?-->/g, "").trim();
 var taskBits = (pc, s, sl) => {
@@ -11854,13 +11877,13 @@ function planByPr(root, pr) {
 function cmdTrace(ctx, spec, opts) {
   const m = spec?.match(/^(.+):(\d+)(?:-(\d+))?$/);
   if (!m) throw new Refusal("usage: cairn trace <path>:<start>[-<end>] [--base <branch>]");
-  const [, path, start2, end = start2] = m;
+  const [, path, start3, end = start3] = m;
   const root = ctx.top;
   const base3 = typeof opts.base === "string" ? opts.base : ctx.plan?.dir ? loadState(ctx.plan.dir).base : "main";
   if (!safeRef(root, base3)) throw new Refusal(`"${base3}" is not a valid branch name`);
   const baseRef = branchExists(base3, root) ? base3 : `origin/${base3}`;
   const at = gitTry(["merge-base", baseRef, "HEAD"], root);
-  const blame = gitTry(["blame", "--porcelain", "-L", `${start2},${end}`, at.ok ? at.out : baseRef, "--", path], root);
+  const blame = gitTry(["blame", "--porcelain", "-L", `${start3},${end}`, at.ok ? at.out : baseRef, "--", path], root);
   if (!blame.ok) throw new Refusal(`git blame failed: ${blame.out}`);
   const shas = [...new Set(blame.out.split("\n").map((l) => l.match(/^([0-9a-f]{40}) \d+ \d+/)?.[1]).filter((x) => !!x && !/^0+$/.test(x)))];
   const mainLine = new Set(git(["rev-list", "--first-parent", baseRef], root).split("\n"));
@@ -11945,6 +11968,11 @@ var room = (b, chars) => Math.floor(chars * (b.span * BOX_W + (b.span - 1) * GAP
 var Reader = class {
   problems = [];
   used = /* @__PURE__ */ new Set();
+  /** What `covers` lists, for its message. */
+  ids;
+  constructor(ids2 = "requirement ids, like [FR-01]") {
+    this.ids = ids2;
+  }
   /** Reports keys nothing reads, so a misspelled one is not silently dropped from the page. */
   keys(o, known, where) {
     const extra = Object.keys(o).filter((k) => !known.includes(k));
@@ -11985,7 +12013,7 @@ var Reader = class {
     const v = o.covers;
     if (v === void 0 || v === null) return [];
     if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) {
-      this.problems.push(`${where}: \`covers\` must be a list of requirement ids, like [FR-01]`);
+      this.problems.push(`${where}: \`covers\` must be a list of ${this.ids}`);
       return [];
     }
     v.forEach((x) => this.used.add(x));
@@ -12055,6 +12083,15 @@ function readGraph(r, o, where) {
     r.problems.push(`${where}: it is too wide to read. Shorten the arrow labels between boxes in the same row, or use fewer columns`);
   return g;
 }
+function readDrawings(r, doc, file) {
+  return r.list(doc, "drawings", file).map((d, i) => {
+    const title = r.text(d, "title", `drawing #${i + 1}`, 70);
+    const at = `drawing "${title || `#${i + 1}`}"`;
+    r.keys(d, ["kind", "title", "intro", "boxes", "arrows"], at);
+    if (!KINDS.includes(d.kind)) r.problems.push(`${at}: \`kind\` must be ${KINDS.join(", ")}`);
+    return { kind: d.kind, title, intro: r.maybe(d, "intro", at, 200), ...readGraph(r, d, at) };
+  });
+}
 var loose = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 var requirementsOf = (prdMd) => sections(prdMd).get("requirements") ?? sections(prdMd).get("functional requirements") ?? "";
 function requirementIds(prdMd) {
@@ -12081,13 +12118,7 @@ function parseVisual(yaml, prdMd) {
       r.keys(c, ["before", "after", "covers"], at);
       return { before: r.text(c, "before", at, 140), after: r.text(c, "after", at, 140), covers: r.covers(c, at) };
     }),
-    drawings: r.list(doc, "drawings", "visual.yaml").map((d, i) => {
-      const title = r.text(d, "title", `drawing #${i + 1}`, 70);
-      const at = `drawing "${title || `#${i + 1}`}"`;
-      r.keys(d, ["kind", "title", "intro", "boxes", "arrows"], at);
-      if (!KINDS.includes(d.kind)) r.problems.push(`${at}: \`kind\` must be ${KINDS.join(", ")}`);
-      return { kind: d.kind, title, intro: r.maybe(d, "intro", at, 200), ...readGraph(r, d, at) };
-    }),
+    drawings: readDrawings(r, doc, "visual.yaml"),
     choices: r.list(doc, "choices", "visual.yaml").map((c, i) => {
       const question = r.text(c, "question", `choice #${i + 1}`, 120);
       const at = `choice "${question || `#${i + 1}`}"`;
@@ -12127,6 +12158,44 @@ function parseVisual(yaml, prdMd) {
   if (unknown.length) r.problems.push(`${unknown.join(", ")} ${unknown.length === 1 ? "is" : "are"} on the page and not in prd.md's Requirements: \`covers\` takes only those ids (FR-, not NFR-)`);
   return { visual, problems: r.problems };
 }
+var MAX_PER_PLAN = 3;
+var MAX_FLOWS = 3;
+function parseSummary(yaml, plans, tickets) {
+  const r = new Reader(`ticket keys, like [${tickets[0] ?? "SAV-1"}]`);
+  let doc;
+  try {
+    doc = (0, import_yaml2.parse)(yaml);
+  } catch (e) {
+    return { summary: { outcome: "", changes: [], needs: [], drawings: [] }, problems: [`summary.yaml does not parse: ${e.message.split("\n")[0]}`] };
+  }
+  if (!isRaw(doc)) return { summary: { outcome: "", changes: [], needs: [], drawings: [] }, problems: ["summary.yaml must hold outcome and changes"] };
+  r.keys(doc, ["outcome", "changes", "needs", "drawings"], "summary.yaml");
+  const summary2 = {
+    outcome: r.text(doc, "outcome", "summary.yaml", 260),
+    changes: r.list(doc, "changes", "summary.yaml").map((c, i) => {
+      const plan2 = r.text(c, "plan", `change #${i + 1}`, 40);
+      const at = `change #${i + 1} (${plan2 || "?"})`;
+      r.keys(c, ["plan", "before", "after"], at);
+      if (plan2 && !plans.includes(plan2)) r.problems.push(`${at}: there is no plan "${plan2}" in this run (its plans: ${plans.join(", ")})`);
+      return { plan: plan2, before: r.text(c, "before", at, 140), after: r.text(c, "after", at, 140) };
+    }),
+    needs: r.list(doc, "needs", "summary.yaml").map((n2, i) => {
+      const at = `need #${i + 1}`;
+      r.keys(n2, ["what", "why"], at);
+      return { what: r.text(n2, "what", at, 160), why: r.text(n2, "why", at, 240) };
+    }),
+    drawings: readDrawings(r, doc, "summary.yaml")
+  };
+  const count = (p) => summary2.changes.filter((c) => c.plan === p).length;
+  const missing = plans.filter((p) => !count(p));
+  if (missing.length) r.problems.push(`${missing.join(", ")} ${missing.length === 1 ? "has" : "have"} no entry under \`changes\`: say what is there today and what it becomes, for every plan`);
+  for (const p of plans) if (count(p) > MAX_PER_PLAN) r.problems.push(`${p} has ${count(p)} entries under \`changes\`; at most ${MAX_PER_PLAN}, the ones a person would notice`);
+  if (summary2.drawings.length > MAX_FLOWS) r.problems.push(`${summary2.drawings.length} drawings; at most ${MAX_FLOWS} for a run`);
+  const unknown = [...r.used].filter((k) => !tickets.includes(k));
+  if (unknown.length) r.problems.push(`${unknown.join(", ")} ${unknown.length === 1 ? "is" : "are"} in a \`covers\` and not a ticket of this run`);
+  return { summary: summary2, problems: r.problems };
+}
+var fits = (g) => g.boxes.length <= MAX_BOXES && g.boxes.every((b) => b.row < MAX_ROWS && b.col + b.span <= MAX_COLS) && layout(g).width <= MAX_WIDTH;
 function layout(g) {
   const byId = new Map(g.boxes.map((b) => [b.id, b]));
   const end = (a) => ({ A: byId.get(a.from), B: byId.get(a.to) });
@@ -12323,7 +12392,7 @@ svg .t{font-size:14px;font-weight:650}svg .s{font-size:12px;fill:var(--soft)}svg
 .key i{width:22px;height:14px;border-radius:3px;border:1.3px solid var(--soft);background:var(--sheet)}.key .kn{border:2px solid var(--new);background:var(--new-bg)}
 .key .kc{border:2px dashed var(--chg);background:var(--chg-bg)}.key .kg{height:0;border:0;border-top:2px dashed var(--gone);border-radius:0}
 details{border-top:1px solid var(--line)}details:first-child{border-top:0}summary{cursor:pointer;padding:11px 18px}
-details p{padding:0 18px 16px;font-size:14.5px;max-width:78ch}
+details p{padding:0 18px 10px;font-size:14.5px;max-width:78ch}details p.li{padding:0 18px 5px 32px;text-indent:-14px}details p.li::before{content:"\\2022";display:inline-block;width:14px;text-indent:0}details p.hd{padding-bottom:3px}details p.li+p.hd,details p.li+p:not(.li){padding-top:8px}details>:last-child{margin-bottom:8px}
 .about{margin:0;padding:0 18px 14px;display:grid;gap:8px;font-size:14.5px}.about div{display:grid;grid-template-columns:28px 1fr;gap:8px}.about dt,.about dd{margin:0}
 .opts,.dec{display:grid;gap:16px}.opts>section,.dec>div{padding:16px 18px;min-width:0}
 .why{font-size:15px;margin-top:4px}.rec{font-size:13px;font-weight:650;color:var(--new)}
@@ -12333,7 +12402,7 @@ details p{padding:0 18px 16px;font-size:14.5px;max-width:78ch}
 .chosen{margin:6px 0 12px;font-size:17px;line-height:1.4}.rej{margin:0;padding:0;list-style:none;display:grid;gap:7px;font-size:14.5px}
 .rej li{display:grid;grid-template-columns:minmax(130px,220px) 1fr;gap:14px;border-top:1px solid var(--line);padding-top:7px}.rej s{text-decoration-color:var(--gone)}.rej span{color:var(--soft)}
 .list{list-style:none;margin:0;padding:0}.list li{display:grid;grid-template-columns:28px 1fr;gap:8px;padding:11px 18px;border-top:1px solid var(--line)}.list li:first-child{border-top:0}
-.list small{color:var(--soft);font-size:14px;display:block}
+.list small,.ba small{color:var(--soft);font-size:14px;display:block}pre{margin:0 18px 16px;overflow-x:auto;font:13px/1.5 var(--mono)}details details{margin:0 18px 14px;border:1px solid var(--line);border-radius:5px}.in{border-top:1px solid var(--line);margin:12px -18px -16px}
 aside{position:sticky;top:24px;display:grid;gap:14px;max-height:calc(100vh - 48px);overflow:auto}.panel{padding:16px 18px;display:grid;gap:10px}
 .panel h3{font-size:18px;line-height:1.25}.panel p,.kind{font-size:14px}.kind{color:var(--soft)}
 textarea{width:100%;min-height:74px;background:var(--ground);border:1px solid var(--line);border-radius:5px;padding:8px 10px;font-size:16px;resize:vertical}
@@ -12391,7 +12460,26 @@ $('close').onclick=function(){aside.classList.remove('open')};$('show').onclick=
 })();
 `;
 var scriptHash = createHash4("sha256").update(SCRIPT).digest("base64");
-function renderVisual(v, prdMd) {
+function splitCode(text) {
+  const lines = text.split(/\r?\n/);
+  const closes2 = (l) => /^[ \t]*```[ \t]*$/.test(l);
+  const lastClose = lines.reduce((at, l, i) => closes2(l) ? i : at, -1);
+  const parts = [[]];
+  lines.forEach((l, i) => {
+    const inside = parts.length % 2 === 0;
+    if (inside ? closes2(l) : i < lastClose && /^[ \t]*```/.test(l)) parts.push([]);
+    else parts[parts.length - 1].push(l);
+  });
+  return parts.map((p) => p.join("\n"));
+}
+var block = (text, comments = false) => splitCode(comments ? text : text.replace(/<!--[\s\S]*?-->/g, "")).map(
+  (x, i) => i % 2 ? `<pre>${esc(x.trimEnd())}</pre>` : x.split(/\n\s*\n|\n(?=\s*(?:(?:[-*]|\d+[.)]|#{1,6})\s|\|))|(?<=^#{1,6}\s[^\n]*)\n/m).map((y) => y.trim()).filter(Boolean).map((y) => {
+    if (/^#{1,6}\s/.test(y)) return `<p class="hd"><b>${inline(y.replace(/^#{1,6}\s+/, ""))}</b></p>`;
+    const one = inline(y.replace(/^[-*]\s+/, "").replace(/\s+/g, " "));
+    return /^[-*]\s/.test(y) ? `<p class="li">${one}</p>` : `<p>${one}</p>`;
+  }).join("")
+).join("");
+function pageParts() {
   const items = [];
   let drawn = 0;
   const item = (where, title, covers = [], detail = "", mark) => {
@@ -12400,7 +12488,7 @@ function renderVisual(v, prdMd) {
     const data = { n: String(n2), where, title, covers: covers.join(", "), detail, mark: mark ? MARK_LABEL[mark] : "" };
     return { n: n2, attrs: Object.entries(data).filter(([, x]) => x).map(([k, x]) => `data-${k}="${esc(x)}"`).join(" ") };
   };
-  const drawing = (g, title) => {
+  const drawing = (g, title, explain = true) => {
     const id = `d${++drawn}`;
     const at = layout(g);
     const marker = (name, color) => `<marker id="${id}-${name}" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--${color})"/></marker>`;
@@ -12419,20 +12507,28 @@ function renderVisual(v, prdMd) {
       const note = b.note ? `<text class="s" x="${x + w / 2}" y="${top + rows2.length * 17 - 1}" text-anchor="middle">${esc(b.note)}</text>` : "";
       return `<g class="press${b.mark ? ` ${b.mark}` : ""}" aria-label="${esc([`${it.n}`, b.label, b.note, b.mark ? MARK_LABEL[b.mark] : ""].filter(Boolean).join(", "))}" ${it.attrs}>${shape2}<text class="i" x="${x + (b.question ? 20 : 6)}" y="${y + 12}">${it.n}</text>${text}${note}</g>`;
     }).join("");
-    const said = about.filter(({ box }) => box.detail);
+    const said = explain ? about.filter(({ box }) => box.detail) : [];
     const list4 = said.length ? `<details><summary>What each box does</summary><dl class="about">${said.map(({ n: n2, box }) => `<div><dt class="num">${n2}</dt><dd><b>${esc(box.label)}.</b> ${esc(box.detail)}</dd></div>`).join("")}</dl></details>` : "";
     const width = Math.round(at.width);
     return `<figure><svg viewBox="0 0 ${width} ${Math.round(at.height)}" style="width:100%;max-width:${width}px;min-width:${Math.round(Math.min(width, Math.max(300, width * 0.78)))}px" role="group" aria-label="${esc(title)}"><defs>${marker("a", "soft")}${marker("gone", "gone")}</defs>${lines}${labels}${boxes}</svg></figure>${list4}`;
   };
   const key2 = (g) => {
-    const parts2 = [
+    const parts = [
       g.boxes.some((b) => b.mark === "new") && '<span><i class="kn"></i>New</span>',
       g.boxes.some((b) => b.mark === "changed") && '<span><i class="kc"></i>Changed</span>',
       g.arrows.some((a) => a.removed) && '<span><i class="kg"></i>Removed</span>'
     ].filter(Boolean);
-    return parts2.length && g.boxes.some((b) => !b.mark) ? `<div class="key">${parts2.join("")}<span><i></i>Already there</span></div>` : parts2.length ? `<div class="key">${parts2.join("")}</div>` : "";
+    return parts.length && g.boxes.some((b) => !b.mark) ? `<div class="key">${parts.join("")}<span><i></i>Already there</span></div>` : parts.length ? `<div class="key">${parts.join("")}</div>` : "";
   };
   const part = (title, sub, body) => `<section><h2>${esc(title)}</h2><p class="sub">${esc(sub)}</p>${body}</section>`;
+  const listed2 = (title, sub, entries2) => entries2.length ? part(title, sub, `<ul class="sheet list">${entries2.map((e) => {
+    const it = item(title, plain(e.title), [], plain(e.rest ?? ""));
+    return `<li><span class="num">${it.n}</span><span class="press" ${it.attrs}>${inline(e.title)}${e.rest ? `<small>${inline(e.rest)}</small>` : ""}</span></li>`;
+  }).join("")}</ul>`) : "";
+  return { items, item, drawing, key: key2, part, listed: listed2 };
+}
+function renderVisual(v, prdMd) {
+  const { items, item, drawing, key: key2, part, listed: listed2 } = pageParts();
   const changes = part("What changes", "What is there today, and what it becomes.", `<div class="sheet ba"><div>Today</div><div>After this plan</div>${v.changes.map((c) => {
     const it = item("What changes", c.after, c.covers, `Today: ${c.before}`);
     return `<div>${esc(c.before)}</div><div><span class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(c.after)}</span></div>`;
@@ -12448,16 +12544,11 @@ function renderVisual(v, prdMd) {
     return `<div class="sheet"><h3 class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(c.question)}</h3><p class="chosen">${esc(c.picked)}</p>${lost}</div>`;
   }).join("")}</div>`) : "";
   const sec = sections(prdMd);
-  const listed2 = (title, sub, entries2) => entries2.length ? part(title, sub, `<ul class="sheet list">${entries2.map((e) => {
-    const it = item(title, plain(e.title), [], plain(e.rest ?? ""));
-    return `<li><span class="num">${it.n}</span><span class="press" ${it.attrs}>${inline(e.title)}${e.rest ? `<small>${inline(e.rest)}</small>` : ""}</span></li>`;
-  }).join("")}</ul>`) : "";
   const assumed = listed2("Assumed for you", "Nobody asked you these. Say so if one is wrong.", entries(sec.get("assumptions")).map((b) => {
     const [q2, ...a] = b.replace(/^Assumed:\s*/i, "").split(/\s*(?:->|→)\s*/);
     return { title: q2, rest: a.join(" ") || void 0 };
   }));
   const out = listed2("Not in this plan", "Left out on purpose.", entries(sec.get("non-goals")).map((title) => ({ title })));
-  const block = (text) => text.replace(/<!--[\s\S]*?-->/g, "").split(/\n\s*\n|\n(?=\s*(?:[-*]|#{3,6})\s)/).map((x) => x.trim().replace(/^#{3,6}\s+/, "")).filter(Boolean).map((x) => `<p>${inline(x.replace(/\s+/g, " "))}</p>`).join("");
   const reqBody = sec.get("requirements") ?? sec.get("functional requirements") ?? "";
   const { before, parts } = requirementParts(reqBody);
   const full = [
@@ -12468,22 +12559,25 @@ function renderVisual(v, prdMd) {
       return `<details><summary><span class="num">${esc(r.id)}</span> ${esc(short2.length > 110 ? `${short2.slice(0, 107)}...` : short2)}</summary>${block(r.text)}</details>`;
     })
   ].join("");
+  const body = [changes, open, drawings, choices, assumed, out, part("The full text", "Word for word from the PRD, which stays the source of truth.", `<div class="sheet">${full}</div>`)];
+  return { html: pageShell(v.title, v.outcome, body), items };
+}
+function pageShell(title, lead, body) {
   const csp = `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash}'; base-uri 'none'; form-action 'none'`;
-  const html = `<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(v.title)}</title>
+<title>${esc(title)}</title>
 <style>${STYLE}</style>
 </head>
 <body>
 <div class="wrap">
 <main>
-<header><h1>${esc(v.title)}</h1><p class="lead">${esc(v.outcome)}</p></header>
-${[changes, open, drawings, choices, assumed, out].filter(Boolean).join("\n")}
-${part("The full text", "Word for word from the PRD, which stays the source of truth.", `<div class="sheet">${full}</div>`)}
+<header><h1>${esc(title)}</h1><p class="lead">${esc(lead)}</p></header>
+${body.filter(Boolean).join("\n")}
 <p class="sub">To give feedback, name the number: "12: this should also cover drafts".</p>
 </main>
 <aside id="side" hidden>
@@ -12497,7 +12591,6 @@ ${part("The full text", "Word for word from the PRD, which stays the source of t
 </body>
 </html>
 `;
-  return { html, items };
 }
 
 // plugins/cairn/cli/src/commands/visual.ts
@@ -12569,7 +12662,7 @@ function show(pc) {
 
 // plugins/cairn/cli/src/commands/prove.ts
 import { createHash as createHash5 } from "node:crypto";
-import { existsSync as existsSync9, mkdirSync as mkdirSync6, readFileSync as readFileSync7, rmSync as rmSync3, writeFileSync as writeFileSync5 } from "node:fs";
+import { existsSync as existsSync9, mkdirSync as mkdirSync6, readFileSync as readFileSync7, rmSync as rmSync4, writeFileSync as writeFileSync5 } from "node:fs";
 import { basename as basename3, join as join15 } from "node:path";
 
 // plugins/cairn/cli/src/proofenv.ts
@@ -12741,7 +12834,7 @@ function runOne(pc, s, p, cwd, here, extraEnv) {
   const dir = runDir(pc, p.id, here ? cwd : void 0);
   const minutes = p.timeout ?? pc.cfg.proofTimeoutMinutes ?? DEFAULT_PROOF_TIMEOUT_MINUTES;
   const env = { ...extraEnv, CAIRN_SHOTS: dir, CAIRN_PROOF: p.id, CAIRN_PORT: String(proofPort(cwd)), ...redCheck(s, p) ? { CAIRN_PROOF_RED: "1" } : {} };
-  rmSync3(dir, { recursive: true, force: true });
+  rmSync4(dir, { recursive: true, force: true });
   mkdirSync6(dir, { recursive: true });
   const r = runSuite(p.run, pc.cfg, cwd, env, minutes);
   const logPath = join15(dir, "run.log");
@@ -13032,8 +13125,8 @@ function cmdProve(ctx, pos, opts) {
 
 // plugins/cairn/cli/src/commands/fix.ts
 import { spawnSync as spawnSync5 } from "node:child_process";
-import { existsSync as existsSync10, mkdtempSync, rmSync as rmSync4 } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync as existsSync10, mkdtempSync as mkdtempSync2, rmSync as rmSync5 } from "node:fs";
+import { tmpdir as tmpdir2 } from "node:os";
 import { join as join16 } from "node:path";
 var DEFAULT_REPRO_TIMEOUT_MINUTES = 10;
 var fastLane = (s) => s.track === "quick" || s.track === "fix" && (s.stage === "repro" || !!s.repro);
@@ -13045,7 +13138,7 @@ var GROUP_WRAPPER = 'if command -v setsid >/dev/null 2>&1; then setsid sh -c "$1
 var SETPGID_FAILURE = /child setpgid \(.*\): Operation not permitted/;
 function runRepro(cmd, cwd, cfg) {
   const minutes = cfg.reproTimeoutMinutes ?? DEFAULT_REPRO_TIMEOUT_MINUTES;
-  const tmp = mkdtempSync(join16(tmpdir(), "cairn-repro-"));
+  const tmp = mkdtempSync2(join16(tmpdir2(), "cairn-repro-"));
   const pidFile = join16(tmp, "pgid");
   const r = spawnSync5("sh", ["-c", GROUP_WRAPPER, "sh", cmd, pidFile], { cwd, encoding: "utf8", env: childEnv(), timeout: minutes * 6e4, maxBuffer: 64 * 1024 * 1024 });
   const timedOut = r.error?.code === "ETIMEDOUT";
@@ -13056,7 +13149,7 @@ function runRepro(cmd, cwd, cfg) {
     } catch {
     }
   }
-  rmSync4(tmp, { recursive: true, force: true });
+  rmSync5(tmp, { recursive: true, force: true });
   const lines = `${r.stdout ?? ""}
 ${r.stderr ?? ""}`.split("\n").map((l) => l.trim()).filter((l) => l && !SETPGID_FAILURE.test(l));
   const last = lines.slice(-1)[0] ?? `exit ${r.status}`;
@@ -13193,8 +13286,8 @@ ${prdSummary(md)}` });
     if (s.step?.stage === s.stage && WRITING_STEPS.includes(s.step.name)) return {};
     if (s.stage === "prd" && !s.approvals.prd) {
       const md = readText(file("prd.md"));
-      const page = visualPage(pc, s);
-      return ready(md && !prdApprovalProblems(pc, s, md).length ? { kind: "prd", file: file("prd.md"), summary: prdSummary(md), ...page ? { page } : {} } : void 0);
+      const page2 = visualPage(pc, s);
+      return ready(md && !prdApprovalProblems(pc, s, md).length ? { kind: "prd", file: file("prd.md"), summary: prdSummary(md), ...page2 ? { page: page2 } : {} } : void 0);
     }
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
@@ -14282,11 +14375,11 @@ function parsePlan(planMd, prdMd) {
   const problems = [];
   const missing = missingSections(planMd, PLAN_SECTIONS);
   if (missing.length) problems.push(`plan.md is missing sections: ${missing.join(", ")}`);
-  const block = planMd.match(BLOCK2)?.[1];
-  if (!block) return { phases: [], problems: [...problems, "plan.md has no ```yaml cairn-tasks block under ## Phases"] };
+  const block2 = planMd.match(BLOCK2)?.[1];
+  if (!block2) return { phases: [], problems: [...problems, "plan.md has no ```yaml cairn-tasks block under ## Phases"] };
   let doc;
   try {
-    doc = (0, import_yaml3.parse)(block);
+    doc = (0, import_yaml3.parse)(block2);
   } catch (e) {
     return { phases: [], problems: [...problems, `cairn-tasks YAML does not parse: ${e.message}`] };
   }
@@ -15969,8 +16062,8 @@ function driftFor(file, cwd) {
 // plugins/cairn/cli/src/commands/milestone.ts
 import { spawn as spawn3, spawnSync as spawnSync9 } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync as appendFileSync3, closeSync as closeSync5, existsSync as existsSync23, mkdirSync as mkdirSync8, openSync as openSync5, readdirSync as readdirSync10, readSync as readSync3, writeSync as writeSync2 } from "node:fs";
-import { join as join30 } from "node:path";
+import { appendFileSync as appendFileSync3, closeSync as closeSync5, existsSync as existsSync24, mkdirSync as mkdirSync9, openSync as openSync5, readdirSync as readdirSync10, readSync as readSync3, writeSync as writeSync2 } from "node:fs";
+import { join as join31 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
 // plugins/cairn/cli/src/milestone.ts
@@ -16048,15 +16141,35 @@ function planChain(plans) {
   return Math.max(0, ...depth.values());
 }
 var chainLine = (chain, total) => total === 1 ? "One plan." : chain === total ? `The ${total} plans go one after another.` : chain === 1 ? `All ${total} plans can run side by side.` : `At best ${chain} of ${total} plans go one after another; the rest can run side by side.`;
+var planKey = (p) => p.epic ?? p.issues[0];
+var planTickets = (r, p) => p.issues.filter((k) => k !== p.epic && !isDone(r.issues.find((i) => i.key === k)));
+var several = (n2, one) => `${n2} ${one}${n2 === 1 ? "" : "s"}`;
+var howBuilt = (r) => `Each plan builds at the ${r.level} level, ${r.proofs ? "with" : "without"} end-state proofs, and lands on ${r.branch}. One pull request then takes ${r.branch} to ${r.base}.`;
+function planStart(r, p) {
+  const after2 = p.after.map((s) => planKey(r.plans.find((x) => x.slug === s)));
+  return `${after2.length ? `starts after ${after2.join(", ")}` : "can start first"}${p.waitsOn.length ? `; waits on open work outside the run: ${p.waitsOn.join(", ")}` : ""}`;
+}
+function briefShort(r) {
+  const tickets = r.plans.reduce((n2, p) => n2 + planTickets(r, p).length, 0);
+  return [
+    `${r.milestone}: ${several(tickets, "ticket")} in ${several(r.plans.length, "plan")}, not approved yet.`,
+    howBuilt(r),
+    "",
+    ...r.plans.map((p, n2) => `${n2 + 1}. ${planKey(p)} ${p.title} (${several(planTickets(r, p).length, "ticket")}): ${planStart(r, p)}`),
+    "",
+    ...r.out.length ? [`Left out: ${r.out.map((o) => `${o.key} (${o.reason})`).join(", ")}.`] : [],
+    chainLine(planChain(r.plans), r.plans.length)
+  ].join("\n");
+}
 function briefText(r, stageOf2 = () => void 0) {
-  const open = (p) => p.issues.filter((k) => k !== p.epic && !isDone(r.issues.find((i) => i.key === k))).length;
+  const open = (p) => planTickets(r, p).length;
   const tickets = r.plans.reduce((n2, p) => n2 + open(p), 0);
   const approved2 = r.approval && r.approval.hash === briefHash(r);
   const byKey = new Map(r.issues.map((i) => [i.key, i]));
   const lines = [
     `${r.milestone}: ${approved2 ? `brief approved ${r.approval.at.slice(0, 10)}` : "brief, not approved yet"}.`,
     `In: ${tickets} ticket${tickets === 1 ? "" : "s"} in ${r.plans.length} plan${r.plans.length === 1 ? "" : "s"}.${r.out.length ? ` Out: ${r.out.map((o) => `${o.key} (${o.reason})`).join(", ")}.` : ""}`,
-    `Each plan builds at the ${r.level} level, ${r.proofs ? "with" : "without"} end-state proofs, and lands on ${r.branch}. One pull request then takes ${r.branch} to ${r.base}.`,
+    howBuilt(r),
     "",
     "Plans, in order:",
     ...r.plans.flatMap((p, n2) => {
@@ -16066,13 +16179,23 @@ function briefText(r, stageOf2 = () => void 0) {
         `${n2 + 1}. ${p.epic ?? p.issues[0]} ${p.title} (${count} ticket${count === 1 ? "" : "s"}): ${p.after.length ? `starts after ${p.after.join(", ")}` : "can start first"}${stage ? `. Now: ${stage}` : ""}`,
         ...p.waitsOn.length ? [`   Waits on open work outside the run: ${p.waitsOn.join(", ")}.`] : [],
         // Every requirement the plan will build: nobody reads a plan's PRD before this approval covers it.
-        ...p.issues.filter((k) => k !== p.epic && !isDone(byKey.get(k))).map((k) => `   - ${k} ${requirementText(byKey.get(k)?.title ?? k, r.texts[k])}`)
+        ...planTickets(r, p).map((k) => `   - ${k} ${requirementText(byKey.get(k)?.title ?? k, r.texts[k])}`)
       ];
     }),
     "",
     chainLine(planChain(r.plans), r.plans.length)
   ];
   return lines.join("\n");
+}
+function fullText(r, stageOf2) {
+  const titleOf = (k) => r.issues.find((i) => i.key === k)?.title ?? k;
+  return [
+    briefText(r, stageOf2),
+    "The tickets in full:",
+    ...r.plans.flatMap((p) => [.../* @__PURE__ */ new Set([planKey(p), ...planTickets(r, p)])].map((k) => `=== ${k} ${titleOf(k)}
+
+${r.texts[k]?.trim() || "(no description)"}`))
+  ].join("\n\n");
 }
 
 // plugins/cairn/cli/src/sessions.ts
@@ -16085,11 +16208,11 @@ function tailLines(file, bytes = TAIL_BYTES) {
   try {
     fd = openSync4(file, "r");
     const size = fstatSync2(fd).size;
-    const start2 = Math.max(0, size - bytes);
-    const buf = Buffer.alloc(size - start2);
-    readSync2(fd, buf, 0, buf.length, start2);
+    const start3 = Math.max(0, size - bytes);
+    const buf = Buffer.alloc(size - start3);
+    readSync2(fd, buf, 0, buf.length, start3);
     const lines = buf.toString("utf8").split("\n");
-    return start2 > 0 ? lines.slice(1) : lines;
+    return start3 > 0 ? lines.slice(1) : lines;
   } catch {
     return [];
   } finally {
@@ -16202,15 +16325,144 @@ function readSession(a, nowMs = Date.now()) {
   };
 }
 
+// plugins/cairn/cli/src/commands/milestone-page.ts
+import { existsSync as existsSync23, mkdirSync as mkdirSync8, rmSync as rmSync6 } from "node:fs";
+import { join as join30 } from "node:path";
+
+// plugins/cairn/cli/src/milestone-page.ts
+var start = (text, n2) => text.slice(0, n2).replace(/[\uD800-\uDBFF]$/, "");
+function boxLabel(title) {
+  const words = title.split(/\s+/).filter(Boolean).map((w) => w.length > LABEL_CHARS ? `${start(w, LABEL_CHARS - 3)}...` : w);
+  if (wrapLabel(words.join(" "), LABEL_CHARS)) return words.join(" ");
+  for (let n2 = words.length - 1; n2 > 0; n2--) {
+    const cut = `${words.slice(0, n2).join(" ")}...`;
+    if (wrapLabel(cut, LABEL_CHARS)) return cut;
+  }
+  return `${start(title, LABEL_CHARS - 3)}...`;
+}
+function directAfter(plans) {
+  const bySlug = new Map(plans.map((p) => [p.slug, p]));
+  const all = /* @__PURE__ */ new Map();
+  for (const p of plans) all.set(p.slug, new Set(p.after.flatMap((a) => [a, ...all.get(a) ?? []])));
+  return new Map(plans.map((p) => [p.slug, p.after.filter((a) => bySlug.has(a) && !p.after.some((b) => b !== a && all.get(b)?.has(a)))]));
+}
+function planMap(r) {
+  if (r.plans.length < 2) return void 0;
+  const after2 = directAfter(r.plans);
+  const row = /* @__PURE__ */ new Map();
+  for (const p of r.plans) row.set(p.slug, Math.max(-1, ...after2.get(p.slug).map((a) => row.get(a) ?? -1)) + 1);
+  const boxes = [];
+  let top = 0;
+  for (let depth = 0; depth <= Math.max(...row.values()); depth++) {
+    const here = r.plans.filter((p) => row.get(p.slug) === depth);
+    here.forEach((p, i) => {
+      const n2 = planTickets(r, p).length;
+      const note = `${planKey(p)} \xB7 ${n2} ticket${n2 === 1 ? "" : "s"}`;
+      boxes.push({ id: p.slug, col: i % MAX_COLS, row: top + Math.floor(i / MAX_COLS), span: 1, label: boxLabel(p.title), ...note.length <= NOTE_CHARS ? { note } : {}, question: false, covers: [], detail: `${planKey(p)} ${p.title}: ${planStart(r, p)}.` });
+    });
+    top += Math.ceil(here.length / MAX_COLS);
+  }
+  const g = { boxes, arrows: r.plans.flatMap((p) => after2.get(p.slug).map((a) => ({ from: a, to: p.slug, removed: false }))) };
+  return fits(g) ? g : void 0;
+}
+var readable = (text) => text.replace(/<issue\b([^<>]*)>(?:([^<]*)<\/issue>)?/g, (tag, attrs, inside = "") => {
+  const key2 = /\blabel="([^"]+)"/.exec(attrs)?.[1];
+  if (!key2) return tag;
+  return inside.trim() && inside.trim() !== key2 ? `${key2} (${inside.trim()})` : key2;
+});
+function renderMilestone(r, summary2) {
+  const { items, item, drawing, key: key2, part, listed: listed2 } = pageParts();
+  const byKey = new Map([...r.known, ...r.issues].map((i) => [i.key, i]));
+  const titleOf = (k) => byKey.get(k)?.title ?? k;
+  const count = r.plans.reduce((n2, p) => n2 + planTickets(r, p).length, 0);
+  const many = (n2, one) => `${n2} ${one}${n2 === 1 ? "" : "s"}`;
+  const changes = summary2 ? part("What changes", "What is there today, and what it becomes. Written to help you read the tickets: those are what you approve.", `<div class="sheet ba"><div>Today</div><div>After this run</div>${r.plans.flatMap((p) => summary2.changes.filter((c) => c.plan === planKey(p)).map((c) => ({ c, p }))).map(({ c, p }) => {
+    const it = item("What changes", c.after, [planKey(p)], `Today: ${c.before}`);
+    return `<div>${esc(c.before)}</div><div><span class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(c.after)}</span><small>${esc(`${planKey(p)} ${p.title}`)}</small></div>`;
+  }).join("")}</div>`) : "";
+  const needs = listed2("Needed from you", "Nobody else can supply these.", (summary2?.needs ?? []).map((n2) => ({ title: n2.what, rest: n2.why })));
+  const g = planMap(r);
+  const map = g ? part("The order", `An arrow means the plan below starts once the one above has landed. ${chainLine(planChain(r.plans), r.plans.length)}`, `<div class="sheet">${drawing(g, "The order", false)}</div>`) : "";
+  const flows = (summary2?.drawings ?? []).map((d) => part(d.title, d.intro ?? KIND_INTRO[d.kind], `${key2(d)}<div class="sheet">${drawing(d, d.title)}</div>`));
+  const text = (k) => r.texts[k]?.trim() ? block(readable(r.texts[k]), true) : "<p>This ticket has no description.</p>";
+  const plans = part("The plans", g ? "Open a ticket to read it in full. These texts are what you approve." : `In order. ${chainLine(planChain(r.plans), r.plans.length)} Open a ticket to read it in full. These texts are what you approve.`, `<div class="dec">${r.plans.map((p) => {
+    const it = item("The plans", `${planKey(p)} ${p.title}`, [], `${planStart(r, p)}.`);
+    const tickets = planTickets(r, p).map((k) => {
+      const t = item(`${planKey(p)} ${p.title}`, p.epic ? `${k} ${titleOf(k)}` : `${k} (its ticket)`);
+      return `<details><summary><span class="press" ${t.attrs}><span class="num">${t.n}</span> ${esc(p.epic ? `${k} ${titleOf(k)}` : "The ticket in full")}</span></summary>${text(k)}</details>`;
+    });
+    const done = p.issues.filter((k) => k !== p.epic && isDone(byKey.get(k)));
+    const begins = planStart(r, p);
+    return `<div class="sheet"><h3 class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(`${planKey(p)} ${p.title}`)}</h3><p class="why">${esc(`${begins[0].toUpperCase()}${begins.slice(1)}. ${many(tickets.length, "ticket")}.${done.length ? ` Already done: ${done.join(", ")}.` : ""}`)}</p><div class="in">${p.epic ? `<details><summary>What ${esc(p.epic)} says about all of it</summary>${text(p.epic)}</details>` : ""}${tickets.join("")}</div></div>`;
+  }).join("")}</div>`);
+  const waits = listed2("Waiting on work outside this run", "These plans cannot start until that work is done.", r.plans.filter((p) => p.waitsOn.length).map((p) => ({ title: `${planKey(p)} ${p.title}`, rest: p.waitsOn.map((k) => `${k} ${byKey.has(k) ? titleOf(k) : ""}`.trim()).join(", ") })));
+  const out = listed2("Left out", "In the milestone, and built by no plan of this run.", r.out.map((o) => ({ title: `${o.key} ${byKey.has(o.key) ? titleOf(o.key) : ""}`.trim(), rest: o.reason })));
+  const lead = `${summary2 ? `${summary2.outcome} ` : ""}${many(count, "ticket")} in ${many(r.plans.length, "plan")}. ${howBuilt(r)}`;
+  return { html: pageShell(r.milestone, lead, [changes, needs, map, ...flows, plans, waits, out]), items };
+}
+
+// plugins/cairn/cli/src/commands/milestone-page.ts
+var dirOf = (ctx, slug) => join30(ctx.top, CAIRN_DIR, "work", `milestone-${slug}`);
+var pageFile = (ctx, slug) => join30(dirOf(ctx, slug), "brief.html");
+var summaryFile = (ctx, slug) => join30(dirOf(ctx, slug), "summary.yaml");
+var ticketsFile = (ctx, slug) => join30(dirOf(ctx, slug), "tickets.md");
+var currentPage = (ctx, r) => r.page?.brief === briefHash(r) && hashText(readText(pageFile(ctx, r.slug)) ?? "") === r.page.html ? pageFile(ctx, r.slug) : void 0;
+function drawPage(ctx, r, withSummary) {
+  let summary2;
+  if (withSummary) {
+    const yaml = readText(summaryFile(ctx, r.slug));
+    if (yaml === void 0) throw new Refusal("there is no summary.yaml for this run", [`the visual-writer agent writes ${summaryFile(ctx, r.slug)}`, `or draw the page without one: cairn milestone page ${r.slug} --no-summary`]);
+    const read = parseSummary(yaml, r.plans.map(planKey), r.plans.flatMap((p) => [planKey(p), ...planTickets(r, p)]));
+    if (read.problems.length) throw new Refusal(`summary.yaml has ${read.problems.length} problem${read.problems.length === 1 ? "" : "s"}`, read.problems);
+    summary2 = read.summary;
+  }
+  const { html, items } = renderMilestone(r, summary2);
+  mkdirSync8(dirOf(ctx, r.slug), { recursive: true });
+  ensureExcluded(ctx.mainRoot, `${CAIRN_DIR}/work/`);
+  writeText(pageFile(ctx, r.slug), html);
+  r.page = { at: now(), brief: briefHash(r), html: hashText(html), summary: !!summary2 };
+  return items;
+}
+function writeTickets(ctx, r) {
+  const titleOf = (k) => r.issues.find((i) => i.key === k)?.title ?? k;
+  const body = r.plans.flatMap((p) => [
+    `# Plan ${planKey(p)}: ${p.title}`,
+    `It ${planStart(r, p)}.`,
+    ...[.../* @__PURE__ */ new Set([planKey(p), ...planTickets(r, p)])].flatMap((k) => [`<ticket key="${k}" title="${titleOf(k).replace(/"/g, "'")}">`, r.texts[k]?.trim() || "(no description)", "</ticket>"])
+  ]);
+  mkdirSync8(dirOf(ctx, r.slug), { recursive: true });
+  ensureExcluded(ctx.mainRoot, `${CAIRN_DIR}/work/`);
+  writeText(ticketsFile(ctx, r.slug), `${[`${r.milestone}. ${howBuilt(r)}`, ...body].join("\n\n")}
+`);
+}
+var dropPage = (ctx, slug) => {
+  if (existsSync23(pageFile(ctx, slug))) rmSync6(pageFile(ctx, slug));
+};
+function keepPage(ctx, r) {
+  try {
+    const seen = currentPage(ctx, r);
+    const html = seen ? readText(seen) : renderMilestone(r).html;
+    const path = r.keptPage ?? `${DOCS_DIR}/milestones/${planDirName(r.slug, /* @__PURE__ */ new Date())}.html`;
+    gitTry(["fetch", "-q", "origin", `${r.branch}:${r.branch}`], ctx.mainRoot);
+    commitOnto(ctx.mainRoot, r.branch, path, html, `Brief of ${r.milestone}, as approved`);
+    if (!seen) r.page = { at: now(), brief: briefHash(r), html: hashText(html), summary: false };
+    r.keptPage = path;
+    return { path };
+  } catch (e) {
+    return { problem: e.message.split("\n")[0] };
+  }
+}
+
 // plugins/cairn/cli/src/commands/milestone.ts
-var USAGE6 = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished [--proofs | --no-proofs] [--slug <slug>]
+var USAGE6 = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished [--proofs | --no-proofs] [--summary] [--slug <slug>]
+  | page [<slug>] [--summary | --no-summary]
   | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | launch <plan> [--run <slug>] [--call "\u2026"] | wait [<slug>] [--timeout <sec>] | land <plan> [--run <slug>]
   | open <plan> [--run <slug>] | feed <log file> (stdin)
   | hold <plan> --why "\u2026" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
-var dirOf = (ctx) => join30(commonDir(ctx.top), "cairn", "milestones");
-var fileOf = (ctx, slug) => join30(dirOf(ctx), `${slug}.json`);
+var dirOf2 = (ctx) => join31(commonDir(ctx.top), "cairn", "milestones");
+var fileOf = (ctx, slug) => join31(dirOf2(ctx), `${slug}.json`);
 function save(ctx, r) {
-  mkdirSync8(dirOf(ctx), { recursive: true });
+  mkdirSync9(dirOf2(ctx), { recursive: true });
   writeText(fileOf(ctx, r.slug), `${JSON.stringify(r, null, 2)}
 `);
 }
@@ -16221,8 +16473,8 @@ function change(ctx, slug, fn) {
   return fresh;
 }
 function load(ctx, slug) {
-  const dir = dirOf(ctx);
-  const all = existsSync23(dir) ? readdirSync10(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")) : [];
+  const dir = dirOf2(ctx);
+  const all = existsSync24(dir) ? readdirSync10(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")) : [];
   const pick = slug ?? (all.length === 1 ? all[0] : void 0);
   if (!pick) throw all.length ? new Refusal(`several milestone runs exist: ${all.join(", ")}`, ["name one: cairn milestone status <slug>"]) : new Refusal("no milestone run has been set up in this repo", ['/cairn:milestone "<milestone name>" writes the brief']);
   const text = readText(fileOf(ctx, pick));
@@ -16270,9 +16522,11 @@ function cmdMilestone(ctx, sub, arg, opts, io) {
     case "status": {
       return readingOnce(() => {
         const r = load(ctx, arg);
-        return { message: briefText(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: void 0, ...statusView(ctx, r) } };
+        return { message: (opts.full ? fullText : briefText)(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: void 0, pagePath: currentPage(ctx, r) ?? null, ...statusView(ctx, r) } };
       });
     }
+    case "page":
+      return page(ctx, arg, opts);
     case "approve":
       return approve(ctx, arg, opts, io);
     case "next":
@@ -16288,7 +16542,7 @@ function cmdMilestone(ctx, sub, arg, opts, io) {
     case "hold":
       return hold2(ctx, arg, run3, opts);
     case "start":
-      return start(ctx, arg, run3);
+      return start2(ctx, arg, run3);
     case "land":
       return land(ctx, arg, run3);
     case "pr":
@@ -16312,11 +16566,13 @@ function create(ctx, opts) {
   const slug = typeof opts.slug === "string" ? opts.slug : doc.milestone.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
   if (!SLUG.test(slug)) throw new CliError(`"${slug}" is not a kebab-case slug: pass --slug <slug>`);
   const prev = readText(fileOf(ctx, slug));
+  let keptPage;
   if (prev !== void 0) {
     const old = JSON.parse(prev);
     const seen = stageOf(ctx, old);
     const started = old.plans.filter((p) => seen(p.slug)).map((p) => p.slug);
     if (started.length) throw new Refusal(`the ${old.milestone} run has plans under way: ${started.join(", ")}`, ["finish the run (cairn milestone status), or pass --slug <another slug> for a new one"]);
+    keptPage = old.keptPage;
   }
   const owned = /* @__PURE__ */ new Map();
   try {
@@ -16345,16 +16601,56 @@ function create(ctx, opts) {
     known: doc.known,
     texts: Object.fromEntries(doc.descriptions),
     createdAt: now(),
-    landed: []
+    landed: [],
+    ...opts.summary ? { summary: true } : {},
+    ...keptPage ? { keptPage } : {}
   };
+  const drawn = firstPage(ctx, r);
   save(ctx, r);
+  const human = `They approve it in their own terminal with
+  ${pluginRoot()}/cli/bin/cairn milestone approve ${slug} --human`;
   return {
-    message: `${briefText(r)}
+    message: "page" in drawn ? [
+      briefShort(r),
+      "",
+      `Page, with every ticket in full: ${drawn.page}`,
+      `The same as text: cairn milestone status ${slug} --full`,
+      ...r.summary ? [`The user asked for a written summary: have the visual-writer agent write ${summaryFile(ctx, slug)} from ${ticketsFile(ctx, slug)}, then run cairn milestone page ${slug}.`] : [],
+      "",
+      `Show the user this and the page. It is the one approval of the run. ${human}`
+    ].join("\n") : `${fullText(r)}
 
-Show the user this brief. It is the one approval of the run: they approve it in their own terminal with
-  ${pluginRoot()}/cli/bin/cairn milestone approve ${slug} --human`,
-    data: { slug, branch: r.branch, base: base3, plans, out }
+The page could not be drawn (${drawn.problem}), so this text is what the user approves from: show them all of it. It is the one approval of the run. ${human}`,
+    data: { slug, branch: r.branch, base: base3, plans, out, page: "page" in drawn ? drawn.page : null, ...r.summary ? { summary: summaryFile(ctx, slug), tickets: ticketsFile(ctx, slug) } : {} }
   };
+}
+function firstPage(ctx, r) {
+  try {
+    dropPage(ctx, r.slug);
+    writeTickets(ctx, r);
+    drawPage(ctx, r, false);
+    return { page: currentPage(ctx, r) };
+  } catch (e) {
+    return { problem: e.message.split("\n")[0] };
+  }
+}
+function page(ctx, arg, opts) {
+  const r = load(ctx, arg);
+  if (opts.summary && opts["no-summary"]) throw new CliError("use --summary or --no-summary, not both");
+  if (approved(r)) throw new Refusal(`the ${r.milestone} brief is approved, and its page stays as it was then`, [r.keptPage ? `it is on ${r.branch}: ${r.keptPage}` : `its text: cairn milestone status ${r.slug} --full`]);
+  if (opts.summary) r.summary = true;
+  if (opts["no-summary"]) delete r.summary;
+  writeTickets(ctx, r);
+  const items = drawPage(ctx, r, !!r.summary);
+  const { summary: summary2, page: drawn } = r;
+  change(ctx, r.slug, (fresh) => {
+    if (summary2) fresh.summary = true;
+    else delete fresh.summary;
+    fresh.page = drawn;
+  });
+  const path = currentPage(ctx, r);
+  const lines = items.map((i) => `  ${i.n}. ${i.title} (${i.where})`);
+  return { message: [`Drew the ${r.milestone} brief${summary2 ? " with its summary" : ""}: ${path}`, ...lines].join("\n"), data: { slug: r.slug, page: path, summary: !!summary2, items } };
 }
 function startOf(ctx, base3) {
   if (ctx.worktrees[0]?.branch === base3) return base3;
@@ -16365,6 +16661,8 @@ function approve(ctx, arg, opts, io) {
   const r = load(ctx, arg);
   if (opts.human && !io) process.stdout.write(`${briefText(r)}
 
+Every ticket in full: ${currentPage(ctx, r) ?? `cairn milestone status ${r.slug} --full`}
+
 `);
   const proof = humanProof(ctx, opts, io);
   if (!proof)
@@ -16373,10 +16671,18 @@ function approve(ctx, arg, opts, io) {
   r.approval = { at: now(), source: proof.source, hash: briefHash(r) };
   if (!gitOk(["rev-parse", "--verify", "-q", `refs/heads/${r.branch}`], ctx.mainRoot)) git(["branch", "--no-track", r.branch, startOf(ctx, r.base)], ctx.mainRoot);
   save(ctx, r);
+  const kept = keepPage(ctx, r);
+  if ("path" in kept) {
+    const { page: page2, keptPage } = r;
+    change(ctx, r.slug, (fresh) => {
+      fresh.page = page2;
+      fresh.keptPage = keptPage;
+    });
+  }
   const first = r.plans.filter((p) => !p.after.length).map((p) => p.slug);
-  return { message: `Brief approved. ${r.branch} starts from ${r.base}. These plans can start now: ${first.join(", ")} (cairn milestone start <plan>).`, data: { slug: r.slug, branch: r.branch, canStart: first } };
+  return { message: `Brief approved. ${r.branch} starts from ${r.base}. These plans can start now: ${first.join(", ")} (cairn milestone start <plan>). ${"path" in kept ? `The brief's page is on ${r.branch}: ${kept.path}.` : `The brief's page could not be kept on ${r.branch}: ${kept.problem}.`}`, data: { slug: r.slug, branch: r.branch, canStart: first, page: "path" in kept ? kept.path : null } };
 }
-function start(ctx, arg, run3) {
+function start2(ctx, arg, run3) {
   if (ctx.plan) throw new Refusal(`plans of a run are started from the main checkout, not inside plan ${ctx.plan.slug}`, [`cd ${ctx.mainRoot}, then run this again`]);
   const r = load(ctx, run3);
   requireApproved(r);
@@ -16652,7 +16958,7 @@ function launch(ctx, arg, run3, opts) {
   }
   let started = "";
   if (isNew && !rowsOf(ctx).some((x) => x.state.slug === plan2.slug && x.worktree)) {
-    started = `${start(ctx, plan2.slug, r.slug).message.split("\n")[0]}
+    started = `${start2(ctx, plan2.slug, r.slug).message.split("\n")[0]}
 `;
     ctx = context(ctx.cwd);
     r = load(ctx, r.slug);
@@ -16661,9 +16967,9 @@ function launch(ctx, arg, run3, opts) {
   const wt = rowsOf(ctx).find((x) => x.state.slug === plan2.slug)?.worktree;
   if (!wt) throw new Refusal(`${plan2.slug} has no worktree to run in`, [`cairn milestone start ${plan2.slug}`]);
   const n2 = (r.attempts ?? []).filter((a) => a.plan === plan2.slug).length + 1;
-  const dir = join30(workDir(planCtx(context(wt))), "sessions");
-  mkdirSync8(dir, { recursive: true });
-  const log2 = join30(dir, `${n2}.log`);
+  const dir = join31(workDir(planCtx(context(wt))), "sessions");
+  mkdirSync9(dir, { recursive: true });
+  const log2 = join31(dir, `${n2}.log`);
   const sessionId = randomUUID();
   const args = ["-p", `/cairn:resume ${plan2.slug}`, "--session-id", sessionId, "--permission-mode", "auto", "--max-budget-usd", String(v.budgetUsd)];
   const key2 = plan2.epic ?? (plan2.issues.length === 1 ? plan2.issues[0] : void 0);
@@ -16853,7 +17159,7 @@ The user merging it is the sign-off for ${r.milestone}.`, data: { url, draft, ti
 }
 
 // plugins/cairn/cli/src/main.ts
-var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "visual", "ready", "clear", "unproven", "failed", "blocks-milestone", "plan-only", "fresh", "read", "dry-run"]);
+var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "visual", "summary", "no-summary", "ready", "clear", "unproven", "failed", "blocks-milestone", "plan-only", "fresh", "read", "dry-run"]);
 var REPEATABLE = /* @__PURE__ */ new Set(["where", "for"]);
 function parseArgs(argv, cwd = process.cwd()) {
   const pos = [];
@@ -16903,7 +17209,7 @@ var USAGE7 = `cairn: plan state for the agent-driven lifecycle. See references/c
   merge-check (right before merging the PR) | trace <path>:<start>[-<end>] [--base <branch>]
   repro "<command>" | escalate (fix plans)
   linear [status] | linear import|pending [--claim --workspace <name>]|settle [<slug>] [--read]|sent|drop|depends|ack|release|board \u2026 (plans that pull Linear issues in)
-  milestone new|status|approve|next|start|land|hold|pr \u2026 (a whole Linear milestone as one run: one brief, plans landing on a milestone branch)
+  milestone new|page|status|approve|next|start|land|hold|pr \u2026 (a whole Linear milestone as one run: one brief, plans landing on a milestone branch)
 Flags: --json, --note "\u2026", --note-file <path>, --call "what you chose and why" (a how-choice past a check), --not-done "why; tried; proposed fix" (an unmet part of the goal; the PR becomes a draft)`;
 var MOVES = /* @__PURE__ */ new Set(["task", "phase", "ready", "advance", "approve", "plan"]);
 function withLinearDue(cmd, cwd, r) {

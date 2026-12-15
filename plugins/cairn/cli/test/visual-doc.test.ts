@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pluginRoot } from '../src/util.ts';
-import { parseVisual } from '../src/visual.ts';
+import { parseSummary, parseVisual } from '../src/visual.ts';
 
 const read = (p: string) => readFileSync(join(pluginRoot(), p), 'utf8');
 
@@ -36,4 +36,16 @@ test('the user can ask for it at the approval, and a page that fails twice never
 test('the plan follows the approved approach, and the pull request shows where it left it', () => {
   assert.match(read('agents/plan-writer.md'), /Departs from the approach: /);
   assert.match(read('procedures/plan.md'), /cairn decide "Departs from the approach: /);
+});
+
+test('a milestone brief: the page always comes, the summary is asked for, and neither holds up the approval', () => {
+  const agent = read('agents/visual-writer.md');
+  const yaml = agent.match(/## For a milestone run[\s\S]*?```yaml\n([\s\S]*?)```/)![1];
+  assert.deepEqual(parseSummary(yaml, ['SAV-43'], ['SAV-43', 'SAV-44']).problems, []);
+  const run = read('procedures/milestone.md');
+  assert.match(run, /Do you want a written summary on the brief's page\?/);
+  assert.match(run, /- No: the page with the order and the tickets\. First and marked "\(Recommended\)"/);
+  assert.match(run, /the summary never holds up the approval/);
+  assert.match(run, /"show the full text", run `cairn milestone status <slug> --full`/);
+  assert.match(run, /The tickets are what they approve/);
 });

@@ -77,7 +77,7 @@ const LANE = 26;
 /** Height of one arrow's track in a gap between rows: a line and the label above it. */
 const TRACK = 22;
 export const LABEL_CHARS = 21;
-const NOTE_CHARS = 28;
+export const NOTE_CHARS = 28;
 const ARROW_CHARS = 16;
 /** The widest a drawing may get before its text is too small to read on the page. */
 const MAX_WIDTH = 1060;
@@ -105,6 +105,11 @@ export const room = (b: Pick<Box, 'span' | 'question'>, chars: number) =>
 class Reader {
   problems: string[] = [];
   used = new Set<string>();
+  /** What `covers` lists, for its message. */
+  private ids: string;
+  constructor(ids = 'requirement ids, like [FR-01]') {
+    this.ids = ids;
+  }
 
   /** Reports keys nothing reads, so a misspelled one is not silently dropped from the page. */
   keys(o: Raw, known: string[], where: string): void {
@@ -146,7 +151,7 @@ class Reader {
     const v = o.covers;
     if (v === undefined || v === null) return [];
     if (!Array.isArray(v) || !v.every((x) => typeof x === 'string')) {
-      this.problems.push(`${where}: \`covers\` must be a list of requirement ids, like [FR-01]`);
+      this.problems.push(`${where}: \`covers\` must be a list of ${this.ids}`);
       return [];
     }
     v.forEach((x) => this.used.add(x));
@@ -220,6 +225,16 @@ function readGraph(r: Reader, o: Raw, where: string): Graph {
   return g;
 }
 
+function readDrawings(r: Reader, doc: Raw, file: string): Drawing[] {
+  return r.list(doc, 'drawings', file).map((d, i) => {
+    const title = r.text(d, 'title', `drawing #${i + 1}`, 70);
+    const at = `drawing "${title || `#${i + 1}`}"`;
+    r.keys(d, ['kind', 'title', 'intro', 'boxes', 'arrows'], at);
+    if (!(KINDS as readonly unknown[]).includes(d.kind)) r.problems.push(`${at}: \`kind\` must be ${KINDS.join(', ')}`);
+    return { kind: d.kind as Drawing['kind'], title, intro: r.maybe(d, 'intro', at, 200), ...readGraph(r, d, at) };
+  });
+}
+
 /** Text compared without case, punctuation or spacing. */
 const loose = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
@@ -252,13 +267,7 @@ export function parseVisual(yaml: string, prdMd: string): { visual: Visual; prob
       r.keys(c, ['before', 'after', 'covers'], at);
       return { before: r.text(c, 'before', at, 140), after: r.text(c, 'after', at, 140), covers: r.covers(c, at) };
     }),
-    drawings: r.list(doc, 'drawings', 'visual.yaml').map((d, i) => {
-      const title = r.text(d, 'title', `drawing #${i + 1}`, 70);
-      const at = `drawing "${title || `#${i + 1}`}"`;
-      r.keys(d, ['kind', 'title', 'intro', 'boxes', 'arrows'], at);
-      if (!(KINDS as readonly unknown[]).includes(d.kind)) r.problems.push(`${at}: \`kind\` must be ${KINDS.join(', ')}`);
-      return { kind: d.kind as Drawing['kind'], title, intro: r.maybe(d, 'intro', at, 200), ...readGraph(r, d, at) };
-    }),
+    drawings: readDrawings(r, doc, 'visual.yaml'),
     choices: r.list(doc, 'choices', 'visual.yaml').map((c, i) => {
       const question = r.text(c, 'question', `choice #${i + 1}`, 120);
       const at = `choice "${question || `#${i + 1}`}"`;
@@ -299,6 +308,60 @@ export function parseVisual(yaml: string, prdMd: string): { visual: Visual; prob
   if (unknown.length) r.problems.push(`${unknown.join(', ')} ${unknown.length === 1 ? 'is' : 'are'} on the page and not in prd.md's Requirements: \`covers\` takes only those ids (FR-, not NFR-)`);
   return { visual, problems: r.problems };
 }
+
+/** What an agent adds to a milestone's page: what each plan changes for the person using the product, in plain words. */
+export interface Summary {
+  outcome: string;
+  /** `plan` is the key the brief leads the plan with: its epic, or its one ticket. */
+  changes: { plan: string; before: string; after: string }[];
+  /** What only the person can supply, such as a key or an account. */
+  needs: { what: string; why: string }[];
+  drawings: Drawing[];
+}
+
+const MAX_PER_PLAN = 3;
+const MAX_FLOWS = 3;
+
+/** Read summary.yaml and check it against a run's plans and tickets. `summary` is only safe to draw when there are no problems. */
+export function parseSummary(yaml: string, plans: string[], tickets: string[]): { summary: Summary; problems: string[] } {
+  const r = new Reader(`ticket keys, like [${tickets[0] ?? 'SAV-1'}]`);
+  let doc: unknown;
+  try {
+    doc = parse(yaml);
+  } catch (e) {
+    return { summary: { outcome: '', changes: [], needs: [], drawings: [] }, problems: [`summary.yaml does not parse: ${(e as Error).message.split('\n')[0]}`] };
+  }
+  if (!isRaw(doc)) return { summary: { outcome: '', changes: [], needs: [], drawings: [] }, problems: ['summary.yaml must hold outcome and changes'] };
+  r.keys(doc, ['outcome', 'changes', 'needs', 'drawings'], 'summary.yaml');
+  const summary: Summary = {
+    outcome: r.text(doc, 'outcome', 'summary.yaml', 260),
+    changes: r.list(doc, 'changes', 'summary.yaml').map((c, i) => {
+      const plan = r.text(c, 'plan', `change #${i + 1}`, 40);
+      const at = `change #${i + 1} (${plan || '?'})`;
+      r.keys(c, ['plan', 'before', 'after'], at);
+      if (plan && !plans.includes(plan)) r.problems.push(`${at}: there is no plan "${plan}" in this run (its plans: ${plans.join(', ')})`);
+      return { plan, before: r.text(c, 'before', at, 140), after: r.text(c, 'after', at, 140) };
+    }),
+    needs: r.list(doc, 'needs', 'summary.yaml').map((n, i) => {
+      const at = `need #${i + 1}`;
+      r.keys(n, ['what', 'why'], at);
+      return { what: r.text(n, 'what', at, 160), why: r.text(n, 'why', at, 240) };
+    }),
+    drawings: readDrawings(r, doc, 'summary.yaml'),
+  };
+  const count = (p: string) => summary.changes.filter((c) => c.plan === p).length;
+  const missing = plans.filter((p) => !count(p));
+  if (missing.length) r.problems.push(`${missing.join(', ')} ${missing.length === 1 ? 'has' : 'have'} no entry under \`changes\`: say what is there today and what it becomes, for every plan`);
+  for (const p of plans) if (count(p) > MAX_PER_PLAN) r.problems.push(`${p} has ${count(p)} entries under \`changes\`; at most ${MAX_PER_PLAN}, the ones a person would notice`);
+  if (summary.drawings.length > MAX_FLOWS) r.problems.push(`${summary.drawings.length} drawings; at most ${MAX_FLOWS} for a run`);
+  const unknown = [...r.used].filter((k) => !tickets.includes(k));
+  if (unknown.length) r.problems.push(`${unknown.join(', ')} ${unknown.length === 1 ? 'is' : 'are'} in a \`covers\` and not a ticket of this run`);
+  return { summary, problems: r.problems };
+}
+
+/** True when a drawing made by the CLI can be read on the page: within the same limits an agent's drawing is held to. */
+export const fits = (g: Graph): boolean =>
+  g.boxes.length <= MAX_BOXES && g.boxes.every((b) => b.row < MAX_ROWS && b.col + b.span <= MAX_COLS) && layout(g).width <= MAX_WIDTH;
 
 // ---------- layout ----------
 

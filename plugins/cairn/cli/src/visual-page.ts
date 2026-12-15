@@ -16,10 +16,10 @@ export interface Item {
   covers: string[];
 }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 /** Escaped text with the two marks PRDs use inline: bold and code. */
-const inline = (s: string) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
-const plain = (s: string) => s.replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
+export const inline = (s: string) => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+export const plain = (s: string) => s.replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
 
 /** A section as entries: each list item with the lines under it, and each paragraph outside a list. Nothing but comments is left out. */
 export function entries(body = ''): string[] {
@@ -46,7 +46,7 @@ export function requirementParts(body: string): { before: string; parts: { id: s
 }
 
 const MARK_LABEL: Record<Mark, string> = { new: 'New', changed: 'Changed' };
-const KIND_INTRO = { flow: 'Follow the arrows from the top.', states: 'Each box is a state, each arrow a way to move between them.', system: 'The parts involved, and what talks to what.' } as const;
+export const KIND_INTRO = { flow: 'Follow the arrows from the top.', states: 'Each box is a state, each arrow a way to move between them.', system: 'The parts involved, and what talks to what.' } as const;
 
 const STYLE = `
 :root{--ground:#eef1f2;--sheet:#fbfcfc;--ink:#18262d;--soft:#56676f;--line:#c9d2d5;--new:#0b6e6e;--new-bg:#d3ebe8;--chg:#96590a;--chg-bg:#f8e8cb;--gone:#b3362c;--on:#fbfcfc;
@@ -80,7 +80,7 @@ svg .t{font-size:14px;font-weight:650}svg .s{font-size:12px;fill:var(--soft)}svg
 .key i{width:22px;height:14px;border-radius:3px;border:1.3px solid var(--soft);background:var(--sheet)}.key .kn{border:2px solid var(--new);background:var(--new-bg)}
 .key .kc{border:2px dashed var(--chg);background:var(--chg-bg)}.key .kg{height:0;border:0;border-top:2px dashed var(--gone);border-radius:0}
 details{border-top:1px solid var(--line)}details:first-child{border-top:0}summary{cursor:pointer;padding:11px 18px}
-details p{padding:0 18px 16px;font-size:14.5px;max-width:78ch}
+details p{padding:0 18px 10px;font-size:14.5px;max-width:78ch}details p.li{padding:0 18px 5px 32px;text-indent:-14px}details p.li::before{content:"\\2022";display:inline-block;width:14px;text-indent:0}details p.hd{padding-bottom:3px}details p.li+p.hd,details p.li+p:not(.li){padding-top:8px}details>:last-child{margin-bottom:8px}
 .about{margin:0;padding:0 18px 14px;display:grid;gap:8px;font-size:14.5px}.about div{display:grid;grid-template-columns:28px 1fr;gap:8px}.about dt,.about dd{margin:0}
 .opts,.dec{display:grid;gap:16px}.opts>section,.dec>div{padding:16px 18px;min-width:0}
 .why{font-size:15px;margin-top:4px}.rec{font-size:13px;font-weight:650;color:var(--new)}
@@ -90,7 +90,7 @@ details p{padding:0 18px 16px;font-size:14.5px;max-width:78ch}
 .chosen{margin:6px 0 12px;font-size:17px;line-height:1.4}.rej{margin:0;padding:0;list-style:none;display:grid;gap:7px;font-size:14.5px}
 .rej li{display:grid;grid-template-columns:minmax(130px,220px) 1fr;gap:14px;border-top:1px solid var(--line);padding-top:7px}.rej s{text-decoration-color:var(--gone)}.rej span{color:var(--soft)}
 .list{list-style:none;margin:0;padding:0}.list li{display:grid;grid-template-columns:28px 1fr;gap:8px;padding:11px 18px;border-top:1px solid var(--line)}.list li:first-child{border-top:0}
-.list small{color:var(--soft);font-size:14px;display:block}
+.list small,.ba small{color:var(--soft);font-size:14px;display:block}pre{margin:0 18px 16px;overflow-x:auto;font:13px/1.5 var(--mono)}details details{margin:0 18px 14px;border:1px solid var(--line);border-radius:5px}.in{border-top:1px solid var(--line);margin:12px -18px -16px}
 aside{position:sticky;top:24px;display:grid;gap:14px;max-height:calc(100vh - 48px);overflow:auto}.panel{padding:16px 18px;display:grid;gap:10px}
 .panel h3{font-size:18px;line-height:1.25}.panel p,.kind{font-size:14px}.kind{color:var(--soft)}
 textarea{width:100%;min-height:74px;background:var(--ground);border:1px solid var(--line);border-radius:5px;padding:8px 10px;font-size:16px;resize:vertical}
@@ -152,11 +152,54 @@ $('close').onclick=function(){aside.classList.remove('open')};$('show').onclick=
 
 const scriptHash = createHash('sha256').update(SCRIPT).digest('base64');
 
-/** The page, and everything on it that has a number. Call only with a visual that `parseVisual` found no problems in. */
-export function renderVisual(v: Visual, prdMd: string): { html: string; items: Item[] } {
+/** Text split at its code blocks, every second part the inside of one. A block that never closes is text. */
+function splitCode(text: string): string[] {
+  const lines = text.split(/\r?\n/);
+  const closes = (l: string) => /^[ \t]*```[ \t]*$/.test(l);
+  const lastClose = lines.reduce((at, l, i) => (closes(l) ? i : at), -1);
+  const parts: string[][] = [[]];
+  lines.forEach((l, i) => {
+    const inside = parts.length % 2 === 0;
+    if (inside ? closes(l) : i < lastClose && /^[ \t]*```/.test(l)) parts.push([]);
+    else parts[parts.length - 1].push(l);
+  });
+  return parts.map((p) => p.join('\n'));
+}
+
+/**
+ * Markdown from a PRD or a ticket as folded text: headings, list items, table rows, paragraphs and code, each on its
+ * own. A PRD's comments are the template's notes and are dropped; a ticket's are part of what is approved, so `comments`
+ * shows them.
+ */
+export const block = (text: string, comments = false): string =>
+  splitCode(comments ? text : text.replace(/<!--[\s\S]*?-->/g, ''))
+    .map((x, i) =>
+      i % 2
+        ? `<pre>${esc(x.trimEnd())}</pre>`
+        : x.split(/\n\s*\n|\n(?=\s*(?:(?:[-*]|\d+[.)]|#{1,6})\s|\|))|(?<=^#{1,6}\s[^\n]*)\n/m).map((y) => y.trim()).filter(Boolean)
+            .map((y) => {
+              if (/^#{1,6}\s/.test(y)) return `<p class="hd"><b>${inline(y.replace(/^#{1,6}\s+/, ''))}</b></p>`;
+              const one = inline(y.replace(/^[-*]\s+/, '').replace(/\s+/g, ' '));
+              return /^[-*]\s/.test(y) ? `<p class="li">${one}</p>` : `<p>${one}</p>`;
+            }).join(''),
+    )
+    .join('');
+
+/** The parts a page is put together from. Everything given a number is in `items`, numbered across the page. */
+export interface Parts {
+  items: Item[];
+  /** Gives the next number, and the attributes the script reads. */
+  item: (where: string, title: string, covers?: string[], detail?: string, mark?: Mark) => { n: number; attrs: string };
+  /** `about` false leaves out the list of what each box does, for a drawing the page explains elsewhere. */
+  drawing: (g: Graph, title: string, about?: boolean) => string;
+  key: (g: Graph) => string;
+  part: (title: string, sub: string, body: string) => string;
+  listed: (title: string, sub: string, entries: { title: string; rest?: string }[]) => string;
+}
+
+export function pageParts(): Parts {
   const items: Item[] = [];
   let drawn = 0;
-  /** Gives the next number, and the attributes the script reads. */
   const item = (where: string, title: string, covers: string[] = [], detail = '', mark?: Mark): { n: number; attrs: string } => {
     const n = items.length + 1;
     items.push({ n, where, title, covers });
@@ -164,7 +207,7 @@ export function renderVisual(v: Visual, prdMd: string): { html: string; items: I
     return { n, attrs: Object.entries(data).filter(([, x]) => x).map(([k, x]) => `data-${k}="${esc(x)}"`).join(' ') };
   };
 
-  const drawing = (g: Graph, title: string): string => {
+  const drawing = (g: Graph, title: string, explain = true): string => {
     const id = `d${++drawn}`;
     const at = layout(g);
     const marker = (name: string, color: string) => `<marker id="${id}-${name}" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--${color})"/></marker>`;
@@ -185,7 +228,7 @@ export function renderVisual(v: Visual, prdMd: string): { html: string; items: I
       const note = b.note ? `<text class="s" x="${x + w / 2}" y="${top + rows.length * 17 - 1}" text-anchor="middle">${esc(b.note)}</text>` : '';
       return `<g class="press${b.mark ? ` ${b.mark}` : ''}" aria-label="${esc([`${it.n}`, b.label, b.note, b.mark ? MARK_LABEL[b.mark] : ''].filter(Boolean).join(', '))}" ${it.attrs}>${shape}<text class="i" x="${x + (b.question ? 20 : 6)}" y="${y + 12}">${it.n}</text>${text}${note}</g>`;
     }).join('');
-    const said = about.filter(({ box }) => box.detail);
+    const said = explain ? about.filter(({ box }) => box.detail) : [];
     const list = said.length ? `<details><summary>What each box does</summary><dl class="about">${said.map(({ n, box }) => `<div><dt class="num">${n}</dt><dd><b>${esc(box.label)}.</b> ${esc(box.detail!)}</dd></div>`).join('')}</dl></details>` : '';
     const width = Math.round(at.width);
     // Shrinks with the page down to a readable size, then scrolls sideways inside its own frame.
@@ -200,6 +243,21 @@ export function renderVisual(v: Visual, prdMd: string): { html: string; items: I
     return parts.length && g.boxes.some((b) => !b.mark) ? `<div class="key">${parts.join('')}<span><i></i>Already there</span></div>` : parts.length ? `<div class="key">${parts.join('')}</div>` : '';
   };
   const part = (title: string, sub: string, body: string) => `<section><h2>${esc(title)}</h2><p class="sub">${esc(sub)}</p>${body}</section>`;
+  const listed = (title: string, sub: string, entries: { title: string; rest?: string }[]) =>
+    entries.length
+      ? part(title, sub, `<ul class="sheet list">${entries
+          .map((e) => {
+            const it = item(title, plain(e.title), [], plain(e.rest ?? ''));
+            return `<li><span class="num">${it.n}</span><span class="press" ${it.attrs}>${inline(e.title)}${e.rest ? `<small>${inline(e.rest)}</small>` : ''}</span></li>`;
+          })
+          .join('')}</ul>`)
+      : '';
+  return { items, item, drawing, key, part, listed };
+}
+
+/** The page, and everything on it that has a number. Call only with a visual that `parseVisual` found no problems in. */
+export function renderVisual(v: Visual, prdMd: string): { html: string; items: Item[] } {
+  const { items, item, drawing, key, part, listed } = pageParts();
 
   const changes = part('What changes', 'What is there today, and what it becomes.', `<div class="sheet ba"><div>Today</div><div>After this plan</div>${v.changes
     .map((c) => {
@@ -228,22 +286,12 @@ export function renderVisual(v: Visual, prdMd: string): { html: string; items: I
     : '';
 
   const sec = sections(prdMd);
-  const listed = (title: string, sub: string, entries: { title: string; rest?: string }[]) =>
-    entries.length
-      ? part(title, sub, `<ul class="sheet list">${entries
-          .map((e) => {
-            const it = item(title, plain(e.title), [], plain(e.rest ?? ''));
-            return `<li><span class="num">${it.n}</span><span class="press" ${it.attrs}>${inline(e.title)}${e.rest ? `<small>${inline(e.rest)}</small>` : ''}</span></li>`;
-          })
-          .join('')}</ul>`)
-      : '';
   const assumed = listed('Assumed for you', 'Nobody asked you these. Say so if one is wrong.', entries(sec.get('assumptions')).map((b) => {
     const [q, ...a] = b.replace(/^Assumed:\s*/i, '').split(/\s*(?:->|→)\s*/);
     return { title: q, rest: a.join(' ') || undefined };
   }));
   const out = listed('Not in this plan', 'Left out on purpose.', entries(sec.get('non-goals')).map((title) => ({ title })));
 
-  const block = (text: string) => text.replace(/<!--[\s\S]*?-->/g, '').split(/\n\s*\n|\n(?=\s*(?:[-*]|#{3,6})\s)/).map((x) => x.trim().replace(/^#{3,6}\s+/, '')).filter(Boolean).map((x) => `<p>${inline(x.replace(/\s+/g, ' '))}</p>`).join('');
   const reqBody = sec.get('requirements') ?? sec.get('functional requirements') ?? '';
   const { before, parts } = requirementParts(reqBody);
   const full = [
@@ -255,22 +303,27 @@ export function renderVisual(v: Visual, prdMd: string): { html: string; items: I
     }),
   ].join('');
 
+  const body = [changes, open, drawings, choices, assumed, out, part('The full text', 'Word for word from the PRD, which stays the source of truth.', `<div class="sheet">${full}</div>`)];
+  return { html: pageShell(v.title, v.outcome, body), items };
+}
+
+/** The whole file around a page's sections: styles, the notes panel, and a policy that allows only this script. */
+export function pageShell(title: string, lead: string, body: string[]): string {
   const csp = `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash}'; base-uri 'none'; form-action 'none'`;
-  const html = `<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(v.title)}</title>
+<title>${esc(title)}</title>
 <style>${STYLE}</style>
 </head>
 <body>
 <div class="wrap">
 <main>
-<header><h1>${esc(v.title)}</h1><p class="lead">${esc(v.outcome)}</p></header>
-${[changes, open, drawings, choices, assumed, out].filter(Boolean).join('\n')}
-${part('The full text', 'Word for word from the PRD, which stays the source of truth.', `<div class="sheet">${full}</div>`)}
+<header><h1>${esc(title)}</h1><p class="lead">${esc(lead)}</p></header>
+${body.filter(Boolean).join('\n')}
 <p class="sub">To give feedback, name the number: "12: this should also cover drafts".</p>
 </main>
 <aside id="side" hidden>
@@ -284,5 +337,4 @@ ${part('The full text', 'Word for word from the PRD, which stays the source of t
 </body>
 </html>
 `;
-  return { html, items };
 }

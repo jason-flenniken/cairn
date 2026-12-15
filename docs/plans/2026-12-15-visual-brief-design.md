@@ -1,6 +1,6 @@
 # Visual brief: design and build plan
 
-Status: design agreed 2026-12-15. 0.51.0 built the same day on `jason-flenniken/visual-brief`; 0.52.0 not started. `agents/visual-writer.md` holds the exact `visual.yaml` format.
+Status: design agreed 2026-12-15. 0.51.0 (single plans) merged the same day, 0.52.0 (milestone briefs) built after it; 0.53.0 (the claude.ai copy, the as-built update) not started. `agents/visual-writer.md` holds the exact `visual.yaml` format.
 
 ## What you will see
 
@@ -25,7 +25,7 @@ The PRD approval is the only stop in a run, and the architecture is first writte
 | Where does the page live? | A file in the plan folder. A private claude.ai copy is a per-repo setting, off by default, because it sends plan content to claude.ai. |
 | What is the source of truth? | `prd.md`. The page is drawn from it and never adds a requirement. |
 | What happens after ship? | One update to as-built, then it is frozen. |
-| Milestone runs? | Not in this version: one approval there covers many plans. |
+| Milestone runs? | One page for the whole brief (0.52.0, below). No page per plan: one approval there covers them all. |
 
 ## Design
 
@@ -104,7 +104,17 @@ Built directly on a branch, in two releases, so the page can be tried on a real 
 4. Agents and procedures: `visual-writer`, the `prd-writer` and `plan-writer` rules, `new.md`, `discover.md` (research for ticket plans), `prd.md` ("show me visually").
 5. The page's path on the pane's approval card, README, `cli.md`, `levels.md`, `hosts.md`, both version files, the bundle.
 
-**Release 0.52.0: away from the Mac, and after the build**
+**Release 0.52.0: the milestone brief's page**
+
+The first milestone run after 0.51.0 showed the wall of text at its worst: every ticket of five plans in the chat. Agreed:
+- **The page always comes, drawn by the CLI alone.** It already holds the plans, their order, every ticket and what is left out, so the map and the ticket list cost no agent. A written summary (today and after per plan, new flows, what only the user can supply) is a question at the start, No by default.
+- **The chat gets a line per plan.** "Show the full text" prints everything, for when a page does not open.
+- **The approval covers the tickets, not the summary.** A badly worded line cannot change what is built.
+- **It is a record.** Out of git until approved, then committed onto the run's branch. Not updated as plans land: the Plans tab shows that.
+- **It never blocks a run.** No summary after two tries: the page without it. No page: the text, as before.
+- **No approach per plan up front.** It would mean researching every plan before the approval, for plans that build on code not written yet.
+
+**Release 0.53.0: away from the Mac, and after the build**
 1. The private claude.ai copy and `cairn visual link`.
 2. The as-built update at ship, with links in the record, changelog and pull request.
 
@@ -117,4 +127,4 @@ Built directly on a branch, in two releases, so the page can be tried on a real 
 
 ## Not in this version
 
-- Milestone runs, screen mockups, editing the drawing by hand, reading comments left on the claude.ai page, and using a wireframe as the look a Polished plan's screenshots are judged against.
+- Screen mockups, editing the drawing by hand, reading comments left on the claude.ai page, and using a wireframe as the look a Polished plan's screenshots are judged against.

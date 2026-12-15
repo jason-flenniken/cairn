@@ -268,7 +268,7 @@ Everything on the page has a number, so you can answer in the chat ("12: this sh
 
 The drawings come from a short data file, and the `cairn` CLI does the drawing. It refuses a page that leaves out a requirement, names one the PRD doesn't have, or no longer matches the PRD. The page works offline, loads nothing, and shows everything even where scripts are blocked. It stays in the plan folder with the PRD.
 
-**Cost and limits.** One more Sonnet agent, plus a codebase researcher on a plan built from tickets, so a few more minutes before the approval. The CLI can check that each requirement is on the page, not that a drawing is right: the PRD stays the source of truth. Plans in a milestone run don't have one.
+**Cost and limits.** One more Sonnet agent, plus a codebase researcher on a plan built from tickets, so a few more minutes before the approval. The CLI can check that each requirement is on the page, not that a drawing is right: the PRD stays the source of truth. Plans in a milestone run don't have one of their own: the run has [a page for its brief](#a-whole-milestone-at-once).
 
 ## Proofs
 
@@ -614,7 +614,7 @@ Both modes also check how much of the tree can be built at once. Tickets that wa
 
 `/cairn:milestone "<milestone>"` (run on main) builds every epic of a specced milestone as one run, with one approval and one merge from you. Run it again with no arguments to carry on a run already set up.
 
-1. **The brief.** cairn reads the milestone, makes one plan per epic, and orders the plans by what waits on what. It asks you once how much rigor the plans need (only Polished plans write proofs), then shows a brief: the plans in order and, under each, every requirement it will build. You approve it once, in the approval menu, the way you approve a PRD. That creates the branch `milestone/<slug>`. (When the mod isn't running, `cairn milestone approve <slug> --human` in your own terminal prints the brief and waits for Enter.)
+1. **The brief.** cairn reads the milestone, makes one plan per epic, and orders the plans by what waits on what. It asks you once how much rigor the plans need (only Polished plans write proofs), then shows a brief: a line per plan in the chat, what it needs from you, and a page with a map of the plans and every ticket in full. The tickets are what you approve; reply "show the full text" to read them in the chat instead. Say yes to a written summary and the page also says what each plan changes, in plain words, and draws the flows that are new. You approve the brief once, in the approval menu, the way you approve a PRD. That creates the branch `milestone/<slug>`. (When the mod isn't running, `cairn milestone approve <slug> --human` in your own terminal prints the brief and waits for Enter.) The page goes onto that branch as `docs/cairn/milestones/<date>-<slug>.html`, so the run's pull request carries it. It shows what you approved and is not updated as plans land: the Plans tab does that.
 2. **The plans.** The milestone session launches each plan that can start, up to `milestone.maxPlans` at once (`cairn milestone launch <plan>`). Launching stores the plan's tickets, builds its PRD from their text, approves it by your approval of the brief, and starts the plan's own background session, all in one CLI step, so the plan runs hands-off from its first minute and opens its pull request into the milestone branch. A plan that waits on another starts once that one has landed, with the other's code already in its worktree. Between rounds the milestone session waits on `cairn milestone wait`, which returns when there is something to do.
 3. **Landing.** When a plan's session ends with its pull request ready, the milestone session lands it (`cairn milestone land <plan>`): the milestone branch is merged into the plan, the tests run on the result, cairn waits for GitHub to confirm the pull request can merge, and exactly the commit that was checked is merged. Its tickets then move to Done in Linear, and cairn checks that they did. Plans that waited on it start.
 4. **The sign-off.** When nothing more can move, `cairn milestone pr` opens one pull request from the milestone branch to main, a draft while any plan has not landed. It lists the plans that landed with their pull requests, the ones that did not with where they stand, and their tickets. Merging it is the sign-off for the milestone.
@@ -725,6 +725,7 @@ Nothing locks the `setup`, `test`, and `build` commands. If one changes mid-plan
 | The product PRD | `docs/cairn/product/` on main |
 | A milestone run's branch | `milestone/<slug>`: plans of the run branch from it and land on it; one pull request takes it to main |
 | A milestone run's record | `.git/cairn/milestones/<slug>.json` in the main checkout: written only by the CLI, never committed |
+| A milestone brief's page | `.cairn/work/milestone-<slug>/brief.html`, out of git, until you approve it; then `docs/cairn/milestones/<date>-<slug>.html` on the run's branch |
 | Repo config | `.cairn/config.json` |
 | Review rules | `REVIEW.md` at the repo root (yours; cairn adds rules only when you tick them) |
 
