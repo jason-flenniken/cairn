@@ -3,7 +3,7 @@ import type { On } from 'claude-code'
 import { etaMs, phrase } from '../mod/activity.ts'
 import { fmtDuration } from '../mod/util.ts'
 import {
-  command, drawn, MAIN, mount, mountAs, plan, ready, row, SURFACES, start, STATE, task, until, withLevel, world, WT, type Row,
+  claim, command, drawn, MAIN, mount, mountAs, plan, ready, row, SURFACES, start, STATE, task, until, withLevel, world, WT, type Row,
 } from './world.tsx'
 
 const isCardPress = (key: string) => key === 'approval' || key.startsWith('main') || key.startsWith('agent:')
@@ -64,7 +64,7 @@ describe('pane content and buttons (FR-09, FR-12)', () => {
       const text = await drawn(ui)
       expect(text).toContain('Build')
       expect(text).toContain('phase 1 of 2')
-      expect(text).toContain('1/4 tasks · ~18m left')
+      expect(text).toContain('1/4 tasks · 1 fixing · ~18m left')
       expect(text).toContain('Main session')
       expect(text).toMatch(/UP NEXT .*Payments \(waits\)/)
       for (const gone of ['◐ 1 Core', '○ 2 Polish', '✓ Auth', 'suggestion', 'fix attempt']) expect(text).not.toContain(gone)
@@ -312,7 +312,27 @@ describe('status line (FR-11)', () => {
   test('in a plan worktree it shows the plan summary', async ($, on) => {
     const { w } = world(on, { rows: [row(EXECUTE, WT)] })
     await start($, WT)
-    expect(w.statuses.at(-1)).toBe('cairn · Build 1/4 tasks · ~18m left')
+    expect(w.statuses.at(-1)).toBe('cairn · Build 1/4 tasks · 1 fixing · ~18m left')
+  })
+
+  test('tasks under way show where they are, so 0 done with work moving does not read as stuck', async ($, on) => {
+    const busy = plan({
+      phases: [{
+        id: 'p1', name: 'Core', status: 'in_progress',
+        tasks: [
+          task('cart', 'Cart', { status: 'in_progress', substep: 'fixing' }),
+          task('pay', 'Payments', { status: 'in_progress', substep: 'reviewing' }),
+          task('auth', 'Auth', { status: 'in_progress', substep: 'reviewing' }),
+          task('docs', 'Docs'),
+        ],
+      }],
+    })
+    const { w } = world(on, { rows: [row(busy, WT)] })
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    expect(await drawn(ui)).toContain('0/4 tasks · 1 fixing · 2 in review')
+    expect(w.statuses.at(-1)).toMatch(/^cairn · Build 0\/4 tasks · 1 fixing · 2 in review/)
+    await ui.unmount()
   })
 
   test('in a task worktree it shows its plan summary too', async ($, on) => {
@@ -458,6 +478,42 @@ describe('polling (FR-10, NFR-01)', () => {
     w.mtimes.set('/repo/.git/refs/heads/feature', 2)
     await clock.advance(2_000)
     expect(w.statuses.at(-1)).toBe('2 active plans')
+  })
+})
+
+describe('only the session\'s own plan is shown as its own', () => {
+  const OTHER = '/repo/.claude/worktrees/sdlc-other'
+
+  test('from the repo root, the only open plan is not taken as the session\'s own', async ($, on) => {
+    const { w } = world(on, { cwd: MAIN, rows: [row(plan({ stage: 'review' }), WT)] })
+    await start($, MAIN)
+    const ui = await mount($, 'terminal')
+    expect(w.statuses.at(-1)).toBe('1 active plan')
+    const text = await drawn(ui)
+    expect(text).toContain('This session is not in a plan.')
+    expect(text).toMatch(/Other active plans\nAcme Storefront · Review/)
+    await ui.unmount()
+  })
+
+  test('a session whose plan closed does not take the one plan left open in the repo', async ($, on) => {
+    const { w, clock } = world(on, { cwd: MAIN, rows: [row(EXECUTE, WT)] })
+    await start($, MAIN)
+    // A cairn command naming the plan's worktree links the plan to this session.
+    await claim($)
+    w.mtimes.set(STATE, 2)
+    await clock.advance(2_000)
+    expect(w.statuses.at(-1)).toMatch(/^cairn · Build/)
+    // The plan ships and closes; another session's plan is now the only one open.
+    w.rows = [row(plan({ stage: 'closed' }), WT), row(plan({ slug: 'other', title: 'Other', stage: 'review' }), OTHER)]
+    w.mtimes.set(STATE, 3)
+    await clock.advance(2_000)
+    const ui = await mount($, 'terminal')
+    const text = await drawn(ui)
+    // The other session's plan is only an other-plan line: not this pane's header, approvals or status line.
+    expect(text).toMatch(/Other active plans\nOther · Review/)
+    expect(text).not.toMatch(/^cairn\nOther · Review/)
+    expect(w.statuses.at(-1)).not.toMatch(/Review/)
+    await ui.unmount()
   })
 })
 
@@ -841,7 +897,7 @@ describe('agent cards', () => {
     await $.turn.complete({ turnId: 't1', agentId: 'agent-1', reason: 'answer', answer: 'done', durationMs: 372_000, usage: { input_tokens: 40_000, output_tokens: 2_000 } } as never)
     text = await drawn(ui)
     const lines = (await ui.findAll({ type: 'Button' })).map((b: { text: string }) => b.text)
-    expect(lines.some((l: string) => l.endsWith('✓ completed 6:12 │'))).toBe(true)
+    expect(lines.some((l: string) => l.endsWith('✓ agent done 6:12 │'))).toBe(true)
     expect(text).toContain('42k tokens')
     await clock.advance(61_000)
     expect(await drawn(ui)).not.toContain(' completed ')
@@ -854,7 +910,7 @@ describe('agent cards', () => {
     await start($, WT)
     await $.agent.spawn({ prompt: 'p', description: 'Build · Cart', subagentType: 'cairn:implementer' })
     await clock.advance(2_000)
-    expect(w.statuses.at(-1)).toBe('cairn · Build 1/4 tasks · 1 running · ~18m left')
+    expect(w.statuses.at(-1)).toBe('cairn · Build 1/4 tasks · 1 fixing · 1 running · ~18m left')
   })
 
   test('a closed plan still opens the pane, showing no plan in progress', async ($, on) => {

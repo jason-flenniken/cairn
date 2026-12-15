@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { CairnPlanState } from '../../types/index.d.ts'
 import { stageSteps, type BarLine } from '../mod/bar.tsx'
-import { MAIN, mount, mountAs, PANE_PROPS, plan, ready, row, start, task, withLevel, world, WT, type Row } from './world.tsx'
+import { mount, mountAs, PANE_PROPS, plan, ready, row, start, task, withLevel, world, WT, type Row } from './world.tsx'
 
 type El = { type: string; props: Record<string, unknown>; children: (El | string)[] }
 
@@ -123,7 +123,6 @@ describe('the bar on every tab (FR-01)', () => {
   const tipShown = async (ui: any) => (await ui.findAll({ type: 'Text', text: 'Full-height side pane' })).length > 0
   const INLINE_CASES = [
     ['in the plan worktree', WT, () => row(BUILD_2_OF_3, WT), true],
-    ['from the repo root', MAIN, () => row(BUILD_2_OF_3, WT), true],
     ['in the plan worktree, with a level and stage time shown', WT, () => withLevel(row(BUILD_2_OF_3, WT), 'polished', 'Polished', { execute: 12 * 60_000 }), true],
     ['in the plan worktree, an approval waiting and another plan', WT, () => row(plan({ stage: 'plan' }), WT, undefined, ready('plan')), false],
   ] as const

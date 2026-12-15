@@ -70,6 +70,23 @@ export function handsOffLines(row: CairnPlanRow): string[] {
 /** How many rows those lines take: inline they share one. */
 export const handsOffRows = (row: CairnPlanRow, isInline: boolean) => (isInline ? Math.min(1, handsOffLines(row).length) : handsOffLines(row).length)
 
+/** What a task's substep reads as in the header. */
+const TASK_STEP: Record<string, string> = { implementing: 'building', reviewing: 'in review', fixing: 'fixing', merging: 'merging', blocked: 'blocked' }
+
+/**
+ * "1 fixing · 2 in review": where the started, unfinished tasks are, so a done count that holds still
+ * (a task counts only once it merges) still shows the work moving. Empty when no task reports a step.
+ */
+export function taskSteps(tasks: Task[]): string {
+  const counts = new Map<string, number>()
+  for (const t of tasks) {
+    if (t.status === 'done' || typeof t.substep !== 'string' || t.substep === '') continue
+    const step = TASK_STEP[t.substep] ?? clean(t.substep)
+    counts.set(step, (counts.get(step) ?? 0) + 1)
+  }
+  return [...counts].map(([step, n]) => `${n} ${step}`).join(' · ')
+}
+
 /** In Build: " · wrapping up phase", the CLI's step for the stage, after the phase text. */
 function buildStep(row: CairnPlanRow): string {
   return row.state.stage === 'execute' && row.stepText !== undefined && row.stepText !== '' ? ` · ${row.stepText}` : ''
@@ -96,7 +113,7 @@ export function etaText(row: CairnPlanRow, nowMs: number): string | undefined {
   return `~${fmtDuration(Math.ceil(ms / 60_000) * 60_000, true)} left`
 }
 
-/** `cairn · Build 9/19 tasks · 3 running · ~40m left`; away from a plan, how many are active. */
+/** `cairn · Build 9/19 tasks · 1 fixing · 3 running · ~40m left`; away from a plan, how many are active. */
 export async function statusLine($: EngineInterface, v: CairnView): Promise<string | undefined> {
   const row = v.plans.find(r => r.state.slug === v.here)
   const active = v.plans.filter(isActive).length
@@ -108,6 +125,7 @@ export async function statusLine($: EngineInterface, v: CairnView): Promise<stri
   const late = LATE_STAGES.includes(row.state.stage ?? '')
   const parts = late ? [`${stageOf(row.state, row.prOpen)}${lateTail(row, working)}`, row.state.paused && 'paused'] : [
     tasks.length > 0 ? `${stageOf(row.state, row.prOpen)} ${tasks.filter(x => x.status === 'done').length}/${tasks.length} tasks` : stageOf(row.state, row.prOpen),
+    taskSteps(tasks),
     working > 0 && `${working} running`,
     row.state.paused ? 'paused' : etaText(row, await $.clock.now()),
   ]
@@ -127,7 +145,7 @@ export function planHeader(ui: Ui, row: CairnPlanRow, accent: string, bodyColumn
   const where = late ? lateTail(row, running) : `${phases.length === 0 || at < 0 ? '' : ` · phase ${at + 1} of ${phases.length}`}${buildStep(row)}`
   const done = tasks.filter(x => x.status === 'done').length
   const rest = row.ready?.kind !== undefined ? 'Waiting on you' : row.next?.text
-  const label = [tasks.length > 0 && `${done}/${tasks.length} tasks`, s.stage === 'execute' ? etaText(row, nowMs) : rest].filter(Boolean).join(' · ')
+  const label = [tasks.length > 0 && `${done}/${tasks.length} tasks`, s.stage === 'execute' && taskSteps(tasks), s.stage === 'execute' ? etaText(row, nowMs) : rest].filter(Boolean).join(' · ')
   const bar = Math.min(20, Math.max(6, bodyColumns - 2 - label.length - 1))
   const filled = tasks.length === 0 ? 0 : Math.round((done / tasks.length) * bar)
   return (

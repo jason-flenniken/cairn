@@ -16,7 +16,10 @@ function usage(tokens: number | undefined, usd: number | undefined): string {
 /** The docked pane's 48 columns less the pane's padding (2): the width of every card line. */
 const CARD_COLUMNS = 46
 
-/** A card's border and status glyph take the status's color: running orange, completed green, failed red, waiting yellow, idle grey. */
+/**
+ * A card's border and status glyph take the status's color: running orange, completed green, failed red, waiting yellow, idle grey.
+ * A finished card says "agent done", not "completed": the agent finished, but its task counts as done only once it merges.
+ */
 export const STATUS_COLOR = { running: '#ff8700', completed: 'green', failed: 'red', waiting: 'yellow', idle: 'gray' } as const
 
 /**
@@ -189,7 +192,7 @@ export function agentCard($: EngineInterface, cx: CardContext, c: AgentCard) {
     return cardRows($, cx, key, { ...base, color: STATUS_COLOR.running, right: `● running ${fmtClock(cx.nowMs - c.startedAt)}`, line2: modelRow(model, c.tokensLive, c.usd, inner), line3: c.call ?? c.lastCall ?? '', line3Dim: c.call === undefined }, c.agentId)
   }
   const isDone = c.status === 'done'
-  const right = `${isDone ? '✓ completed' : '✗ failed'} ${fmtClock(c.durationMs ?? 0)}`
+  const right = `${isDone ? '✓ agent done' : '✗ failed'} ${fmtClock(c.durationMs ?? 0)}`
   return cardRows($, cx, key, { ...base, color: isDone ? STATUS_COLOR.completed : STATUS_COLOR.failed, right, line2: modelRow(model, c.tokens, c.usd, inner), line3: c.call ?? c.lastCall ?? '' }, c.agentId)
 }
 
