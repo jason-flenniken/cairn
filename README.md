@@ -525,7 +525,7 @@ Linear owns the backlog; cairn owns the execution. A plan pulls in a selection o
 }
 ```
 
-`workspace` is the part after `linear.app/` in a ticket's link. cairn refuses to read or write tickets when the Linear MCP is signed in to another workspace, where the same ticket number can be someone else's work.
+`workspace` is the part after `linear.app/` in a ticket's link. cairn refuses to read or write tickets when the Linear MCP is signed in to another workspace, where the same ticket number can be someone else's work. Set it: without it cairn goes by the links its tickets came with, and refuses when they name another workspace or there are none.
 
 `statuses` is optional. Without it cairn moves issues by Linear's status types (started, completed). Linear has no review type, so with no `inReview` status cairn posts a comment instead of moving the issue to review. Put your review status in Linear's Started category: one in the Completed category counts as done on the board.
 
@@ -548,7 +548,7 @@ Linear owns the backlog; cairn owns the execution. A plan pulls in a selection o
 | The pull request is closed without merging | Todo, with a comment naming the pull request and the branch | cairn |
 | A closed pull request is reopened | In Review | cairn |
 
-Only you merge to main (a [milestone run](#a-whole-milestone-at-once) lands its plans on its own branch). Done means merged into the branch the pull request targets; it doesn't wait for a release. An epic goes to Done once all of its sub-issues are.
+Only you merge to main (a [milestone run](#a-whole-milestone-at-once) lands its plans on its own branch). Done means merged into the branch the pull request targets; it doesn't wait for a release. cairn moves an epic to Done once all of its sub-issues are. Linear also links a pull request to a ticket named in its branch, so the one in a plan's branch (`feature/sav-28-…`, often the epic) can move earlier, when the pull request opens or merges.
 
 The check after the merge needs no open session, worktree or branch. With the plan's session open, cairn notices within about 30 seconds. Otherwise the next `/cairn:new`, `/cairn:next`, `/cairn:status` or `/cairn:board` checks every plan that merged or closed since. It never moves a ticket that is already Done or Canceled, and it leaves alone, and names, one that another plan is working on or that has become a different ticket. `cairn linear settle` shows what is left to check.
 

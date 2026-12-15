@@ -7762,19 +7762,35 @@ function configWarning(root) {
   return `both ${CONFIG_REL} and ${LEGACY_CONFIG_REL} exist; ${CONFIG_REL} is used. Delete ${LEGACY_CONFIG_REL}.`;
 }
 function loadConfig(...roots) {
+  let cfg;
   for (const root of roots) {
     if (!root) continue;
-    for (const rel of [CONFIG_REL, LEGACY_CONFIG_REL]) {
-      const raw = readText(join4(root, rel));
-      if (raw === void 0) continue;
-      try {
-        return { ...DEFAULTS, ...JSON.parse(raw) };
-      } catch (e) {
-        throw new CliError(`${rel} is not valid JSON: ${e.message}`);
-      }
+    if (!cfg) {
+      const own = readConfig(root);
+      if (own) cfg = { ...DEFAULTS, ...own };
+      continue;
+    }
+    let more;
+    try {
+      more = readConfig(root);
+    } catch {
+    }
+    if (cfg.base === void 0 && more?.base !== void 0) cfg.base = more.base;
+    if (cfg.linear && typeof cfg.linear === "object" && cfg.linear.workspace === void 0 && more?.linear?.workspace !== void 0) cfg.linear = { ...cfg.linear, workspace: more.linear.workspace };
+  }
+  return cfg ?? { ...DEFAULTS };
+}
+function readConfig(root) {
+  for (const rel of [CONFIG_REL, LEGACY_CONFIG_REL]) {
+    const raw = readText(join4(root, rel));
+    if (raw === void 0) continue;
+    try {
+      return JSON.parse(raw);
+    } catch (e) {
+      throw new CliError(`${rel} is not valid JSON: ${e.message}`);
     }
   }
-  return { ...DEFAULTS };
+  return void 0;
 }
 var worktreeRoot = (cfg, mainRoot) => cfg.worktreeRoot ? join4(mainRoot, cfg.worktreeRoot) : join4(mainRoot, ".claude", "worktrees");
 var RUN_COMMANDS = ["setup", "test", "build", "proofSetup", "proofServer"];

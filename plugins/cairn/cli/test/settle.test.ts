@@ -476,6 +476,11 @@ test('a claim for the wrong workspace hands nothing out, and an import from one 
   saveState(dir, bare);
   assert.throws(() => claim('--workspace', 'acme'), /nothing here says which Linear workspace/);
 
+  // Set in the main checkout after the plan started: the plan's own copy of the config does not have it yet.
+  writeFileSync(join(wt, '.cairn/config.json'), JSON.stringify({ linear: { team: 'SAV' } }));
+  config({}, { workspace: 'acme' });
+  assert.equal((claim('--workspace', 'acme').data!.pending as unknown[]).length, 1);
+
   config({}, { workspace: 'newco' });
   const fresh = run(['new', 'imports', '--level', 'standard', '--title', 'i'], repo).data!.worktree as string;
   writeFileSync(join(fresh, '.cairn/config.json'), readFileSync(join(repo, '.cairn/config.json')));
