@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { loadConfig, worktreeRoot } from '../config.ts';
-import { commitPath, git, gitOk, gitTry } from '../git.ts';
+import { branchName, commitPath, git, gitOk, gitTry, safeRef, targetBranch } from '../git.ts';
 import { CAIRN_DIR, DOCS_DIR } from '../paths.ts';
 import { PLANS_DIR, planBranch, planBranchesFor, planDirName, worktreeName, type Ctx } from '../locate.ts';
 import { log, newState, saveState } from '../state.ts';
@@ -49,6 +49,11 @@ export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
   const base = stackedOn ? stackedOn.branch : typeof opts.from === 'string' ? opts.from : ctx.plan ? mainBranch : ctx.branch;
   const title = typeof opts.title === 'string' ? opts.title : slug;
   const cfg = loadConfig(ctx.top, ctx.mainRoot);
+  if (cfg.base !== undefined && (typeof cfg.base !== 'string' || !safeRef(ctx.top, cfg.base)))
+    throw new Refusal('base in .cairn/config.json must be a branch name', ['set it to the branch pull requests go into, such as "develop", or remove it']);
+  // Where the pull request goes. The branch the plan starts from stays in `base`, which every review diff reads: a
+  // workspace branch is a fine starting point and never a place to merge into.
+  const target = stackedOn ? branchName(base) : typeof opts.from === 'string' ? branchName(opts.from) : cfg.base ? branchName(cfg.base) : targetBranch(ctx.top, base);
   if (typeof opts.level === 'string' && !isLevel(opts.level)) throw new Refusal(`"${opts.level}" is not a level: use ${LEVELS.join(', ')}`);
   // A feature plan starts only after the user was asked how much rigor it needs. The level decides proofs: Polished
   // proves its end state, MVP and Standard don't. The config's defaultLevel only picks the recommended answer.
@@ -101,6 +106,7 @@ export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
   }
   state.cairnVersion = pluginVersion();
   if (stackedOn) state.stackedOn = stackedOn;
+  if (target !== base) state.target = target;
   if (track === 'feature') {
     // The level is the user's answer; proofs follow it.
     if (proofs) state.endProofs = { required: true, list: [], notProvable: [] };
@@ -114,11 +120,12 @@ export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
   return {
     message: [
       `Started plan "${title}" on ${branch} (from ${base}${stackedOn ? `, stacked on plan ${stackedOn.slug}` : ''}).${setup}`,
+      ...(target !== base ? [`Its pull request goes into ${target}.`] : []),
       `Worktree: ${wt}${made !== undefined ? ' (made by Orca, so the plan shows on its board)' : ''}`,
       ...(track === 'feature' ? [proofs ? 'Proofs: on. The plan approval needs runnable proofs of the end state, seen failing.' : 'Proofs: off (only Polished proves its end state).'] : []),
       `The plan is ready. Continue with /cairn:next from where you are.`,
     ].join('\n'),
-    data: { slug, branch, base, worktree: wt, dir, level: track === 'feature' ? level : null, proofs: track === 'feature' ? proofs : null, ...(stackedOn ? { stackedOn } : {}) },
+    data: { slug, branch, base, target, worktree: wt, dir, level: track === 'feature' ? level : null, proofs: track === 'feature' ? proofs : null, ...(stackedOn ? { stackedOn } : {}) },
   };
 }
 

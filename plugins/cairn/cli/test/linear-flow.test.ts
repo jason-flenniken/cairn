@@ -9,6 +9,7 @@ import { after, before, test } from 'node:test';
 import { hookSessionStart } from '../src/commands.ts';
 import { run } from '../src/main.ts';
 import type { State } from '../src/types.ts';
+import { prCacheFile, rememberPrState } from '../src/git.ts';
 import { setPullRequest } from './handsoff-helpers.ts';
 import { pd } from './plandir.ts';
 
@@ -39,7 +40,7 @@ before(() => {
   repo = realpathSync(mkdtempSync(join(tmpdir(), 'cairn-linear-flow-')));
   g(repo, 'init', '-q', '-b', 'main');
   write(join(repo, 'README.md'), 'hi\n');
-  write(join(repo, '.cairn/config.json'), JSON.stringify({ test: 'true', maxParallel: 3, linear: { team: 'SAV', statuses: { inReview: 'In Review' } } }));
+  write(join(repo, '.cairn/config.json'), JSON.stringify({ test: 'true', maxParallel: 3, linear: { team: 'SAV', workspace: 'acme', statuses: { inReview: 'In Review' } } }));
   g(repo, 'add', '-A');
   g(repo, 'commit', '-q', '-m', 'init');
 });
@@ -87,7 +88,9 @@ function toShip(slug: string, epic: string, kids: string[], later: string[] = []
 
 const stageOf = (dir: string) => (JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')) as State).stage;
 const outbox = (dir: string) => (JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')) as State).linear!.outbox;
-const row = (slug: string) => (ok(repo, 'status', '--all').data!.plans as { state: { slug: string }; mergedAwaitingDone?: boolean }[]).find((r) => r.state.slug === slug)!;
+const row = (slug: string) => (ok(repo, 'status', '--all').data!.plans as { state: { slug: string }; ticketsDue?: string; prLabel?: string }[]).find((r) => r.state.slug === slug)!;
+/** GitHub says the plan's pull request merged. */
+const mergedOnGitHub = (slug: string) => rememberPrState({ branch: `feature/${slug}` }, 'merged', prCacheFile(repo));
 
 test('linear ship: the epic moves to In Review with its sub-issues, and the PR body says what to close', () => {
   const { wt, dir } = toShip('whole', 'SAV-300', ['SAV-301', 'SAV-302']);
@@ -113,25 +116,30 @@ test('linear closes: nothing to print without Linear issues', () => {
   assert.deepEqual(r.data!.closes, []);
 });
 
-test('linear merge: a plan merged on GitHub is flagged until Done is queued, and session start says so', () => {
-  assert.equal(row('whole').mergedAwaitingDone, false, 'not merged yet');
-  assert.equal(row('plain').mergedAwaitingDone, false, 'no Linear issues');
-  const hook = () => (JSON.parse(hookSessionStart({ cwd: repo }) || '{"hookSpecificOutput":{"additionalContext":""}}').hookSpecificOutput.additionalContext as string);
-  assert.doesNotMatch(hook(), /pull request is merged/);
+test('linear merge: a plan merged on GitHub is flagged until its tickets are checked, and session start says so', () => {
+  assert.equal(row('whole').ticketsDue, undefined, 'not merged yet');
+  assert.equal(row('plain').ticketsDue, undefined, 'no Linear issues');
+  const hook = (cwd = repo) => (JSON.parse(hookSessionStart({ cwd }) || '{"hookSpecificOutput":{"additionalContext":""}}').hookSpecificOutput.additionalContext as string);
+  assert.doesNotMatch(hook(), /pull request was merged/);
   g(repo, 'merge', '-q', '--no-ff', '-m', 'Merge whole', 'feature/whole');
-  assert.equal(row('whole').mergedAwaitingDone, true);
-  assert.equal(row('partial').mergedAwaitingDone, false, 'its branch has not landed');
-  assert.match(hook(), /^cairn: whole's pull request is merged; run \/cairn:next to mark its Linear issues Done\.$/m);
-  assert.doesNotMatch(hook(), /partial's pull request/);
+  assert.equal(row('whole').ticketsDue, undefined, 'a local merge is not GitHub saying the pull request merged');
+  mergedOnGitHub('whole');
+  assert.equal(row('whole').ticketsDue, 'merged');
+  assert.equal(row('whole').prLabel, 'Merged · checking tickets');
+  assert.equal(row('partial').ticketsDue, undefined, 'its branch has not landed');
+  assert.match(hook(), /^cairn: whole's pull request was merged, and its Linear tickets have not been checked since\. \/cairn:next checks them\.$/m);
   // A session in another plan's worktree is not told about this one: it is not that session's plan to act on.
-  const inPartial = JSON.parse(hookSessionStart({ cwd: pdRoot('partial') }) || '{"hookSpecificOutput":{"additionalContext":""}}').hookSpecificOutput.additionalContext as string;
-  assert.doesNotMatch(inPartial, /whole's pull request/);
+  assert.doesNotMatch(hook(pdRoot('partial')), /whole's pull request/);
   const wt = pdRoot('whole');
-  const inWhole = JSON.parse(hookSessionStart({ cwd: wt })).hookSpecificOutput.additionalContext as string;
-  assert.match(inWhole, /whole's pull request is merged/);
-  ok(wt, 'linear', 'pending');
-  assert.equal(row('whole').mergedAwaitingDone, false, 'Done is queued');
-  assert.doesNotMatch(hook(), /whole's pull request is merged/);
+  assert.match(hook(wt), /whole's pull request was merged/);
+  assert.match(ok(wt, 'next').data!.procedure as string, /linear-sync\.md$/, 'queued comments go out first');
+  // A status still queued from the build would pull a Done ticket back to In Review: it is dropped, the comments stay.
+  const left = ok(wt, 'linear', 'pending').data!.pending as { kind: string }[];
+  assert.ok(left.length && !left.some((w) => w.kind === 'status'));
+  run(['linear', 'settle', '--read'], wt, JSON.stringify({ issues: ['SAV-300', 'SAV-301', 'SAV-302'].map((key) => ({ key, title: key === 'SAV-300' ? 'Epic' : `Issue ${key}`, url: `https://linear.app/acme/issue/${key}/x`, stateType: 'completed', ...(key === 'SAV-300' ? {} : { parent: 'SAV-300' }) })) }));
+  assert.equal(row('whole').ticketsDue, undefined, 'checked');
+  assert.equal(row('whole').prLabel, 'Merged');
+  assert.doesNotMatch(hook(), /whole's pull request/);
 });
 
 const pdRoot = (slug: string) => g(repo, 'worktree', 'list', '--porcelain').split('\n\n').map((b) => b.split('\n')).find((b) => b.some((l) => l === `branch refs/heads/feature/${slug}`))![0].slice('worktree '.length);
@@ -183,6 +191,10 @@ test('linear walkthrough: every issue, epic included, follows the plan from Buil
   assert.deepEqual([shown(dir)['SAV-400'], shown(dir)['SAV-401'], shown(dir)['SAV-402']], ['In Review', 'In Review', 'In Review'], 'the PR opens: epic and sub-issues in review');
 
   g(repo, 'merge', '-q', '--no-ff', '-m', 'Merge walk', `feature/${slug}`);
-  ok(wt, 'linear', 'pending');
-  assert.deepEqual([shown(dir)['SAV-400'], shown(dir)['SAV-401'], shown(dir)['SAV-402']], ['completed', 'completed', 'completed'], 'merged: all Done');
+  mergedOnGitHub(slug);
+  const reading = (stateType: string) => JSON.stringify({ issues: [['SAV-400', 'Epic'], ['SAV-401', 'A'], ['SAV-402', 'B']].map(([key, title]) => ({ key, title, url: `https://linear.app/acme/issue/${key}/x`, stateType, stateName: stateType === 'started' ? 'In Review' : 'Done', ...(key === 'SAV-400' ? {} : { parent: 'SAV-400' }) })) });
+  const moves = run(['linear', 'settle', '--read'], wt, reading('started')).data!.moves as { key: string; payload: { state: string } }[];
+  assert.deepEqual(moves.map((m) => `${m.key}:${m.payload.state}`), ['SAV-401:completed', 'SAV-402:completed', 'SAV-400:completed'], 'merged, and Linear missed it: all Done, the epic last');
+  assert.deepEqual(run(['linear', 'settle', '--read'], wt, reading('completed')).data!.moves, [], 'a fresh read shows them Done');
+  assert.match(ok(wt, 'linear', 'settle').message, /nothing to check/);
 });

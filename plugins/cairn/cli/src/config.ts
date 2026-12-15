@@ -14,21 +14,43 @@ export function configWarning(root: string): string | undefined {
   return `both ${CONFIG_REL} and ${LEGACY_CONFIG_REL} exist; ${CONFIG_REL} is used. Delete ${LEGACY_CONFIG_REL}.`;
 }
 
-/** Config from the first of the given roots that has one (plan worktree, then main); `.cairn` before legacy `.sdlc` within a root. */
+/**
+ * Config from the first of the given roots that has one (plan worktree, then main); `.cairn` before legacy `.sdlc`
+ * within a root. `base` and `linear.workspace` say where the repo's work goes, not how a plan is built, so a plan
+ * started before they were set takes them from the next root that has them.
+ */
 export function loadConfig(...roots: (string | undefined)[]): Config {
+  let cfg: Config | undefined;
   for (const root of roots) {
     if (!root) continue;
-    for (const rel of [CONFIG_REL, LEGACY_CONFIG_REL]) {
-      const raw = readText(join(root, rel));
-      if (raw === undefined) continue;
-      try {
-        return { ...DEFAULTS, ...JSON.parse(raw) };
-      } catch (e) {
-        throw new CliError(`${rel} is not valid JSON: ${(e as Error).message}`);
-      }
+    if (!cfg) {
+      const own = readConfig(root);
+      if (own) cfg = { ...DEFAULTS, ...own };
+      continue;
+    }
+    let more: Partial<Config> | undefined;
+    try {
+      more = readConfig(root);
+    } catch {
+      // It only fills in what the first one leaves out: a broken one here stops nothing.
+    }
+    if (cfg.base === undefined && more?.base !== undefined) cfg.base = more.base;
+    if (cfg.linear && typeof cfg.linear === 'object' && cfg.linear.workspace === undefined && more?.linear?.workspace !== undefined) cfg.linear = { ...cfg.linear, workspace: more.linear.workspace };
+  }
+  return cfg ?? { ...DEFAULTS };
+}
+
+function readConfig(root: string): Partial<Config> | undefined {
+  for (const rel of [CONFIG_REL, LEGACY_CONFIG_REL]) {
+    const raw = readText(join(root, rel));
+    if (raw === undefined) continue;
+    try {
+      return JSON.parse(raw) as Partial<Config>;
+    } catch (e) {
+      throw new CliError(`${rel} is not valid JSON: ${(e as Error).message}`);
     }
   }
-  return { ...DEFAULTS };
+  return undefined;
 }
 
 export const worktreeRoot = (cfg: Config, mainRoot: string) =>

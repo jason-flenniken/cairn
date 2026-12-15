@@ -4,14 +4,16 @@ Send the updates cairn has queued for Linear, mark each one sent, then carry on 
 
 **Who does what.** The main thread dispatches the `linear-sender` agent (`model: haiku`, `description` "Record · Linear updates") in the background with the plan worktree path and the plugin root (only when none is already running), and carries on with the stage; the sender runs steps 1 to 3 and returns one line ("Sent N, failed M: …"). The project status update (step 4) is cairn's own factual text; it is sent without asking. Step 5 is the main thread's.
 
-**Only the queue.** Linear updates go out only through this queue. Send what `cairn linear pending` lists, and mark each entry sent with the id listed for that exact entry, after its send worked. Never mark ids by guessing or by range (`for i in 49..57`): an entry that was never sent would count as sent and never go out. Never call Linear's status, comment or issue tools on your own for a plan update outside the queue; when something is missing, `cairn next` will queue it.
+**Only the queue.** A plan's updates go out only through this queue; whether its tickets are right after the pull request merged or closed is `procedures/linear-settle.md`. Send what `cairn linear pending` lists, and mark each entry sent with the id listed for that exact entry, after its send worked. Never mark ids by guessing or by range (`for i in 49..57`): an entry that was never sent would count as sent and never go out. Never call Linear's status, comment or issue tools on your own for a plan update outside the queue; when something is missing, `cairn next` will queue it.
 
 Talk to the user per `references/reporting.md`. `cairn` is on PATH; if not, run `node "${CLAUDE_PLUGIN_ROOT}/dist/cairn.mjs"`. The sender and you run every `cairn` command from the plan worktree: `cd <plan worktree> && cairn <command>`.
 
 The Linear tools are named here by their base name (`save_issue`, `save_comment`, `save_status_update`, `create_issue_label`, `list_issue_labels`). The prefix differs between installs: use the Linear tools you have. When no Linear tools are available, say so in one line, put every entry on hold (`cd <plan worktree> && cairn linear hold <id> --note "no Linear tools"`), and go to step 5. A held entry stays queued and is tried again at the next sync, but `cairn next` no longer sends you here for it alone.
 
 ## 1. List what is waiting
-Run `cd <plan worktree> && cairn linear pending --claim --json`: it hands you the entries that are due, held ones included, and marks them yours for 10 minutes so a second sender skips them. Each entry in `pending` has `id`, `kind`, `target`, `tool`, `payload` and `why`. An entry marked `needsApproval` is the project status update: step 4 sends it too.
+First find out which Linear workspace your tools are signed in to: `cd <plan worktree> && cairn linear pending --json` names a ticket of the plan as `probe`. Read it with `get_issue` (any issue of the team when there is no `probe`) and take the workspace from its `url`: `https://linear.app/<workspace>/issue/…`. Never take it from the config or guess it. Two workspaces can use the same ticket numbers, so this is what keeps an update off the wrong ticket.
+
+Then run `cairn linear pending --claim --workspace <workspace> --json`. When it refuses because the workspace is the wrong one, nothing was claimed: stop and return the refusal. Otherwise it hands you the entries that are due, held ones included, and marks them yours for 10 minutes so a second sender skips them. Each entry in `pending` has `id`, `kind`, `target`, `tool`, `payload` and `why`. An entry marked `needsApproval` is the project status update: step 4 sends it too.
 
 **Done when:** you hold the list of unsent entries.
 
@@ -32,7 +34,7 @@ An entry with `retry: true` was handed out before and never marked sent, so the 
 
 Put any agent-specific detail you add to a description or comment (file lists, task ids, logs) in a collapsed block at the end: a line `+++ Agent notes`, the detail, then a line `+++`. The text a person reads stays short.
 
-After each send that worked, run `cd <plan worktree> && cairn linear sent <id>`. For `createIssue`, add `--ref <the new issue key>` (for example `--ref SAV-131`): cairn remembers the key so the follow-up is never filed twice, and a plan's epic or ticket joins the plan under that key. Marking a plan's epic sent queues its tickets: run `cairn linear pending --claim --json` again and send those too.
+After each send that worked, run `cd <plan worktree> && cairn linear sent <id>`. For `createIssue`, add `--ref <the new issue key>` (for example `--ref SAV-131`): cairn remembers the key so the follow-up is never filed twice, and a plan's epic or ticket joins the plan under that key. Marking a plan's epic sent queues its tickets: run `cairn linear pending --claim --workspace <workspace> --json` again and send those too.
 
 A send that fails stays queued: run `cd <plan worktree> && cairn linear hold <id> --note "<the error>"`, note it in one line, and go on to the next entry. A failure never blocks the stage. Entries listed as held were tried before: send them like the rest.
 

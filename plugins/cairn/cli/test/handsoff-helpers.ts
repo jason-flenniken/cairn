@@ -15,7 +15,7 @@ export function setPullRequest(wt: string, slug: string, draft = false): void {
 
 /**
  * A fake `gh` on PATH: `pr create` prints a URL and records its args in `<dir>/gh.log` (one line per call, newlines in an argument shown as ~); `pr view` fails (no open pull request)
- * unless FAKE_PR_VIEW is set, which it then prints as `<url> <isDraft> <state>`; every other `gh` call succeeds silently. Returns the log path and a restore function.
+ * unless FAKE_PR_VIEW is set, which it then prints as `<url> <isDraft> <state>`, or FAKE_PR_BODY (JSON) when the body is asked for; every other `gh` call succeeds silently. Returns the log path and a restore function.
  */
 export function fakeGh(): { dir: string; log: string; restore: () => void } {
   const dir = mkdtempSync(join(tmpdir(), 'cairn-gh-'));
@@ -24,7 +24,8 @@ export function fakeGh(): { dir: string; log: string; restore: () => void } {
 printf '%s ' "$@" | tr '\\n' '~' >> "${log}"; echo >> "${log}"
 case "$1 $2" in
   "pr create") echo "https://example.test/pull/7" ;;
-  "pr view") if [ -n "$FAKE_PR_VIEW" ]; then echo "$FAKE_PR_VIEW"; else exit 1; fi ;;
+  "pr view") case "$*" in *body,baseRefName*) if [ -n "$FAKE_PR_BODY" ]; then printf '%s\\n' "$FAKE_PR_BODY"; else echo '{"body":"","baseRefName":"main"}'; fi; exit 0 ;; *baseRefName*) exit 1 ;; esac
+    if [ -n "$FAKE_PR_VIEW" ]; then echo "$FAKE_PR_VIEW"; else exit 1; fi ;;
 esac
 exit 0
 `;

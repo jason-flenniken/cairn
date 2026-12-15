@@ -27,12 +27,42 @@ export function linearConfig(cfg: Config): LinearConfig | undefined {
     throw new Refusal(`linear.fileFollowUps in .cairn/config.json must be one of ${FILE_FOLLOW_UPS.join(', ')}`, ['fix the value, or remove it for "ordinary"']);
   if (l.followUpProject !== undefined && (typeof l.followUpProject !== 'string' || !l.followUpProject.trim()))
     throw new Refusal('linear.followUpProject in .cairn/config.json must be a Linear project name', ['set it to a project name such as "Acme Follow-ups", or remove it to file follow-ups in the plan\'s own project']);
+  if (l.workspace !== undefined && (typeof l.workspace !== 'string' || !/^[a-z0-9][a-z0-9-]*$/i.test(l.workspace)))
+    throw new Refusal('linear.workspace in .cairn/config.json must be the workspace name in your Linear links', ['for https://linear.app/acme/issue/SAV-1 that is "acme"']);
   if (l.blocksMilestoneLabel !== undefined && (typeof l.blocksMilestoneLabel !== 'string' || !l.blocksMilestoneLabel.trim()))
     throw new Refusal('linear.blocksMilestoneLabel in .cairn/config.json must be a label name', ['set it to a label name such as "blocks-milestone", or remove it']);
   return l;
 }
 
 export const isDone = (i: Pick<LinearIssue, 'stateType'> | undefined): boolean => !!i?.stateType && (LINEAR_DONE_TYPES as readonly string[]).includes(i.stateType);
+
+/** The workspace in a Linear link: `acme` for `https://linear.app/acme/issue/SAV-1/…`. */
+export const workspaceOf = (url: string | undefined): string | undefined => url?.match(/^https:\/\/linear\.app\/([^/\s]+)\//)?.[1]?.toLowerCase();
+
+/**
+ * Refuse when the Linear tools are signed in to a workspace that is not this repo's. Two workspaces can use the same
+ * team key, so a ticket key alone never shows that an update is going to the wrong one. The setting decides; without it,
+ * the links the plan's tickets were read with must agree with `actual`.
+ */
+export function requireWorkspace(cfg: LinearConfig | undefined, stored: (string | undefined)[], actual: string): void {
+  const got = actual.toLowerCase();
+  const want = cfg?.workspace?.toLowerCase();
+  if (want) {
+    if (want !== got)
+      throw new Refusal(`the Linear tools are signed in to the workspace "${got}", but this repo's tickets are in "${want}"`, [`sign the Linear tools in to ${want}, then run this again`, 'or, when the repo moved, change linear.workspace in .cairn/config.json']);
+    return;
+  }
+  const known = [...new Set(stored.map(workspaceOf).filter((w): w is string => !!w))];
+  if (!known.length)
+    throw new Refusal(`nothing here says which Linear workspace this repo's tickets are in, and the Linear tools are signed in to "${got}"`, [
+      `ask the user whether ${got} is the right one, then say so in .cairn/config.json: "linear": { "workspace": "${got}", … }`,
+    ]);
+  if (known.some((w) => w !== got))
+    throw new Refusal(`the Linear tools are signed in to the workspace "${got}", but tickets here were read from "${known.filter((w) => w !== got).join('", "')}"`, [
+      `when ${got} is the right one, say so in .cairn/config.json: "linear": { "workspace": "${got}", … }`,
+      'otherwise sign the Linear tools in to the other workspace, then run this again',
+    ]);
+}
 
 // ---------- Reading what the agent fetched ----------
 
@@ -592,6 +622,16 @@ export function issueProgress(s: State): Map<string, IssueProgress> {
   return out;
 }
 
+/**
+ * The tickets the plan really finished: every task of them is done. `issueProgress` calls any ticket with a task
+ * shipped once the plan closes, even one whose task was set aside, so what moves to review or Done is asked here.
+ */
+export function finishedIssues(s: State): Set<string> {
+  // A fix or quick plan with no task list is one piece of work: closed means finished.
+  if ((s.stage === 'learn' || s.stage === 'closed') && (s.track === 'fix' || s.track === 'quick') && !allTasks(s).length) return new Set(takenIssues(s.linear!).map((i) => i.key));
+  return new Set([...issueProgress({ ...s, stage: 'execute' })].filter(([, p]) => p === 'built').map(([k]) => k));
+}
+
 // ---------- The write queue ----------
 
 export function queueWrite(l: LinearLink, w: Omit<LinearWrite, 'id' | 'queuedAt'>): LinearWrite | undefined {
@@ -612,8 +652,8 @@ export const claimedNow = (w: LinearWrite, at: number = Date.now()): boolean => 
 /** What a background sender can send now: due, not waiting on the user, not claimed by another sender. */
 export const sendable = (l: LinearLink | undefined, at: number = Date.now()): LinearWrite[] => due(l).filter((w) => !w.needsApproval && !claimedNow(w, at));
 
-export type StatusMove = 'inProgress' | 'inReview' | 'done';
-const STATUS_TYPE: Partial<Record<StatusMove, string>> = { inProgress: 'started', done: 'completed' };
+export type StatusMove = 'inProgress' | 'inReview' | 'done' | 'todo';
+const STATUS_TYPE: Partial<Record<StatusMove, string>> = { inProgress: 'started', done: 'completed', todo: 'unstarted' };
 
 /** The `state` to set for a move: the configured name, else the status type. Review has no type, so without a name it is undefined. */
 export const statusFor = (cfg: LinearConfig | undefined, move: StatusMove): string | undefined => cfg?.statuses?.[move] ?? STATUS_TYPE[move];

@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildBoard, ownerOf, type BoardIssue } from '../board.ts';
 import { loadConfig } from '../config.ts';
-import { commonDir, gitOk, gitTry, landedState, mergeState, prMerged, safeRef } from '../git.ts';
+import { commonDir, gitOk, gitTry, landedState, mergeState, planPrState, prCacheFile, safeRef } from '../git.ts';
 import {
   effectiveBlockers,
   emptyLink,
@@ -36,21 +36,26 @@ import {
   claimedNow,
   WRITE_TOOL,
   ISSUE_KEY,
+  finishedIssues,
+  requireWorkspace,
+  workspaceOf,
   type BoardSnapshot,
 } from '../linear.ts';
 import { planRelOf, resolvePlanDir, type Ctx } from '../locate.ts';
 import { loadState, log } from '../state.ts';
+import { prRefOf, repoBase, targetOf } from '../target.ts';
 import type { LinearChange, LinearConfig, LinearIssue, LinearLink, State } from '../types.ts';
 import { CliError, hashText, now, readText, Refusal, writeText } from '../util.ts';
 import { gate, mutate, planCtx, planFile, type Opts, type PlanCtx, type Result } from '../shared.ts';
 import { collectSuggestions } from './suggest.ts';
 import { listPlans, stackBase } from './status.ts';
 import { onPublishSent, publish } from './publish.ts';
+import { finishedOnGitHub, settle } from './settle.ts';
 import { issueDescription, renderSpecPrd, specCheck } from '../spec.ts';
 import { chainText } from '../ready.ts';
 import { shapeOf } from '../shape.ts';
 
-const USAGE = `usage: cairn linear [status] | import (--file <path> | stdin) [--refresh | --board] | pending [--json] | closes [--json] | sent <id> [--ref <key or url>]
+const USAGE = `usage: cairn linear [status] | import (--file <path> | stdin) [--refresh | --board] | pending [--claim --workspace <name>] [--json] | settle [<slug>] [--read (--file <path> | stdin)] [--dry-run] | closes [--json] | sent <id> [--ref <key or url>]
   | drop <id> --note "…" | hold <id> --note "…" | depends <KEY> --on <KEY> --reason "…" | ack <change> --as taken|later|noted [--note "…"]
   | release <KEY> --reason "…" | take <KEY> --reason "…" | prd [--force] | board [--project "<name>"] [--json] | relink <EPIC> [--project "<name>"] [--json]
   | shape [--project "<name>" | --file <path>] [--milestone "<name>"] [--json] | publish --project "<name>" [--milestone "<name>"]`;
@@ -78,6 +83,8 @@ export function cmdLinear(ctx: Ctx, sub: string | undefined, arg: string | undef
       return opts.board ? importBoard(ctx, opts) : opts.refresh ? refreshPlan(ctx, opts) : importPlan(ctx, opts);
     case 'pending':
       return pending(ctx, opts);
+    case 'settle':
+      return settle(ctx, arg, opts);
     case 'closes':
       return closes(ctx);
     case 'sent':
@@ -132,11 +139,17 @@ function otherPlans(ctx: Ctx, slug?: string): { slug: string; stage: State['stag
 }
 
 /** Another branch's state is committed, so untrusted: only a link of the expected shape is read. */
-function wellFormed(l: unknown): l is LinearLink {
+export function wellFormed(l: unknown): l is LinearLink {
   if (!l || typeof l !== 'object') return false;
   const x = l as Partial<LinearLink>;
   const issuesOk = (v: unknown) => Array.isArray(v) && v.every((i) => i && typeof i.key === 'string' && Array.isArray(i.blockedBy) && i.blockedBy.every((b: unknown) => typeof b === 'string'));
   return issuesOk(x.issues) && issuesOk(x.known) && Array.isArray(x.depends) && x.depends.every((d) => d && typeof d.key === 'string' && typeof d.on === 'string') && Array.isArray(x.outbox) && Array.isArray(x.changes);
+}
+
+/** An import read from another workspace than the one the repo names is refused before anything is stored. */
+function sameWorkspace(cfg: LinearConfig | undefined, issues: LinearIssue[]): void {
+  if (!cfg?.workspace) return;
+  for (const w of new Set(issues.map((i) => workspaceOf(i.url)))) if (w) requireWorkspace(cfg, [], w);
 }
 
 function importPlan(ctx: Ctx, opts: Opts): Result {
@@ -144,6 +157,7 @@ function importPlan(ctx: Ctx, opts: Opts): Result {
   const cfg = linearConfig(pc.cfg);
   if (!cfg) throw NO_CONFIG('.cairn/config.json');
   const doc = readPlanImport(parseJson(inputText(ctx, opts), 'the import'));
+  sameWorkspace(cfg, doc.issues);
   const others = otherPlans(ctx, pc.plan.slug);
   return mutate(pc, 'Linear issues imported', (s) => {
     if (s.linear) throw new Refusal('this plan already has its Linear issues', ['to re-read them from Linear: cairn linear import --refresh --file <issues.json>']);
@@ -183,6 +197,7 @@ function importPlan(ctx: Ctx, opts: Opts): Result {
 function refreshPlan(ctx: Ctx, opts: Opts): Result {
   const pc = planCtx(ctx);
   const doc = readPlanImport(parseJson(inputText(ctx, opts), 'the refresh'));
+  sameWorkspace(linearConfig(pc.cfg), doc.issues);
   return mutate(pc, 'Linear issues refreshed', (s) => {
     const l = linkOf(s);
     if (s.stage === 'closed') throw new Refusal('the plan is closed, so it no longer follows Linear', ['see the project with /cairn:board instead']);
@@ -324,26 +339,6 @@ function importBoard(ctx: Ctx, opts: Opts): Result {
 
 // ---------- The queue ----------
 
-/** The cached `gh` answers about merged pull requests, shared with `cairn status`. */
-const PR_CACHE = 'cairn-pr-state.json';
-
-const doneQueued = (l: LinearLink) => !!l.mergedAt || l.outbox.some((w) => w.dedupe.startsWith('status:') && w.dedupe.endsWith(':done'));
-
-/**
- * Whether the plan's branch has landed and its Done statuses are not queued yet. It may ask `gh`, so it runs before
- * the state lock, from `cairn next` and `cairn linear pending`, never from a hook.
- */
-export function mergedAwaitingDone(pc: PlanCtx, s: State): boolean {
-  if (!s.linear || (s.stage !== 'learn' && s.stage !== 'closed') || doneQueued(s.linear)) return false;
-  let merged = false;
-  try {
-    merged = landedState(pc.plan.worktree, s.branch, s.base, planRelOf(pc.plan), join(commonDir(pc.ctx.mainRoot), PR_CACHE)) === 'merged';
-  } catch {
-    return false;
-  }
-  return merged;
-}
-
 /**
  * The plan's parent issues (not done yet) whose every sub-issue is built here (`shipped`) or done in Linear already.
  * Only parents in the plan: their whole subtree was read. A parent outside it (a plan of one sub-issue) is left to Linear and the other plans.
@@ -359,31 +354,30 @@ function coveredParents(l: LinearLink, cfg: LinearConfig | undefined, taken: Lin
   });
 }
 
-/** Queue Done on the plan's issues once its branch has landed (checked first, outside the lock, by `mergedAwaitingDone`). */
-export function queueDone(pc: PlanCtx, s: State): number {
-  const l = s.linear;
-  if (!l || doneQueued(l)) return 0;
-  const cfg = linearConfig(pc.cfg);
-  const taken = takenIssues(l);
-  const parents = parentKeys(taken);
-  const progress = issueProgress(s);
-  let n = 0;
-  // Only issues the plan built: one pulled in later and never put on a requirement stays as it is.
-  for (const i of taken) if (!parents.has(i.key) && !settled(i, cfg) && progress.get(i.key) === 'shipped' && queueStatus(l, cfg, i.key, 'done', 'the pull request is merged')) n++;
-  // A parent closes when every sub-issue is done: this plan's (now merged) and every other one Linear knows of.
-  for (const p of coveredParents(l, cfg, taken, (k) => progress.get(k) === 'shipped')) if (queueStatus(l, cfg, p, 'done', `every sub-issue of ${p} is done`)) n++;
-  // Recorded even when nothing was queued, so the merge is checked once.
-  l.mergedAt = now();
-  log(s, 'Linear: merged', n ? `${n} issue(s) to mark Done` : 'nothing to mark Done');
-  return n;
-}
-
 function pending(ctx: Ctx, opts: Opts = {}): Result {
   const pc = planCtx(ctx);
   const pre = loadState(pc.plan.dir);
-  linkOf(pre);
-  // State is written only when the merge queued something.
-  const s = mergedAwaitingDone(pc, pre) ? mutate(pc, undefined, (x) => (queueDone(pc, x), x)) : pre;
+  const link = linkOf(pre);
+  // Once the pull request merged or closed, a status still waiting here is out of date: sent now, it would pull a Done
+  // ticket back to In Review. `cairn linear settle` puts those tickets right from what Linear says.
+  const stale = (w: LinearLink['outbox'][number]) => w.kind === 'status' && !w.sentAt && !w.dropped && !claimedNow(w);
+  const s =
+    link.outbox.some(stale) && finishedOnGitHub(ctx, pre)
+      ? mutate(pc, undefined, (x) => {
+          for (const w of linkOf(x).outbox) if (stale(w)) w.dropped = { at: now(), note: 'the pull request is merged or closed: cairn linear settle sets the status' };
+          return x;
+        })
+      : pre;
+  // Any ticket of the plan: its link in Linear says which workspace the tools are signed in to.
+  const probe = [...link.issues, ...link.known][0]?.key;
+  if (opts.claim && unsent(linkOf(s)).some((w) => !w.needsApproval && !claimedNow(w))) {
+    if (typeof opts.workspace !== 'string')
+      throw new Refusal('say which Linear workspace the tools are signed in to, so updates never go to the wrong one', [
+        `read ${probe ?? `any issue of team ${link.team}`} with get_issue and take the workspace from its link (https://linear.app/<workspace>/…)`,
+        'then run cairn linear pending --claim --workspace <workspace>',
+      ]);
+    requireWorkspace(linearConfig(pc.cfg), [...link.issues, ...link.known].map((i) => i.url), opts.workspace);
+  }
   // --claim: a sender takes the unsent entries nobody holds (held ones too: they are tried again) and that need no
   // approval, and marks them under the lock so no second sender gets them.
   const list = opts.claim
@@ -401,26 +395,27 @@ function pending(ctx: Ctx, opts: Opts = {}): Result {
   const lines = list.length
     ? [`${list.length} Linear update${list.length === 1 ? '' : 's'} to send${opts.claim ? ' (claimed for 10 minutes)' : ''}:`, ...list.map((w) => `  ${w.id} ${WRITE_TOOL[w.kind]} ${w.target}${w.needsApproval ? ' (ask the user first)' : ''}${w.held ? ` (held: ${w.held.note})` : ''}${w.retry ? ' (retry: check Linear for it first)' : ''}: ${w.why}`)]
     : ['Nothing to send to Linear.'];
-  return { message: lines.join('\n'), data: { pending: list.map((w) => ({ ...w, tool: WRITE_TOOL[w.kind] })) } };
+  return { message: lines.join('\n'), data: { pending: list.map((w) => ({ ...w, tool: WRITE_TOOL[w.kind] })), ...(probe ? { probe } : {}) } };
 }
 
 /**
- * The closing lines for the pull request body: Linear's GitHub integration closes an issue when a pull request whose
- * description says `Closes <KEY>` merges. One line per issue the plan builds: each built sub-issue, and each epic whose
- * sub-issues are all built here or done already.
+ * The tickets the pull request closes: each built sub-issue, and each epic whose sub-issues are all built here or done
+ * already. Linear's GitHub integration moves a ticket to Done when a pull request whose body says `Closes <KEY>` merges.
  */
-function closes(ctx: Ctx): Result {
-  const pc = planCtx(ctx);
-  const s = loadState(pc.plan.dir);
+export function closingKeys(pc: PlanCtx, s: State): string[] {
   const l = s.linear;
-  if (!l || !l.issues.length) return { message: '', data: { closes: [], lines: [] } };
-  const cfg = linearConfig(pc.cfg);
+  if (!l || !l.issues.length) return [];
   const taken = takenIssues(l);
   const parents = parentKeys(taken);
-  const progress = issueProgress(s);
-  // Asked at ship, before the plan moves on: the tasks are done but not yet counted shipped.
-  const built = (k: string) => ['shipped', 'built'].includes(progress.get(k) ?? '');
-  const keys = [...taken.filter((i) => !parents.has(i.key) && built(i.key)).map((i) => i.key), ...coveredParents(l, cfg, taken, built)];
+  const finished = finishedIssues(s);
+  const built = (k: string) => finished.has(k);
+  return [...taken.filter((i) => !parents.has(i.key) && built(i.key)).map((i) => i.key), ...coveredParents(l, linearConfig(pc.cfg), taken, built)];
+}
+
+/** The closing lines `cairn pr open` puts in the pull request body. */
+function closes(ctx: Ctx): Result {
+  const pc = planCtx(ctx);
+  const keys = closingKeys(pc, loadState(pc.plan.dir));
   const lines = keys.map((k) => `Closes ${k}`);
   return { message: lines.join('\n'), data: { closes: keys, lines } };
 }
@@ -669,19 +664,19 @@ export function onAdvance(pc: PlanCtx, s: State, from: State['stage'], to: State
   }
   if (from === 'ship' && (to === 'learn' || to === 'closed')) {
     if (typeof opts.pr === 'string' && opts.pr.trim()) l.pr = opts.pr.trim();
-    const progress = issueProgress(s);
+    const finished = finishedIssues(s);
     const parents = parentKeys(taken);
     for (const i of taken) {
-      if (parents.has(i.key) || progress.get(i.key) !== 'shipped') continue;
+      if (parents.has(i.key) || !finished.has(i.key)) continue;
       const review = queueStatus(l, cfg, i.key, 'inReview', 'the pull request is open');
       queueComment(l, i.key, `Shipped by cairn plan "${s.title}" (\`${s.branch}\`)${l.pr ? `: ${l.pr}` : '; the pull request is open'}.${review ? '' : ' Waiting on review and merge.'}`, `${i.key} is in an open pull request`, 'pr');
     }
     // An epic whose sub-issues are all in review moves with them; without a configured review status nothing is queued.
-    for (const p of coveredParents(l, cfg, taken, (k) => progress.get(k) === 'shipped')) queueStatus(l, cfg, p, 'inReview', 'the pull request is open');
+    for (const p of coveredParents(l, cfg, taken, (k) => finished.has(k))) queueStatus(l, cfg, p, 'inReview', 'the pull request is open');
     // The epic's own comment, so it reads without opening each child.
     for (const p of new Set([...parents, ...(l.epic ? [l.epic] : [])])) {
       const kids = [...l.issues, ...l.known].filter((i) => i.parent === p);
-      const done = kids.filter((k) => isDone(k) || progress.get(k.key) === 'shipped').length;
+      const done = kids.filter((k) => isDone(k) || finished.has(k.key)).length;
       if (kids.length) queueComment(l, p, `${done} of ${kids.length} sub-issues shipped (plan \`${s.branch}\`${l.pr ? `, ${l.pr}` : ''}).`, `progress on ${p}`, `epic:${s.slug}`);
     }
   }
@@ -873,21 +868,20 @@ function stackedOnBlocker(ctx: Ctx, s: State): string[] {
  */
 export function stackLanded(ctx: Ctx, st: NonNullable<State['stackedOn']>, row: ReturnType<typeof stackBase>, cwd: string): boolean {
   if (row && merged(ctx, row.state)) return true;
-  const target = row?.state.base ?? ctx.worktrees[0]?.branch ?? 'main';
+  const target = row ? targetOf(row.state) : repoBase(ctx);
   if (st.tip && safeRef(cwd, target)) {
     const inTarget = (sha: string) => [target, `origin/${target}`].some((r) => gitOk(['rev-parse', '--verify', '--quiet', `${r}^{commit}`], cwd) && gitOk(['merge-base', '--is-ancestor', sha, r], cwd));
     const heads = [st.branch, `origin/${st.branch}`].map((r) => gitTry(['rev-parse', '--verify', '--quiet', `${r}^{commit}`], cwd)).filter((r) => r.ok).map((r) => r.out.trim());
     if (inTarget(st.tip) && heads.every(inTarget)) return true;
   }
-  return prMerged(cwd, st.branch, join(commonDir(ctx.mainRoot), PR_CACHE));
+  return planPrState(cwd, row ? prRefOf(row.state) : { branch: st.branch }, prCacheFile(ctx.mainRoot)) === 'merged';
 }
 
 /** Whether another plan's branch has landed in its base. Its state came from another branch, so its refs are checked first (`mergeState` does). */
-export function merged(ctx: Ctx, s: State, local = false): boolean {
+export function merged(ctx: Ctx, s: State): boolean {
   try {
     const rel = resolvePlanDir(s.slug, { ref: s.branch, cwd: ctx.top }) ?? '';
-    if (local) return mergeState(ctx.top, s.branch, s.base, rel) === 'merged';
-    return landedState(ctx.top, s.branch, s.base, rel, join(commonDir(ctx.mainRoot), PR_CACHE)) === 'merged';
+    return landedState(ctx.top, prRefOf(s), targetOf(s), rel, prCacheFile(ctx.mainRoot)) === 'merged';
   } catch {
     return false;
   }
@@ -1104,29 +1098,6 @@ function relink(ctx: Ctx, arg: string | undefined, opts: Opts): Result {
   if (links.some((l) => [...l.subs, ...l.blockerSubs].some((x) => !x.text))) lines.push('Issues without a text file: read their descriptions with get_issue.');
   const epicText = textOf(epicKey);
   return { message: lines.join('\n'), data: { epic: { key: epicKey, title: epic.title, ...(epicText ? { text: epicText } : {}) }, links } };
-}
-
-/**
- * Whether a plan with Linear issues has landed in its base and has no Done statuses queued yet. Read from the plan's own
- * state and the branch: git first, then `gh` through its cache; with `local`, git only (no network), for the session-start hook.
- */
-export function awaitsDone(ctx: Ctx, s: State, local = false): boolean {
-  const l = s.linear;
-  return wellFormed(l) && l.issues.length > 0 && (s.stage === 'learn' || s.stage === 'closed') && !doneQueued(l) && merged(ctx, s, local);
-}
-
-/**
- * Plans whose branch merged while nobody ran cairn in their worktree, so their Done statuses were never queued.
- * `cairn next` on main points at the first; it may ask `gh`, so a hook never calls this.
- */
-export function mergedPlansAwaitingDone(ctx: Ctx): { slug: string; worktree: string }[] {
-  try {
-    return listPlans(ctx)
-      .filter((r) => r.worktree && awaitsDone(ctx, r.state))
-      .map((r) => ({ slug: r.state.slug, worktree: r.worktree! }));
-  } catch {
-    return [];
-  }
 }
 
 /**

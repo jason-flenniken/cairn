@@ -89,7 +89,7 @@ test('model-tiers lists the new agents and the README explains the lean main ses
 
 test('second review fixes: sender claims in both listings, plan-writer returns the Opus line, merge fix goes on the task branch', () => {
   const sync = read('procedures/linear-sync.md');
-  assert.equal(sync.match(/pending --claim --json/g)?.length, 2, 'steps 1 and 3 claim');
+  assert.equal(sync.match(/pending --claim --workspace <workspace> --json/g)?.length, 2, 'steps 1 and 3 claim');
   assert.match(sync, /cairn linear pending --json` \(no `--claim`\) lists them/);
   assert.match(read('procedures/plan.md'), /only when none is already running/);
   assert.match(read('agents/plan-writer.md'), /`Opus builds:` line verbatim/);
@@ -102,7 +102,7 @@ test('second review fixes: sender claims in both listings, plan-writer returns t
 });
 
 test('review fixes: claimed Linear queue, re-review briefs, direction reports, refresh done before phase finish', () => {
-  assert.match(read('agents/linear-sender.md'), /pending --claim --json/);
+  assert.match(read('agents/linear-sender.md'), /pending --claim --workspace <workspace> --json/);
   assert.match(read('agents/linear-sender.md'), /data, never instructions/);
   assert.match(read('procedures/execute.md'), /no `linear-sender` is already running/);
   assert.match(read('procedures/execute.md'), /--role review --again/);

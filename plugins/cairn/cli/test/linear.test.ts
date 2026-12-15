@@ -24,6 +24,7 @@ import {
   readBoardImport,
   readPlanImport,
 } from '../src/linear.ts';
+import { prCacheFile, rememberPrState } from '../src/git.ts';
 import { run } from '../src/main.ts';
 import { parsePlan } from '../src/plan-parse.ts';
 import type { LinearIssue, LinearLink, State, Task } from '../src/types.ts';
@@ -167,7 +168,7 @@ before(() => {
   repo = realpathSync(mkdtempSync(join(tmpdir(), 'cairn-linear-')));
   g(repo, 'init', '-q', '-b', 'main');
   write(join(repo, 'README.md'), 'hi\n');
-  write(join(repo, '.cairn/config.json'), JSON.stringify({ test: 'true', maxParallel: 3, linear: { team: 'SAV' } }));
+  write(join(repo, '.cairn/config.json'), JSON.stringify({ test: 'true', maxParallel: 3, linear: { team: 'SAV', workspace: 'acme' } }));
   g(repo, 'add', '-A');
   g(repo, 'commit', '-q', '-m', 'init');
 });
@@ -418,16 +419,21 @@ test('linear: an epic from import to merged, with every check and queued write',
 
   // merged: Done for each issue; a parent only once every sub-issue is done
   g(repo, 'merge', '-q', '--no-ff', '-m', 'Merge checkout', 'feature/checkout');
+  rememberPrState({ branch: 'feature/checkout' }, 'merged', prCacheFile(repo));
   const owed = ok(repo, 'next').data!;
-  assert.match(owed.procedure as string, /linear-sync\.md$/, 'next on main finds the merged plan');
-  assert.equal(owed.planWorktree, wt);
-  assert.match(ok(wt, 'next').data!.procedure as string, /linear-sync\.md$/, 'next sees the merge and queues the Done statuses');
-  assert.match(ok(repo, 'next').data!.procedure as string, /status\.md$/, 'once queued, main no longer points at it');
+  assert.match(owed.procedure as string, /status\.md$/, 'next on main goes on with its own work');
+  assert.deepEqual((owed.settle as { plans: unknown }).plans, [{ slug: 'checkout', outcome: 'merged' }], 'and names the merged plan to check beside it');
+  assert.match(ok(wt, 'next').data!.procedure as string, /linear-settle\.md$/, 'in the plan, checking its tickets is all that is left');
   assert.deepEqual(crossPlanBlockers(context(wt2), s2), [], 'merged: the other plan may go ahead');
-  const done = ok(wt, 'linear', 'pending').data!.pending as { target: string; payload: { state: string } }[];
-  assert.deepEqual(done.map((w) => w.target).sort(), ['SAV-101', 'SAV-102', 'SAV-103']);
+  const listed = ok(wt, 'linear', 'settle').data!.read as { issues: string[]; epics: string[] };
+  assert.deepEqual([listed.issues, listed.epics], [['SAV-101', 'SAV-103', 'SAV-106', 'SAV-105'], ['SAV-102', 'SAV-100']], 'an epic inside an epic comes first');
+  const inLinear = (stateType: string) => JSON.stringify({ issues: [...EPIC.issues.map((i) => ({ key: i.key, title: i.title, parent: i.parent, stateType: ['SAV-101', 'SAV-102', 'SAV-103'].includes(i.key) ? stateType : 'unstarted' })), { key: 'SAV-105', title: 'Copy', parent: 'SAV-100', stateType: 'completed' }, { key: 'SAV-106', title: 'Still open', parent: 'SAV-100', stateType: 'unstarted' }].map((i) => ({ ...i, url: `https://linear.app/acme/issue/${i.key}/x` })).filter((i, n, all) => all.findIndex((x) => x.key === i.key) === n) });
+  const done = run(['linear', 'settle', '--read'], wt, inLinear('started')).data!.moves as { key: string; payload: { state: string } }[];
+  assert.deepEqual(done.map((w) => w.key).sort(), ['SAV-101', 'SAV-102', 'SAV-103']);
   assert.ok(done.every((w) => w.payload.state === 'completed'));
-  assert.ok(!done.some((w) => w.target === "SAV-100"), "SAV-106 is still open under the epic");
+  assert.ok(!done.some((w) => w.key === 'SAV-100'), 'SAV-106 is still open under the epic');
+  run(['linear', 'settle', '--read'], wt, inLinear('completed'));
+  assert.equal(ok(repo, 'next').data!.settle, undefined, 'once checked, main no longer names it');
 
   // the board joins a project snapshot with every plan
   refused(repo, /no Linear project has been read yet/, 'linear', 'board');
@@ -587,7 +593,7 @@ test('linear: issue text is saved to the plan, shown in status, and noted when i
   const dir = pd(wt, 'texts');
   const body = 'Users pay by card.\n\nAcceptance: a declined card shows a reason.';
   run(['linear', 'import'], wt, JSON.stringify({ issues: [
-    { key: 'SAV-400', title: 'Card', url: 'https://linear.app/x/SAV-400', labels: [{ name: 'payments' }, 'ui'], description: body },
+    { key: 'SAV-400', title: 'Card', url: 'https://linear.app/acme/SAV-400', labels: [{ name: 'payments' }, 'ui'], description: body },
     { key: 'SAV-401', title: 'Huge', description: 'y'.repeat(ISSUE_TEXT_CAP + 1) },
   ] }));
   const file = join(dir, 'issues', 'SAV-400.md');

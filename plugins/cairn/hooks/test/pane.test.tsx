@@ -135,6 +135,18 @@ describe('pane content and buttons (FR-09, FR-12)', () => {
       await ui.unmount()
     })
 
+    test(`a merged or closed pull request reads as the CLI words it (${surface})`, async ($, on) => {
+      const { w, clock } = world(on, { rows: [{ ...row(plan({ stage: 'learn' }), WT), prLabel: 'Merged · checking tickets' }] })
+      await start($, WT)
+      const ui = await mount($, surface)
+      expect(await drawn(ui)).toContain('Learn · Merged · checking tickets')
+      w.rows = [{ ...row(plan({ stage: 'learn' }), WT), prLabel: 'PR closed, not merged' }]
+      w.mtimes.set(STATE, 2)
+      await clock.advance(10_000)
+      expect(await drawn(ui)).toContain('Learn · PR closed, not merged')
+      await ui.unmount()
+    })
+
     test(`a paused plan: Resume and Status, no Pause (${surface})`, async ($, on) => {
       world(on, { rows: [row(plan({ paused: { at: '2026-03-01T11:00:00.000Z', mode: 'drain' } }), WT)] })
       await start($, WT)

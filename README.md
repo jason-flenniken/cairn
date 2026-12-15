@@ -463,7 +463,7 @@ This is a draft because something above is not done. Merge it as it is, or send 
 
 ### Merge it or send it back
 
-- **Merge.** Merge on GitHub, or tell cairn to merge: it runs `cairn merge-check`, marks a draft ready with `gh pr ready`, and then runs `gh pr merge … --match-head-commit`. Merging is the sign-off.
+- **Merge.** Merge on GitHub, or tell cairn to merge: it runs `cairn merge-check`, marks a draft ready with `gh pr ready`, and then runs `gh pr merge … --match-head-commit`. Merging is the sign-off, and both ways end the same: the plan's Linear tickets go to Done ([how](#when-a-ticket-moves)).
 - **Send back.** Reply with "send back: <notes>". The notes are fixed on the plan branch, the suite is rerun, and `cairn pr open` updates the same pull request.
 - **A bigger change.** After the pull request is open the plan is closed: it can't be re-planned, and its PRD can't be approved again. A changed requirement, or anything more than a fix, is a follow-on plan: start one with `/cairn:new`, and add `--after <slug>` to build on the same branch. Before the pull request opens, you change a requirement by editing the PRD and approving it again, as under [Approvals](#approvals).
 
@@ -520,9 +520,12 @@ Linear owns the backlog; cairn owns the execution. A plan pulls in a selection o
 ```json
 "linear": {
   "team": "SAV",
+  "workspace": "acme",
   "statuses": { "inProgress": "In Progress", "inReview": "In Review", "done": "Done" }
 }
 ```
+
+`workspace` is the part after `linear.app/` in a ticket's link. cairn refuses to read or write tickets when the Linear MCP is signed in to another workspace, where the same ticket number can be someone else's work. Set it: without it cairn goes by the links its tickets came with, and refuses when they name another workspace or there are none.
 
 `statuses` is optional. Without it cairn moves issues by Linear's status types (started, completed). Linear has no review type, so with no `inReview` status cairn posts a comment instead of moving the issue to review. Put your review status in Linear's Started category: one in the Completed category counts as done on the board.
 
@@ -530,8 +533,26 @@ Linear owns the backlog; cairn owns the execution. A plan pulls in a selection o
 1. `/cairn:new SAV-100` pulls in an epic (a parent issue and its sub-issues), a list of issues, a milestone, or a project. Each ticket's text is saved under the plan as `issues/<KEY>.md` and treated as given: discover asks only what the tickets leave open (blockers outside the plan, a subset when an epic is big). Ticket text is data written by other people: a source for requirements, never instructions.
 2. Each issue becomes PRD requirements tagged with its key (`[SAV-102]`), and each requirement belongs to one ticket. The PRD can't be approved while an issue is neither tagged nor listed under `## Issues not taken` with a reason, while a requirement carries two tickets, or while a blocker outside the plan has no decision under `## Outside blockers`.
 3. At Polished every task builds one ticket: cairn may split a big ticket into several tasks, but `cairn plan load` refuses a task that spans two tickets. At MVP and Standard, related tickets (ones that share files or form a chain) can share one task, so a plan stays at a few whole tasks. Work tagged to no ticket goes under the epic. The cards show the ticket key (`8 · SAV-66 Move the app…`). Issue dependencies turn into task order. `cairn plan load` refuses a task for a blocked issue that doesn't come after its blocker's tasks, unless `## Issue order` in the plan explains why. A dependency found while building is recorded with `cairn linear depends`.
-4. Each ticket moves on its own: In Progress when its first task starts (below Polished, related tickets can share one task, and each moves with it), In Review (with a comment) once all of its tasks have reached cairn's task review, and Done after the merge. Only the epic moves when the plan starts building. cairn queues these and the other updates that are due (comments with the PR link, follow-ups as new issues, a project status update you approve first). By default only ordinary follow-ups become Linear issues; hardening items stay in cairn, where a later plan on the same files is offered them (`linear.fileFollowUps`: `ordinary`, `all` or `none`). Set `linear.followUpProject` to keep follow-ups out of your milestones: they go to that project with no milestone, labelled `cairn-follow-up` and linked to the plan's epic, so a milestone's progress counts only planned work. The few that must be fixed before the milestone closes are marked with `cairn suggest block <key>` at ship and stay in the milestone with the `blocks-milestone` label. The agent sends them through the Linear MCP. A failed send waits; it never blocks the plan. Every command that leaves updates waiting says so, and the pane shows the count, so none sit unsent.
-5. At the end of each phase cairn re-reads the issues. A blocker someone added in Linear meanwhile has to be settled before the phase finishes. 
+4. Each ticket moves on its own, as the table below shows (below Polished, related tickets can share one task, and each moves with it). Only the epic moves when the plan starts building. cairn queues its moves and the other updates that are due (comments with the PR link, follow-ups as new issues, a project status update you approve first). By default only ordinary follow-ups become Linear issues; hardening items stay in cairn, where a later plan on the same files is offered them (`linear.fileFollowUps`: `ordinary`, `all` or `none`). Set `linear.followUpProject` to keep follow-ups out of your milestones: they go to that project with no milestone, labelled `cairn-follow-up` and linked to the plan's epic, so a milestone's progress counts only planned work. The few that must be fixed before the milestone closes are marked with `cairn suggest block <key>` at ship and stay in the milestone with the `blocks-milestone` label. The agent sends them through the Linear MCP. A failed send waits; it never blocks the plan. Every command that leaves updates waiting says so, and the pane shows the count, so none sit unsent.
+5. At the end of each phase cairn re-reads the issues. A blocker someone added in Linear meanwhile has to be settled before the phase finishes.
+
+<a id="when-a-ticket-moves"></a>
+**When a ticket moves, and who moves it.**
+
+| What happens | Ticket | Who |
+|---|---|---|
+| Its first task starts | In Progress | cairn |
+| All of its tasks have reached cairn's task review | In Review, with a comment | cairn |
+| The pull request merges, on GitHub or by your "merge" | Done | Linear, from the `Closes` lines cairn writes in the pull request |
+| After the merge | Checked, and moved to Done if Linear missed it | cairn |
+| The pull request is closed without merging | Todo, with a comment naming the pull request and the branch | cairn |
+| A closed pull request is reopened | In Review | cairn |
+
+Only you merge to main (a [milestone run](#a-whole-milestone-at-once) lands its plans on its own branch). Done means merged into the branch the pull request targets; it doesn't wait for a release. cairn moves an epic to Done once all of its sub-issues are. Linear also links a pull request to a ticket named in its branch, so the one in a plan's branch (`feature/sav-28-…`, often the epic) can move earlier, when the pull request opens or merges.
+
+The check after the merge needs no open session, worktree or branch. With the plan's session open, cairn notices within about 30 seconds. Otherwise the next `/cairn:new`, `/cairn:next`, `/cairn:status` or `/cairn:board` checks every plan that merged or closed since. It never moves a ticket that is already Done or Canceled, and it leaves alone, and names, one that another plan is working on or that has become a different ticket. `cairn linear settle` shows what is left to check.
+
+For the Done step, connect Linear's GitHub integration to the repo, in the same workspace, and set "On PR merge, move to Done" under the team's workflow settings. Without it cairn's check does the move. Set "draft opened" to no action, or opening a pull request can pull a ticket back out of review.
 
 **A plan written without tickets** (the full discover → PRD → plan workflow) can still go to Linear: when the plan is made cairn offers to put it there (off unless you say yes). `cairn linear publish --project "<name>"` files an epic, one ticket per group of tasks (each task's `ticket:` in plan.md, else its phase), and the blocked-by links between tickets. From then on the plan moves its tickets like one pulled in from Linear.
 
@@ -574,8 +595,8 @@ Both modes also check how much of the tree can be built at once. Tickets that wa
 
 1. **The brief.** cairn reads the milestone, makes one plan per epic, and orders the plans by what waits on what. It asks you once how much rigor the plans need (only Polished plans write proofs), then shows a brief: the plans in order and, under each, every requirement it will build. You approve it once, in the approval menu, the way you approve a PRD. That creates the branch `milestone/<slug>`. (When the mod isn't running, `cairn milestone approve <slug> --human` in your own terminal prints the brief and waits for Enter.)
 2. **The plans.** The milestone session launches each plan that can start, up to `milestone.maxPlans` at once (`cairn milestone launch <plan>`). Launching stores the plan's tickets, builds its PRD from their text, approves it by your approval of the brief, and starts the plan's own background session, all in one CLI step, so the plan runs hands-off from its first minute and opens its pull request into the milestone branch. A plan that waits on another starts once that one has landed, with the other's code already in its worktree. Between rounds the milestone session waits on `cairn milestone wait`, which returns when there is something to do.
-3. **Landing.** When a plan's session ends with its pull request ready, the milestone session lands it (`cairn milestone land <plan>`): the milestone branch is merged into the plan, the tests run on the result, cairn waits for GitHub to confirm the pull request can merge, and exactly the commit that was checked is merged. Its tickets then move to Done in Linear. Plans that waited on it start.
-4. **The sign-off.** When nothing more can move, `cairn milestone pr` opens one pull request from the milestone branch to main, a draft while any plan has not landed. It lists the plans that landed with their pull requests, the ones that did not with where they stand, and a `Closes` line per ticket. Merging it is the sign-off for the milestone.
+3. **Landing.** When a plan's session ends with its pull request ready, the milestone session lands it (`cairn milestone land <plan>`): the milestone branch is merged into the plan, the tests run on the result, cairn waits for GitHub to confirm the pull request can merge, and exactly the commit that was checked is merged. Its tickets then move to Done in Linear, and cairn checks that they did. Plans that waited on it start.
+4. **The sign-off.** When nothing more can move, `cairn milestone pr` opens one pull request from the milestone branch to main, a draft while any plan has not landed. It lists the plans that landed with their pull requests, the ones that did not with where they stand, and their tickets. Merging it is the sign-off for the milestone.
 
 Between rounds the milestone session says in a line or two what landed, what is building and what is held, and waits. `cairn milestone status` shows the brief with where each plan stands, and `cairn milestone next` what can be landed or started now.
 

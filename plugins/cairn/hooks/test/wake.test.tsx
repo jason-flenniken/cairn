@@ -75,14 +75,14 @@ describe('a pane approval wakes the chat', () => {
 })
 
 describe('a merged plan wakes the chat once', () => {
-  const merged = (over: Record<string, unknown> = {}) => ({ ...row(plan({ stage: 'learn' }), WT), prOpen: true, mergedAwaitingDone: true, ...over })
+  const merged = (over: Record<string, unknown> = {}) => ({ ...row(plan({ stage: 'learn' }), WT), ticketsDue: 'merged', prLabel: 'Merged · checking tickets', ...over })
 
   test('the session\'s own plan sends one message, however many polls follow', async ($, on) => {
     const { w, clock } = world(on, { rows: [merged()] })
     const c = chat(on)
     await start($, WT)
     await until(clock, () => c.sent.length > 0)
-    expect(c.sent).toEqual(["cairn: Acme Storefront's pull request is merged. Run cairn next in its worktree to mark its Linear issues Done."])
+    expect(c.sent).toEqual(["cairn: Acme Storefront's pull request is merged. Run cairn next in its worktree to check that its Linear tickets are Done."])
     w.mtimes.set(STATE, 2)
     await clock.advance(70_000)
     expect(c.sent).toHaveLength(1)
@@ -100,10 +100,23 @@ describe('a merged plan wakes the chat once', () => {
     await clock.advance(5_000)
     expect(c.sent).toEqual([])
     // Merged on GitHub: no watched file changes, so only the periodic look for an open pull request can see it.
-    w.rows = [{ ...row(plan({ stage: 'closed' }), WT), prOpen: true, mergedAwaitingDone: true }]
+    w.rows = [{ ...row(plan({ stage: 'closed' }), WT), prLabel: 'Merged · checking tickets', ticketsDue: 'merged' }]
     await clock.advance(35_000)
     await until(clock, () => c.sent.length > 0)
-    expect(c.sent).toEqual(["cairn: Acme Storefront's pull request is merged. Run cairn next in its worktree to mark its Linear issues Done."])
+    expect(c.sent).toEqual(["cairn: Acme Storefront's pull request is merged. Run cairn next in its worktree to check that its Linear tickets are Done."])
+  })
+
+  test('closed without merging is told too, and a merge after that is told again', async ($, on) => {
+    const { w, clock } = world(on, { rows: [merged({ ticketsDue: 'closed', prLabel: 'PR closed, not merged' })] })
+    const c = chat(on)
+    await start($, WT)
+    await until(clock, () => c.sent.length > 0)
+    expect(c.sent).toEqual(["cairn: Acme Storefront's pull request was closed without merging. Run cairn next in its worktree to put its Linear tickets back to Todo."])
+    w.rows = [merged()]
+    w.mtimes.set(STATE, 2)
+    await clock.advance(10_000)
+    await until(clock, () => c.sent.length > 1)
+    expect(c.sent[1]).toContain("'s pull request is merged.")
   })
 
   test('a session with no plan of its own is not told about another session\'s merged plan', async ($, on) => {
@@ -118,7 +131,7 @@ describe('a merged plan wakes the chat once', () => {
   test('another plan\'s merge, or a plan not merged, sends nothing', async ($, on) => {
     const other = '/repo/.claude/worktrees/sdlc-other'
     const { clock } = world(on, {
-      rows: [merged({ mergedAwaitingDone: false }), { ...row(plan({ slug: 'other', title: 'Other', stage: 'learn' }), other), mergedAwaitingDone: true }],
+      rows: [merged({ ticketsDue: undefined }), { ...row(plan({ slug: 'other', title: 'Other', stage: 'learn' }), other), ticketsDue: 'merged' }],
     })
     const c = chat(on)
     await start($, WT)

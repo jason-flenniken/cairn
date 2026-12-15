@@ -36,3 +36,15 @@ test('the fix record says where the bug came from, with cairn trace', () => {
   assert.match(read('templates/record-fix.md'), /^Introduced by: /m);
   assert.match(read('references/cli.md'), /`cairn trace <path>:<start>\[-<end>\]/);
 });
+
+test('both ways to merge end with the ticket check, and nobody writes Closes lines by hand', () => {
+  const ship = read('procedures/ship.md');
+  assert.doesNotMatch(ship, /gh pr edit/);
+  assert.equal(ship.match(/procedures\/linear-settle\.md/g)?.length, 1);
+  assert.match(ship, /\*\*Merged or closed in GitHub\*\*[\s\S]*cairn next --json/);
+  for (const p of ['new', 'status', 'board', 'milestone']) assert.match(read(`procedures/${p}.md`), /procedures\/linear-settle\.md/, p);
+  const settle = read('procedures/linear-settle.md');
+  assert.match(settle, /cairn linear settle \[<slug>\] --read --json/);
+  assert.match(settle, /Send nothing that is not in `moves`/);
+  assert.match(read('agents/linear-sender.md'), /procedures\/linear-settle\.md/);
+});

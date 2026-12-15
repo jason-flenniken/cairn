@@ -4,7 +4,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { loadConfig } from '../config.ts';
-import { commonDir, git, gitOk, gitTry } from '../git.ts';
+import { commonDir, git, gitOk, gitTry, prCacheFile, rememberPrState } from '../git.ts';
 import { isDone, linearConfig, outsideBlockers, parentKeys, parseJson, readPlanImport } from '../linear.ts';
 import { context, type Ctx } from '../locate.ts';
 import { briefHash, briefText, splitMilestone, type MilestonePlan, type MilestoneRecord } from '../milestone.ts';
@@ -13,7 +13,9 @@ import { loadState } from '../state.ts';
 import { isLevel, LEVELS, type Level, type LinearIssue } from '../types.ts';
 import { CliError, now, pluginRoot, readText, Refusal, SLUG, writeText } from '../util.ts';
 import { mutate, planCtx, type Opts, type Result } from '../shared.ts';
-import { cmdLinear, inputText, queueDone } from './linear.ts';
+import { cmdLinear, inputText } from './linear.ts';
+import { unsettledSafe } from './settle.ts';
+import { repoBase } from '../target.ts';
 import { cmdMergeCheck } from './merge.ts';
 import { cmdDecide, cmdNew } from './plans.ts';
 import { readSession, toolPhrase, type Attempt, type SessionView } from '../sessions.ts';
@@ -165,7 +167,7 @@ function create(ctx: Ctx, opts: Opts): Result {
   const { plans, out, problems } = splitMilestone(doc.issues, doc.known, doc.descriptions, doc.team ?? cfg.team, owned);
   if (problems.length) throw new Refusal(`the milestone is not ready for a run: ${problems.join('; ')}`, ['make the tickets cairn-ready and shorten what waits on what: /cairn:spec milestone:"<name>"', 'then read the milestone again']);
   if (!plans.length) throw new Refusal(`"${doc.milestone}" has no open ticket to build`);
-  const base = ctx.worktrees[0]?.branch ?? ctx.branch;
+  const base = repoBase(ctx);
   const r: MilestoneRecord = {
     slug,
     ...(doc.team ?? cfg.team ? { team: doc.team ?? cfg.team } : {}),
@@ -192,6 +194,13 @@ function create(ctx: Ctx, opts: Opts): Result {
 }
 
 /** The one approval of a run. It takes the proof a PRD approval takes, and makes the milestone branch. */
+/** The commit a run starts from: the base as checked out here, or, when the main checkout is on another branch, origin's copy of it, which is the current one. */
+function startOf(ctx: Ctx, base: string): string {
+  if (ctx.worktrees[0]?.branch === base) return base;
+  gitTry(['fetch', '-q', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`], ctx.mainRoot);
+  return gitOk(['show-ref', '--verify', '--quiet', `refs/remotes/origin/${base}`], ctx.mainRoot) ? `origin/${base}` : base;
+}
+
 function approve(ctx: Ctx, arg: string | undefined, opts: Opts, io?: ProofIO): Result {
   const r = load(ctx, arg);
   // At a terminal the user reads what they are approving before the prompt.
@@ -201,7 +210,7 @@ function approve(ctx: Ctx, arg: string | undefined, opts: Opts, io?: ProofIO): R
     throw new Refusal('approvals come from the user, and this command has no proof that one did', [`the user runs, in their own terminal: cd ${ctx.mainRoot} && ${pluginRoot()}/cli/bin/cairn milestone approve ${r.slug} --human`]);
   if (approved(r)) return { message: `The ${r.milestone} brief is already approved.` };
   r.approval = { at: now(), source: proof.source, hash: briefHash(r) };
-  if (!gitOk(['rev-parse', '--verify', '-q', `refs/heads/${r.branch}`], ctx.mainRoot)) git(['branch', r.branch, r.base], ctx.mainRoot);
+  if (!gitOk(['rev-parse', '--verify', '-q', `refs/heads/${r.branch}`], ctx.mainRoot)) git(['branch', '--no-track', r.branch, startOf(ctx, r.base)], ctx.mainRoot);
   save(ctx, r);
   const first = r.plans.filter((p) => !p.after.length).map((p) => p.slug);
   return { message: `Brief approved. ${r.branch} starts from ${r.base}. These plans can start now: ${first.join(', ')} (cairn milestone start <plan>).`, data: { slug: r.slug, branch: r.branch, canStart: first } };
@@ -299,18 +308,16 @@ function land(ctx: Ctx, arg: string | undefined, run: string | undefined): Resul
     fresh.landed.push({ slug: plan.slug, at: now(), sha: sha.ok ? sha.out : '', url });
     fresh.held = (fresh.held ?? []).filter((h) => h.slug !== plan.slug);
   });
+  rememberPrState({ url, branch: s.branch }, 'merged', prCacheFile(ctx.mainRoot));
   // The plan's tests passed on top of everything landed before it and its pull request merged: its tickets are done.
-  const lpc = planCtx(context(row.worktree));
-  // A plan still writing its record has shipped nothing by cairn's count: its own next `cairn linear pending` queues them once it closes.
-  const closed = s.stage === 'learn' || s.stage === 'closed';
-  const queued = closed ? mutate(lpc, 'Linear: landed on the milestone branch', (x) => queueDone(lpc, x)) : 0;
+  const check = unsettledSafe(ctx, 'recent', plan.slug).length > 0;
   const landed = new Set(r.landed.map((l) => l.slug));
   const next = r.plans.filter((p) => !landed.has(p.slug) && p.after.includes(plan.slug) && p.after.every((a) => landed.has(a))).map((p) => p.slug);
   const left = r.plans.filter((p) => !landed.has(p.slug)).length;
   return {
     // The merge check's last line tells a person how to merge; this command has just done it.
-    message: `${checked.message.split('\n')[0]}\nLanded ${plan.slug} on ${r.branch}.${queued ? ` ${queued} Linear update${queued === 1 ? '' : 's'} queued in ${row.worktree}: send them (procedures/linear-sync.md).` : ''}${closed ? '' : ` Its session has not closed the plan yet: its tickets move to Done in Linear when it does (cd ${row.worktree} && cairn next).`}${next.length ? ` These plans can start now: ${next.join(', ')}.` : ''}${left ? '' : ` Every plan has landed: cairn milestone pr opens the pull request to ${r.base}.`}`,
-    data: { slug: plan.slug, worktree: row.worktree, landed: [...landed], canStart: next, left, linearQueued: queued },
+    message: `${checked.message.split('\n')[0]}\nLanded ${plan.slug} on ${r.branch}.${check ? ` Check its Linear tickets: cairn linear settle ${plan.slug} (procedures/linear-settle.md).` : ''}${next.length ? ` These plans can start now: ${next.join(', ')}.` : ''}${left ? '' : ` Every plan has landed: cairn milestone pr opens the pull request to ${r.base}.`}`,
+    data: { slug: plan.slug, worktree: row.worktree, landed: [...landed], canStart: next, left, checkTickets: check },
   };
 }
 
@@ -759,7 +766,9 @@ function pullRequest(ctx: Ctx, arg: string | undefined): Result {
     ...(held.length ? ['', '### Not landed', ...held.map((p) => `- ${p.slug}: ${seen(p.slug) ?? 'not started'}`)] : []),
     ...(r.out.length ? ['', '### Left out of the run', ...r.out.map((o) => `- ${o.key}: ${o.reason}`)] : []),
     '',
-    ...keys.map((k) => `Closes ${k}`),
+    // No closing word: each plan's own pull request closes its tickets, and Linear keeps a ticket open while any pull
+    // request that says it closes it is still open.
+    ...(keys.length ? [`Tickets in the landed plans: ${keys.join(', ')}`] : []),
   ].join('\n');
   const title = `${r.milestone}${held.length ? ` (${r.landed.length} of ${r.plans.length} plans)` : ''}`;
   const draft = held.length > 0;

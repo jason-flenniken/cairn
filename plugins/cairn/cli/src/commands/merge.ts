@@ -1,8 +1,11 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { branchExists, CLOSE_PUBLISHED, currentBranch, git, gitOk, gitTry, safeRef } from '../git.ts';
+import { branchExists, CLOSE_PUBLISHED, currentBranch, git, gitOk, gitTry, safeRef, prUrl } from '../git.ts';
 import { planRelIn, planRelOf, plansDirsIn, type Ctx } from '../locate.ts';
 import { loadState, log } from '../state.ts';
+import { planTarget, prRefOf, repoBase, targetOf } from '../target.ts';
+import type { State } from '../types.ts';
 import { mutate, planCtx, runTests, suiteGreenAtHead, type Opts, type Result } from '../shared.ts';
 import { readText, Refusal } from '../util.ts';
 import { USAGE_REL } from '../usage.ts';
@@ -90,7 +93,7 @@ export function restack(pc: PlanCtx): string | undefined {
   let target = '';
   let ref: string;
   if (landed) {
-    target = row?.state.base ?? pc.ctx.worktrees[0]?.branch ?? 'main';
+    target = row ? targetOf(row.state) : repoBase(pc.ctx);
     if (!safeRef(wt, target)) throw new Refusal(`the branch "${target}" is not a valid branch name`);
     if (hasOrigin) {
       const fetched = gitTry(['fetch', '-q', 'origin', `+refs/heads/${target}:refs/remotes/origin/${target}`], wt);
@@ -129,6 +132,9 @@ export function restack(pc: PlanCtx): string | undefined {
     if (mergedSha) (s.baseMerges ??= []).push(mergedSha);
     if (landed) {
       s.base = target;
+      delete s.target;
+      s.unstackedFrom = st.branch;
+      if (s.pullRequest) s.pullRequest.base = target;
       delete s.stackedOn;
       log(s, 'restacked', `moved onto ${target} after ${st.slug} merged`);
     } else {
@@ -137,6 +143,27 @@ export function restack(pc: PlanCtx): string | undefined {
     }
   });
   return landed ? `moved onto ${target} after ${st.slug} merged` : `merged ${behind} new commit${behind === 1 ? '' : 's'} from ${st.slug}`;
+}
+
+/**
+ * The branch GitHub says the plan's pull request goes into, or undefined when it can't say. A pull request opened
+ * while the plan was stacked still points at the other plan's branch: it is moved to the plan's own target first,
+ * since merging it there would never reach the main branch.
+ */
+function prBase(cwd: string, s: State): string | undefined {
+  const { url, branch } = prRefOf(s);
+  const what = prUrl(url) ?? (safeRef(cwd, branch) ? branch : undefined);
+  if (!what) return undefined;
+  const gh = (args: string[]) => spawnSync('gh', args, { cwd, encoding: 'utf8', timeout: 20_000, env: { ...process.env, GH_PROMPT_DISABLED: '1' } });
+  const r = gh(['pr', 'view', what, '--json', 'baseRefName', '-q', '.baseRefName']);
+  const base = r.status === 0 ? r.stdout.trim() : '';
+  if (base && base === s.unstackedFrom && !s.stackedOn) {
+    const to = targetOf(s);
+    const moved = safeRef(cwd, to) ? gh(['pr', 'edit', what, '--base', to]) : undefined;
+    if (moved?.status !== 0) throw new Refusal(`the pull request still goes into ${base}, the branch of the plan this one was stacked on, and could not be moved to ${to}${moved ? `: ${`${moved.stderr ?? ''}`.trim()}` : ''}`, [`set its base to ${to} in GitHub, then run cairn merge-check again`]);
+    return to;
+  }
+  return base && safeRef(cwd, base) ? base : undefined;
 }
 
 /**
@@ -154,7 +181,9 @@ export function cmdMergeCheck(ctx: Ctx, _opts: Opts): Result {
   // A stacked plan moves onto main first, so the checks below see its real base.
   const restacked = s00.stackedOn ? restack(pc) : undefined;
   const s0 = loadState(pc.plan.dir);
-  if (!safeRef(wt, s0.base)) throw new Refusal(`the plan's base "${s0.base}" is not a valid branch name`);
+  // The branch the pull request really goes into: what GitHub has, since the recorded base can be a workspace branch.
+  const target = prBase(wt, s0) ?? planTarget(wt, s0, pc.cfg);
+  if (!safeRef(wt, target)) throw new Refusal(`the plan's base "${target}" is not a valid branch name`);
   if (currentBranch(wt) !== s0.branch) throw new Refusal(`the plan worktree is on ${currentBranch(wt)}, not the plan branch ${s0.branch}`);
   const dirty = dirtyPaths(wt).filter((p) => !p.startsWith(`${rel}/`));
   if (dirty.length) throw new Refusal(`the plan worktree has uncommitted changes: ${dirty.join(', ')}`, ['commit or remove them, then run cairn merge-check again']);
@@ -162,27 +191,27 @@ export function cmdMergeCheck(ctx: Ctx, _opts: Opts): Result {
   const notes: string[] = restacked ? [`Restacked: ${restacked}.`] : [];
   // Checking against a stale origin is the failure this command exists to prevent, so a failed fetch refuses.
   // The explicit refspec updates origin/<base> even in a single-branch clone.
-  let baseRef = s0.base;
+  let baseRef = target;
   if (gitOk(['remote', 'get-url', 'origin'], wt)) {
-    const fetched = gitTry(['fetch', '-q', 'origin', `+refs/heads/${s0.base}:refs/remotes/origin/${s0.base}`], wt);
-    if (!fetched.ok) throw new Refusal(`could not fetch origin/${s0.base}, so it may have moved unseen: ${fetched.out}`, ['check the network or credentials, then run cairn merge-check again']);
-    baseRef = `origin/${s0.base}`;
-  } else notes.push(`No origin remote: checked against the local ${s0.base}.`);
+    const fetched = gitTry(['fetch', '-q', 'origin', `+refs/heads/${target}:refs/remotes/origin/${target}`], wt);
+    if (!fetched.ok) throw new Refusal(`could not fetch origin/${target}, so it may have moved unseen: ${fetched.out}`, ['check the network or credentials, then run cairn merge-check again']);
+    baseRef = `origin/${target}`;
+  } else notes.push(`No origin remote: checked against the local ${target}.`);
   if (gitOk(['merge-base', '--is-ancestor', 'HEAD', baseRef], wt)) throw new Refusal(`${s0.branch} is already in ${baseRef}: the pull request has been merged`);
 
   let merged: { sha: string; behind: number } | undefined;
   if (!gitOk(['merge-base', '--is-ancestor', baseRef, 'HEAD'], wt)) {
     const behind = Number(git(['rev-list', '--count', `HEAD..${baseRef}`], wt));
-    const m = mergeBase(pc, baseRef, `Merge ${s0.base} into ${s0.branch} before merging`);
+    const m = mergeBase(pc, baseRef, `Merge ${target} into ${s0.branch} before merging`);
     if (!m.ok)
       throw new Refusal(
-        `${s0.base} has ${behind} new commit${behind === 1 ? '' : 's'} that conflict with this branch${m.conflicted.length ? ` in ${m.conflicted.join(', ')}` : `: ${m.out}`}. The merge was aborted; nothing changed.`,
-        [`merge ${s0.base} into ${s0.branch} in the plan worktree, resolve the conflicts, and run the tests`, 'then run cairn pr open (it updates the pull request) and cairn merge-check again'],
+        `${target} has ${behind} new commit${behind === 1 ? '' : 's'} that conflict with this branch${m.conflicted.length ? ` in ${m.conflicted.join(', ')}` : `: ${m.out}`}. The merge was aborted; nothing changed.`,
+        [`merge ${target} into ${s0.branch} in the plan worktree, resolve the conflicts, and run the tests`, 'then run cairn pr open (it updates the pull request) and cairn merge-check again'],
       );
     merged = { sha: git(['rev-parse', 'HEAD'], wt), behind };
-    mutate(pc, `merge ${s0.base} before merging`, (s) => {
+    mutate(pc, `merge ${target} before merging`, (s) => {
       (s.baseMerges ??= []).push((merged as { sha: string }).sha);
-      log(s, 'base merged', `${s0.base}: ${behind} new commit${behind === 1 ? '' : 's'}, merged cleanly`);
+      log(s, 'base merged', `${target}: ${behind} new commit${behind === 1 ? '' : 's'}, merged cleanly`);
     });
   }
 
@@ -192,18 +221,19 @@ export function cmdMergeCheck(ctx: Ctx, _opts: Opts): Result {
   const tests = untested ? recordTestRun(pc, runTests(pc.cfg, wt)) : undefined;
   if (tests && !tests.ok) {
     mutate(pc, 'tests fail at merge check', (s) => log(s, 'merge check failed', `${tests.cmd}: ${tests.tail}`));
-    throw new Refusal(`tests fail${merged ? ` with ${s0.base} merged in` : ''}: ${tests.tail}${tests.log ? `. Full output: ${tests.log}` : ''}`, [
+    throw new Refusal(`tests fail${merged ? ` with ${target} merged in` : ''}: ${tests.tail}${tests.log ? `. Full output: ${tests.log}` : ''}`, [
       merged ? 'fix it on the plan branch (the clean merge stays)' : 'fix it on the plan branch',
       'then run cairn pr open (it updates the pull request) and cairn merge-check again',
     ]);
   }
   if (untested && !tests) notes.push('No test command is configured, so the branch was not tested.');
   mutate(pc, 'merge checked', (s) => {
+    if (s.pullRequest) s.pullRequest.base = target;
     if (tests?.ok && tests.head) s.mergeChecked = tests.head;
-    log(s, 'merge checked', `${merged ? `${s0.base} merged` : `up to date with ${s0.base}`}${tests ? ', tests pass' : ''}`);
+    log(s, 'merge checked', `${merged ? `${target} merged` : `up to date with ${target}`}${tests ? ', tests pass' : ''}`);
   });
   const head = git(['rev-parse', 'HEAD'], wt);
-  const said = merged ? `${s0.base} had moved ${merged.behind} commit${merged.behind === 1 ? '' : 's'}: merged it in cleanly.` : `Up to date with ${s0.base}.`;
+  const said = merged ? `${target} had moved ${merged.behind} commit${merged.behind === 1 ? '' : 's'}: merged it in cleanly.` : `Up to date with ${target}.`;
   const testSaid = tests ? ` The tests pass (${tests.tail}).` : !untested ? ' Tests passed on this code at the last check.' : '';
   return {
     message: [`${said}${testSaid}`, ...notes, `Checked ${head}. Push the plan branch, then merge with: gh pr merge <PR> --merge --match-head-commit ${head}`].join('\n'),
