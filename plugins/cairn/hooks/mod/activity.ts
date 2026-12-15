@@ -1,4 +1,4 @@
-// What the agents are doing right now, for the pane's cards, and the ETA (FR-08..FR-12).
+// What the agents are doing right now, for the pane's cards (FR-08..FR-12).
 // Bookkeeping only: it never denies, never throws, and a hook of it that fails is skipped (NFR-07).
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, SessionStartInput, Timer } from 'claude-code'
@@ -146,41 +146,8 @@ export function toolCall(e: Record<string, unknown>): string {
   return arg === '' ? tool : `${tool} ${arg}`
 }
 
-const FALLBACK_MIN: Record<string, number> = { simple: 5, standard: 12, complex: 25 }
-export type EtaTask = { id?: string; status?: string; complexity?: string; startedAt?: string; doneAt?: string; blockedBy?: unknown }
-
-const median = (xs: number[]) => {
-  const s = [...xs].sort((a, b) => a - b)
-  return s.length % 2 ? (s[(s.length - 1) / 2] as number) : ((s[s.length / 2 - 1] as number) + (s[s.length / 2] as number)) / 2
-}
-
-/** How long the plan has left, in ms: the not-done tasks' estimates less what the running ones have spent, spread over the parallel lanes. */
-export function etaMs(tasks: EtaTask[], nowMs: number, maxParallel = 3): number {
-  const spans = new Map<string, number[]>()
-  for (const x of tasks) {
-    const span = Date.parse(x.doneAt ?? '') - Date.parse(x.startedAt ?? '')
-    if (x.status === 'done' && span >= 0) spans.set(x.complexity ?? '', [...(spans.get(x.complexity ?? '') ?? []), span])
-  }
-  const estimate = (x: EtaTask) => {
-    const seen = spans.get(x.complexity ?? '')
-    return seen ? median(seen) : (FALLBACK_MIN[x.complexity ?? 'standard'] ?? 12) * 60_000
-  }
-  const doneIds = new Set(tasks.filter(x => x.status === 'done').map(x => x.id))
-  let remaining = 0
-  let lanes = 0
-  for (const x of tasks) {
-    if (x.status === 'done') continue
-    if (x.status === 'in_progress') {
-      lanes++
-      const spent = nowMs - Date.parse(x.startedAt ?? '')
-      remaining += Math.max(0, estimate(x) - (Number.isNaN(spent) ? 0 : spent))
-    } else {
-      if ((Array.isArray(x.blockedBy) ? x.blockedBy : []).every(b => doneIds.has(b as string))) lanes++
-      remaining += estimate(x)
-    }
-  }
-  return remaining / Math.min(maxParallel, Math.max(1, lanes))
-}
+/** The file name of the brief an agent was started with, without `.md`: `<task id>-<role>` for a task's agent. */
+export const briefOf = (prompt: unknown): string | undefined => (typeof prompt === 'string' ? /\/briefs\/([\w.-]+)\.md\b/.exec(prompt)?.[1] : undefined)
 
 /** True while something moves on screen: the main session, a working card, or a finished card still lingering. */
 async function isBusy($: EngineInterface): Promise<boolean> {
@@ -319,7 +286,9 @@ export function install(on: On): void {
       const known = (await read($, agents)).find(c => c.agentId === id)
       let number = known?.number ?? 0
       if (known === undefined) await update($, agentSeq, seq => (number = seq + 1))
-      const card: AgentCard = { agentId: id, number, title: e.description, type: e.subagentType, model: r.model, startedAt: t, steps: 0, status: 'working' }
+      // An id started again without a brief still works on what it did.
+      const brief = briefOf(e.prompt) ?? known?.brief
+      const card: AgentCard = { agentId: id, number, title: e.description, type: e.subagentType, model: r.model, startedAt: t, steps: 0, status: 'working', ...(brief === undefined ? {} : { brief }) }
       await update($, agents, list => [...list.filter(c => c.agentId !== id), card])
       await touch($)
     })

@@ -4,7 +4,7 @@ import type { EngineInterface } from 'claude-code'
 import type { CairnLane, CairnMilestoneRun, CairnPlanRow } from '../../types/index.d.ts'
 import { cairn } from './cli.ts'
 import { openDoc } from './doc.tsx'
-import { planHeader, STAGE_COLOR, tasksOf, type Task, type Ui } from './header.tsx'
+import { planHeader, STAGE_COLOR, tasksOf, type Task, type Times, type Ui } from './header.tsx'
 import { agentLines, age, laneLabel, money, notDoneOf, sessionText, setFocus, substepText } from './lanes.tsx'
 import { act, clean } from './util.ts'
 
@@ -30,7 +30,7 @@ function sessionLine(l: CairnLane): string | undefined {
 }
 
 /** The plan as its own view: buttons, header, held reason, not done, tasks, session, what it waits on and blocks. */
-export function laneDetail($: EngineInterface, ui: Ui, run: CairnMilestoneRun, l: CairnLane, r: CairnPlanRow | undefined, bodyColumns: number, nowMs: number) {
+export function laneDetail($: EngineInterface, ui: Ui, run: CairnMilestoneRun, l: CairnLane, r: CairnPlanRow | undefined, bodyColumns: number, nowMs: number, times: Times) {
   const { Box, Button, Text } = ui
   const title = clean(l.title)
   const isOrca = l.where === 'running' && l.session?.host === 'orca' && l.session.alive
@@ -45,7 +45,7 @@ export function laneDetail($: EngineInterface, ui: Ui, run: CairnMilestoneRun, l
   )
   const accent = STAGE_COLOR[r?.state.stage ?? ''] ?? 'cyan'
   const header = r !== undefined
-    ? planHeader(ui, r, accent, bodyColumns, nowMs)
+    ? planHeader(ui, r, accent, bodyColumns, nowMs, times)
     : <Text key="header" bold wrap="truncate-end">{`${l.key === undefined ? '' : `${clean(l.key)} `}${title}`}</Text>
   const section = (key: string, head: string, lines: { text: string; color?: string }[], wrap: 'wrap' | 'truncate-end' = 'truncate-end') =>
     lines.length === 0 ? false : (

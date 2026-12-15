@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { etaMs, phrase } from '../mod/activity.ts'
+import { phrase } from '../mod/activity.ts'
 import { fmtDuration } from '../mod/util.ts'
 import {
   claim, command, drawn, MAIN, mount, mountAs, plan, ready, row, SURFACES, start, STATE, task, until, withLevel, world, WT, type Row,
 } from './world.tsx'
 
-const isCardPress = (key: string) => key === 'approval' || key.startsWith('main') || key.startsWith('agent:')
+const isCardPress = (key: string) => key === 'approval' || key.startsWith('main') || key.startsWith('agent:') || key.startsWith('task:')
 const isTab = (key: string) => key.startsWith('tab:')
 
 /** The controls drawn; the presses on the cards themselves are listed apart by cardKeys. */
@@ -15,7 +15,7 @@ async function buttonKeys(ui: any): Promise<string[]> {
 }
 
 async function cardKeys(ui: any): Promise<string[]> {
-  return (await ui.findAll({ type: 'Button' })).map((b: { key: string }) => b.key).filter((k: string) => isCardPress(k) && !/:(status|model|activity|end)$/.test(k))
+  return (await ui.findAll({ type: 'Button' })).map((b: { key: string }) => b.key).filter((k: string) => isCardPress(k) && !/:(status|model|activity|end|steps|time|agent\d)$/.test(k))
 }
 
 // The fixtures of FR-09 and FR-12: what each draws and exactly which buttons it shows.
@@ -57,28 +57,33 @@ describe('pane content and buttons (FR-09, FR-12)', () => {
       await ui.unmount()
     })
 
-    test(`execute: phase 1 of 2, progress, what is up next, no timeline (${surface})`, async ($, on) => {
+    test(`execute: progress, every task and where it is, no timeline (${surface})`, async ($, on) => {
       world(on, { rows: [row(EXECUTE, WT)] })
       await start($, WT)
       const ui = await mount($, surface)
       const text = await drawn(ui)
       expect(text).toContain('Build')
-      expect(text).toContain('phase 1 of 2')
-      expect(text).toContain('1/4 tasks · 1 fixing · ~18m left')
+      expect(text).toContain('1 of 4 tasks merged')
+      // No finished plans to learn from: no time is given.
+      expect(text).not.toMatch(/left|PR in/)
       expect(text).toContain('Main session')
-      expect(text).toMatch(/UP NEXT .*Payments \(waits\)/)
-      for (const gone of ['◐ 1 Core', '○ 2 Polish', '✓ Auth', 'suggestion', 'fix attempt']) expect(text).not.toContain(gone)
+      expect(text).toMatch(/Cart/)
+      expect(text).toContain('fix, round 2')
+      expect(text).toMatch(/waits on Cart/)
+      expect(text).toMatch(/Docs/)
+      expect(text).toMatch(/Auth/)
+      for (const gone of ['phase 1 of 2', 'UP NEXT', '◐ 1 Core', '○ 2 Polish', 'suggestion', 'fix attempt']) expect(text).not.toContain(gone)
       expect(await buttonKeys(ui)).toEqual(['pause', 'stop', 'status'])
       await ui.unmount()
     })
 
-    test(`the epic key leads the title and the first ticket leads each up-next task (${surface})`, async ($, on) => {
-      world(on, { rows: [{ ...row(EXECUTE, WT), epic: 'SAV-16', taskIssues: { Payments: ['SAV-80', 'SAV-81'] } }] })
+    test(`the epic key leads the title and a running task's card has its tickets (${surface})`, async ($, on) => {
+      world(on, { rows: [{ ...row(EXECUTE, WT), epic: 'SAV-16', taskIssues: { Cart: ['SAV-80', 'SAV-81'] } }] })
       await start($, WT)
       const ui = await mount($, surface)
       const text = await drawn(ui)
       expect(text).toContain('SAV-16 Acme Storefront')
-      expect(text).toMatch(/UP NEXT  SAV-80 Payments/)
+      expect(text).toMatch(/SAV-80 \+1/)
       expect(text).not.toContain('Linear update')
       await ui.unmount()
     })
@@ -324,7 +329,7 @@ describe('status line (FR-11)', () => {
   test('in a plan worktree it shows the plan summary', async ($, on) => {
     const { w } = world(on, { rows: [row(EXECUTE, WT)] })
     await start($, WT)
-    expect(w.statuses.at(-1)).toBe('cairn · Build 1/4 tasks · 1 fixing · ~18m left')
+    expect(w.statuses.at(-1)).toBe('cairn · Build 1/4 tasks · 1 fixing')
   })
 
   test('tasks under way show where they are, so 0 done with work moving does not read as stuck', async ($, on) => {
@@ -342,7 +347,7 @@ describe('status line (FR-11)', () => {
     const { w } = world(on, { rows: [row(busy, WT)] })
     await start($, WT)
     const ui = await mount($, 'terminal')
-    expect(await drawn(ui)).toContain('0/4 tasks · 1 fixing · 2 in review')
+    expect(await drawn(ui)).toContain('0 of 4 tasks merged')
     expect(w.statuses.at(-1)).toMatch(/^cairn · Build 0\/4 tasks · 1 fixing · 2 in review/)
     await ui.unmount()
   })
@@ -390,6 +395,8 @@ describe('polling (FR-10, NFR-01)', () => {
     await clock.advance(2_000)
     isStateDown = false
     await $.agent.spawn({ prompt: 'p', description: 'Build · Cart', subagentType: 'cairn:implementer' })
+    w.rows = [row(plan({ stage: 'review' }), WT)]
+    w.mtimes.set(STATE, 2)
     await clock.advance(2_000)
     expect(w.statuses.at(-1)).toMatch(/1 running/)
   })
@@ -916,13 +923,13 @@ describe('agent cards', () => {
     await ui.unmount()
   })
 
-  test('the status line counts working agents', async ($, on) => {
+  test('the status line counts tasks by where they are, not their agents', async ($, on) => {
     const { w, clock } = world(on, { rows: [row(EXECUTE, WT)] })
     on('agent.spawn', () => ({ model: 'sonnet', agentId: 'agent-1' }))
     await start($, WT)
     await $.agent.spawn({ prompt: 'p', description: 'Build · Cart', subagentType: 'cairn:implementer' })
     await clock.advance(2_000)
-    expect(w.statuses.at(-1)).toBe('cairn · Build 1/4 tasks · 1 fixing · 1 running · ~18m left')
+    expect(w.statuses.at(-1)).toBe('cairn · Build 1/4 tasks · 1 fixing')
   })
 
   test('a closed plan still opens the pane, showing no plan in progress', async ($, on) => {
@@ -932,7 +939,7 @@ describe('agent cards', () => {
   })
 })
 
-describe('tool phrases and ETA', () => {
+describe('tool phrases and durations', () => {
   test('phrase names what a tool call does in plain words', () => {
     expect(phrase({ tool: 'Edit', file_path: '/repo/plugins/cairn/hooks/mod/pane.tsx' })).toBe('editing mod/pane.tsx')
     expect(phrase({ tool: 'Read', file_path: 'a.ts' })).toBe('reading a.ts')
@@ -943,21 +950,6 @@ describe('tool phrases and ETA', () => {
     expect(phrase({ tool: 'Bash', command: 'ls -la /a/very/long/path/that/goes/on/and/on/and/on' })).toBe('ls')
     expect(phrase({ tool: 'Agent' })).toBe('starting an agent')
     expect(phrase({ tool: 'WebFetch' })).toBe('webfetch')
-  })
-
-  test('etaMs uses the median of done tasks by complexity, less what running tasks have spent, over the lanes', () => {
-    const min = 60_000
-    const at = (m: number) => new Date(Date.parse('2026-03-01T10:00:00.000Z') + m * min).toISOString()
-    const tasks = [
-      { id: 'a', status: 'done', complexity: 'standard', startedAt: at(0), doneAt: at(10) },
-      { id: 'b', status: 'done', complexity: 'standard', startedAt: at(0), doneAt: at(20) },
-      { id: 'c', status: 'in_progress', complexity: 'standard', startedAt: at(20) },
-      { id: 'd', status: 'pending', complexity: 'simple', blockedBy: ['c'] },
-      { id: 'e', status: 'pending', complexity: 'complex', blockedBy: [] },
-    ]
-    // standard median 15m, 5m spent on c -> 10m; d 5m (simple fallback); e 25m (complex fallback); 2 lanes (c running, e ready).
-    expect(etaMs(tasks, Date.parse(at(25)))).toBe(((10 + 5 + 25) * min) / 2)
-    expect(etaMs([{ status: 'done' }], 0)).toBe(0)
   })
 
   test('fmtDuration reads 6m 12s, 45s and 1h 05m', () => {
@@ -1014,7 +1006,7 @@ describe('tabs and the Now view (FR-01..FR-06, FR-19)', () => {
     const ui = await mount($, 'terminal')
     await spawn($, ['agent-1', 'agent-2'])
     await clock.advance(1_000)
-    expect(await cardKeys(ui)).toEqual(['main', 'agent:agent-1', 'agent:agent-2'])
+    expect((await cardKeys(ui)).filter(k => !k.startsWith('task:'))).toEqual(['main', 'agent:agent-1', 'agent:agent-2'])
     await ui.unmount()
   })
 
@@ -1052,7 +1044,7 @@ describe('tabs and the Now view (FR-01..FR-06, FR-19)', () => {
       await clock.advance(1_000)
       const inColor = (await ui.findAll({ type: 'Text' })).filter((n: { props: { color?: string } }) => n.props.color === color).map((t: { text: string }) => t.text)
       expect(inColor.some((t: string) => t.includes('Acme Storefront'))).toBe(true)
-      expect(inColor.some((t: string) => t.includes('1/1 tasks'))).toBe(true)
+      expect(inColor.some((t: string) => t.includes(stage === 'execute' ? '1 of 1 tasks merged' : '1/1 tasks'))).toBe(true)
       expect(inColor.some((t: string) => t.startsWith('╭ 1 · '))).toBe(false)
       const border = (await ui.findAll({ type: 'Text' })).find((n: { text: string }) => n.text.startsWith('╭ 1 · '))
       expect(border.props.color).toBe('#ff8700')
@@ -1313,7 +1305,7 @@ describe('roomier layout (side padding, blank lines between sections)', () => {
   })
 
   test('FR-20: at a narrow width the inline other-plans and tip lines truncate instead of wrapping', async ($, on) => {
-    world(on, { cwd: WT, rows: [row(EXECUTE, WT), row(plan({ slug: 'other', title: 'Other' }), '/repo/.claude/worktrees/sdlc-other')] })
+    world(on, { cwd: WT, rows: [row(plan({ stage: 'execute' }), WT), row(plan({ slug: 'other', title: 'Other' }), '/repo/.claude/worktrees/sdlc-other')] })
     await start($, WT)
     const ui = await mountAs($, { placement: 'inline', bodyColumns: 30 })
     const texts = await ui.findAll({ type: 'Text' })
@@ -1435,7 +1427,7 @@ describe('level and stage time on the header (KTD12, R18)', () => {
     await start($, WT)
     const ui = await mount($, 'terminal')
     await clock.advance(2_000)
-    expect((await drawn(ui)).split('\n')).toContain('Acme Storefront · Build · Polished · 12m')
+    expect((await drawn(ui)).split('\n')).toEqual(expect.arrayContaining(['Acme Storefront · Build · Polished', '12m building']))
     await ui.unmount()
   })
 
@@ -1444,7 +1436,7 @@ describe('level and stage time on the header (KTD12, R18)', () => {
     await start($, WT)
     const ui = await mount($, 'terminal')
     await clock.advance(2_000)
-    expect(await drawn(ui)).toContain('Acme Storefront · Build · MVP · 1h 05m')
+    expect(await drawn(ui)).toContain('1h 05m building')
     await ui.unmount()
   })
 

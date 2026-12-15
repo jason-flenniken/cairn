@@ -110,8 +110,10 @@ export type CairnPlanRow = {
   timing?: Record<string, number> | null
   /** Suggestions nobody has closed; absent until the CLI reports them. */
   openSuggestions?: number
-  /** The plan's config.maxParallel, when the CLI reports it. */
+  /** The plan's config.maxParallel: how many tasks run at once. Absent for a plan with no worktree. */
   maxParallel?: number
+  /** The ids of the tasks that get their own review; absent for a closed plan. */
+  reviewed?: string[]
   /** Set only while the plan's document is ready for the human; absent while it is still being drafted. */
   ready?: CairnReady
   /** True when the plan wants the person: a document is ready, or its step is `approving` or `asking`; the CLI works it out. */
@@ -225,6 +227,18 @@ export type CairnBoard = {
   wideLinks?: { epic: string; on: string; holds: number }[]
 }
 
+/** What the repository's finished plans say about how long one takes (hooks/mod/estimate.ts). Durations in ms, shortest first. */
+export type CairnPlanHistory = {
+  /** How many finished plans it was learned from. */
+  plans: number
+  /** Start to merge, by task size. */
+  tasks: Record<string, number[]>
+  /** Time in each stage after Build. */
+  stages: Record<string, number[]>
+  /** What the real time was as a multiple of the plain estimate, a low and a high one, during Build and after it. */
+  off: { build: { low: number; high: number }; late: { low: number; high: number } }
+}
+
 /** The pane's last good read: every plan, and the slug of the one the session works on (`hooks/mod/own.ts`; absent while the session has no plan of its own). */
 /** A plan's usage in one session's ledger file, or summed over all of them. */
 export type CairnLedgerEntry = {
@@ -240,7 +254,14 @@ export type CairnLedgerEntry = {
   byStage: Record<string, { usd: number; tokens: number; weekPct: number }>
 }
 
-export type CairnView = { plans: CairnPlanRow[]; here?: string }
+export type CairnView = {
+  plans: CairnPlanRow[]
+  here?: string
+  /** By level, for the levels open plans have; absent with too few finished plans. */
+  history?: Record<string, CairnPlanHistory>
+  /** When the rows were read, epoch ms: a stage's time counts on from here. */
+  readAt?: number
+}
 
 /** One subagent's card in the pane's NOW section (hooks/mod/activity.ts). */
 export type AgentCard = {
@@ -259,6 +280,8 @@ export type AgentCard = {
   /** The last tool call that ended, kept for the card's third row once `call` is gone. */
   lastCall?: string
   status: 'working' | 'done' | 'failed'
+  /** The file name of the brief it was started with, without `.md`: `<task id>-<role>` for a task's agent. */
+  brief?: string
   endedAt?: number
   durationMs?: number
   tokens?: number
@@ -326,6 +349,8 @@ declare module 'claude-code' {
       openRecord: string | null
       /** The milestone run's plan Now shows in full in place of the lanes, by slug; null shows the lanes. */
       focusLane: string | null
+      /** The task Now shows in full in place of the task list, by id; null shows the list. */
+      focusTask: string | null
       /** Whether the repo's cairn config has a "linear" block; the Linear tab shows only then. */
       linearSetup: boolean
       /** The Linear tab's last good board read; null until read or when no project has been read. */

@@ -8,18 +8,19 @@ import { approvalCard, approvePress, confirmAndApprove, confirmAndSetLevel, INLI
 import { levelOrStandard, readReadBack } from './approve.ts'
 import { isWorking, readActive, startActive, trackActive } from './active.ts'
 import { activeStep, Bar, stageSteps, type BarLine } from './bar.tsx'
-import { agentCard, agentLines, foldedLine, mainCard, orderCards, type CardContext } from './cards.tsx'
+import { agentCard, agentLines, foldedLine, mainCard, mainLine, orderCards, type CardContext } from './cards.tsx'
 import { cairn } from './cli.ts'
 import { closeDoc, docViewer, openDoc, readDoc, scrollToStart } from './doc.tsx'
 import { gitLine, readGit, startGit, trackGit } from './git.ts'
 import { linearRows, stripControl } from './linear.tsx'
-import { handsOffRows, isActive, list, waitingOn, phaseAt, phasesOf, planHeader, STAGE_COLOR, stageOf, statusLine, tasksOf, type Task, type Ui, prText } from './header.tsx'
+import { handsOffRows, historyFor, isActive, list, waitingOn, planHeader, STAGE_COLOR, stageOf, statusLine, tasksOf, type Ui, prText } from './header.tsx'
 import { commonDir } from './heartbeat.ts'
 import { act, cells, clean, message, pluginVersion, shownVersion } from './util.ts'
 import { flushWakes, hasWakes, pause, plan, resume, stopNow, turnRunning, wakeChat } from './pause.ts'
 import { lastOwnPlan, ownPlan, ownRun } from './own.ts'
 import { keyOfRow, laneRows, progress, readFocus, runHead, runLanes, runPace, setFocus } from './lanes.tsx'
 import { laneDetail } from './lane.tsx'
+import { looseAgents, readTaskFocus, setTaskFocus, showsTasks, taskDetail, taskLines, taskList, type TaskView } from './tasks.tsx'
 import { inlineUsage, install as installUsage, limitsLine, modelLine, modelName, planLine, readUsage } from './usage.ts'
 import { primeLedger, readPlanUsage, trackLedger } from './ledger.ts'
 
@@ -49,7 +50,6 @@ const DRIFT_SHOWN = 5
 const KINDS: readonly string[] = ['prd']
 const DOCK_COLUMNS = 48
 const INLINE_ROWS = 7
-const UP_NEXT_SHOWN = 4
 const quick: ProcessRunInit = { timeoutMs: 60_000 }
 
 const COMMANDS = [
@@ -87,11 +87,12 @@ let seen: string | undefined
 let isRetrying = false
 let isPolling = false
 
-/** Every plan from the CLI, or undefined when the read failed. */
-async function readPlans($: EngineInterface): Promise<CairnPlanRow[] | undefined> {
+/** Every plan from the CLI with what the finished ones say about times, or undefined when the read failed. */
+async function readPlans($: EngineInterface): Promise<Pick<CairnView, 'plans' | 'history'> | undefined> {
   const r = await cairn($, ['status', '--all', '--json'], quick).catch(() => undefined)
   if (r?.exitCode !== 0 || r.json?.ok !== true || !Array.isArray(r.json.plans)) return undefined
-  return list<CairnPlanRow>(r.json.plans).filter(p => typeof p.state?.slug === 'string')
+  const history = r.json.history
+  return { plans: list<CairnPlanRow>(r.json.plans).filter(p => typeof p.state?.slug === 'string'), ...(typeof history === 'object' && history !== null ? { history } : {}) }
 }
 
 /** Reads `cairn records --json` into the Records tab; a failed read keeps what was there. */
@@ -223,15 +224,16 @@ async function wakeMerged($: EngineInterface, v: CairnView): Promise<void> {
 
 /** Re-reads every plan into the view; false, keeping the last good view, when the read failed. */
 async function refresh($: EngineInterface): Promise<boolean> {
-  const plans = await readPlans($)
-  if (plans === undefined) return false
+  const found = await readPlans($)
+  if (found === undefined) return false
+  const { plans } = found
   // The CLI skips a state.json it cannot parse, so a live plan gone while its file is there was read mid-write.
   for (const old of (await read($, view))?.plans ?? []) {
     if (!old.worktree || plans.some(p => p.state.slug === old.state.slug)) continue
     if (await $.fs.stat(stateFile(old)).then(() => true, () => false)) return false
   }
   // The session's own plan only: with several plans running, a guess would show (and approve) another session's.
-  const next: CairnView = { plans, here: await ownPlan($, plans) }
+  const next: CairnView = { ...found, here: await ownPlan($, plans), readAt: await $.clock.now() }
   await update($, view, () => next)
   await fetchRun($).catch(() => undefined)
   await showStatus($, next)
@@ -326,9 +328,6 @@ async function findRepo($: EngineInterface): Promise<void> {
 /** A plan's Linear key and a space; empty with none. */
 const keyLead = (r: CairnPlanRow) => { const k = keyOfRow(r); return k === undefined ? '' : `${k} ` }
 
-/** An UP NEXT task's first ticket key and a space; empty with no key. */
-const ticket = (keys?: string[]) => (keys?.[0] === undefined || clean(keys[0]) === '' ? '' : `${clean(keys[0])} `)
-
 /** A dim line while Linear updates wait to be sent; nothing when none do. */
 function linearDueLine(ui: Ui, row: CairnPlanRow) {
   const n = Number(row.linearDue)
@@ -411,9 +410,6 @@ const stampOf = (ms: number, nowMs: number) => {
   return d.toDateString() === new Date(nowMs).toDateString() ? hm : `${MONTHS[d.getMonth()]} ${d.getDate()} ${hm}`
 }
 
-const isReady = (x: Task, byId: Map<string, Task>) =>
-  x.status === 'pending' && (Array.isArray(x.blockedBy) ? x.blockedBy : []).every(b => byId.get(b as string)?.status === 'done')
-
 /** A plan log entry in plain words; undefined for the ones not worth a line. */
 function logText(entry: { event?: string; detail?: string }): string | undefined {
   const { event = '', detail } = entry
@@ -486,7 +482,8 @@ export function install(on: On): void {
     // `false` child adds none). Claude Code paints the docked pane's background and the mod has no setting for it.
     const rootProps = { flexDirection: 'column', paddingX: 1, gap: isInline ? 0 : 1 } as const
     const status = <Button key="status" label="Status" onPress={() => act($, () => $.command.run({ command: 'cairn:status' }))} />
-    const cards = (await readAgents($)).filter(c => c.status === 'working' || t - (c.endedAt ?? 0) < LINGER_MS[c.status])
+    const allAgents = await readAgents($)
+    const cards = allAgents.filter(c => c.status === 'working' || t - (c.endedAt ?? 0) < LINGER_MS[c.status])
     const main = await readMain($)
     const idleSince = await readMainIdleSince($)
     const used = await readUsage($)
@@ -546,18 +543,15 @@ export function install(on: On): void {
     /** The session's plan: header, progress, the stop, the cards, and its buttons (FR-09, FR-12). */
     const planLines = async (row: CairnPlanRow) => {
       const s = row.state
-      const phases = phasesOf(s)
       const tasks = tasksOf(s)
-      const byId = new Map(tasks.filter(x => typeof x.id === 'string').map(x => [x.id as string, x]))
-      const at = phaseAt(s)
       const drift = openDrift(s)
       const ready = row.ready
       const isPaused = !!s.paused
       const isTaskRunning = tasks.some(x => x.status === 'in_progress')
-      const upNext = tasks
-        .filter(x => x.status === 'pending' && phases[at]?.tasks !== undefined && list<Task>(phases[at]?.tasks).includes(x))
-        .slice(0, UP_NEXT_SHOWN)
-        .map(x => `${ticket(row.taskIssues?.[x.name ?? x.id ?? ''])}${x.name ?? x.id}${isReady(x, byId) ? '' : ' (waits)'}`)
+      // While tasks are the work, they are what shows; an agent with no task of its own keeps its card.
+      const isTasks = showsTasks(row)
+      const taskView: TaskView = { row, history: historyFor(row, v ?? {}), isMainIdle: main === null, agents: allAgents }
+      const loose = isTasks ? looseAgents(cards, tasks) : cards
       const buttons = (
         <Box key="buttons" flexDirection="row" gap={1}>
           {!isPaused && s.stage !== 'closed' && <Button key="pause" label="Pause" onPress={() => act($, () => pause($, 'drain'))} />}
@@ -580,22 +574,26 @@ export function install(on: On): void {
         const fixedRows = 2 + handsOffRows(row, true) + (isPaused ? 1 : 0) + (approve ? 1 : 0) + 1 + barLines.length + waitingRows
         const room = INLINE_ROWS - fixedRows - othersRows
         othersFolded = room < 1
-        const folded = othersFolded ? foldedLine(cx, cards, othersCount) : undefined
-        const lines = folded === undefined ? agentLines(cx, main, cards, room) : []
+        const running = isTasks ? taskLines(taskView, t) : []
+        const folded = othersFolded ? foldedLine(cx, loose, othersCount, running.length) : undefined
+        const lines = folded === undefined ? agentLines(cx, main, loose, room, running) : []
         const rows = fixedRows + (othersFolded ? 0 : othersRows) + lines.length + (folded === undefined ? 0 : 1)
         const tip = rows < INLINE_ROWS && <Text key="tip" dimColor wrap="truncate-end">Full-height side pane: run /tui fullscreen</Text>
-        const header = planHeader(ui, row, accent, e.props.bodyColumns, t, working, true)
+        const header = planHeader(ui, row, accent, e.props.bodyColumns, t, v ?? {}, working, true)
         // The merged count line sits below the buttons, where the lone other-plans line is drawn.
         return [header, approve, ...lines, tip, buttons, folded]
       }
-      const header = planHeader(ui, row, accent, e.props.bodyColumns, t, working)
+      const header = planHeader(ui, row, accent, e.props.bodyColumns, t, v ?? {}, working)
+      const opened = await readTaskFocus($)
+      const task = opened === null ? undefined : tasks.find(x => x.id === opened)
+      if (task !== undefined) return [header, approve, ...taskDetail($, cx, taskView, task)]
 
       return [
         header,
         approve,
-        mainCard($, cx, main, cards, idleSince),
-        ...orderCards(cards).map(c => agentCard($, cx, c)),
-        upNext.length > 0 && <Text key="next" wrap="truncate-end">{`UP NEXT  ${upNext.join(' · ')}`}</Text>,
+        isTasks ? mainLine($, cx, main, idleSince) : mainCard($, cx, main, cards, idleSince),
+        ...(isTasks ? taskList($, cx, taskView) : []),
+        ...orderCards(loose).map(c => agentCard($, cx, c)),
         linearDueLine(ui, row),
         drift.length > 0 && (
           <Box key="drift:box" flexDirection="column">
@@ -613,6 +611,7 @@ export function install(on: On): void {
           <Button key={`tab:${id}`} label={name} variant={shownTab === id ? 'primary' : undefined} onPress={() => act($, async () => {
             await update($, tab, () => id)
             await setFocus($, null)
+            await setTaskFocus($, null)
             void scrollToStart($, PANE)
             if (id === 'records' || id === 'changelog') await fetchRecords($)
             if (id === 'linear') await fetchLinear($)
@@ -720,7 +719,7 @@ export function install(on: On): void {
         ? await planLines(here)
         : driven !== null
           ? focused !== undefined
-            ? laneDetail($, ui, driven, focused, v?.plans.find(r => r.state.slug === focused.slug), e.props.bodyColumns, t)
+            ? laneDetail($, ui, driven, focused, v?.plans.find(r => r.state.slug === focused.slug), e.props.bodyColumns, t, v ?? {})
             : [
               // Inline, the head and the buttons row take two of the seven rows; the lanes get what is left.
               <Box key="run:head" flexDirection="column">

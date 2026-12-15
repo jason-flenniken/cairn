@@ -139,12 +139,12 @@ describe('the bar on every tab (FR-01)', () => {
     })
   }
 
-  test('inline, the level and stage time ride on the existing header line, not a new row', async ($, on) => {
+  test('inline, the level rides on the existing header line, not a new row', async ($, on) => {
     world(on, { rows: [withLevel(row(BUILD_2_OF_3, WT), 'polished', 'Polished', { execute: 12 * 60_000 })] })
     await start($, WT)
     const ui = await mountAs($, { placement: 'inline' })
     const line = (await ui.findAll({ type: 'Text' })).map((t: El) => textOf(t)).find((t: string) => t.startsWith('Acme Storefront'))
-    expect(line).toMatch(/ · Polished · 12m$/)
+    expect(line).toMatch(/ · Polished$/)
     await ui.unmount()
   })
 

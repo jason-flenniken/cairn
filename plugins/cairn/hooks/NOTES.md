@@ -100,9 +100,18 @@ A hot reload drops the old timer. `session.start` fires again for a changed modu
   - Tests that send a Read/Edit through `$.tool.call` need an `fs.stat` with a `realPath`; the world's has none, so the path guard refuses the call (see `worldWithFiles` in `toolcall.test.tsx`).
 - The pane opens with `columns: 48, rows: 7`; `session.start` has no fullscreen flag, so the open is unasked and the engine seats it only on a wide fullscreen terminal.
 
+## Task cards and times (pane, 0.49.0)
+
+- `tasks.tsx` draws the plan's tasks while they are the work (`showsTasks`: in Build, or whenever a task runs). The main session is then one line (`mainLine`), and an agent has a card only when no running task speaks for it (`looseAgents`). Outside that, Main and the agents are cards as before.
+- An agent is tied to its task by the file name of its brief (`AgentCard.brief`, read from the prompt at `agent.spawn`: `briefs/<task id>-<role>.md`). Ids and roles both hold dashes, so the longest task id that starts it wins. The main session often shortens the task's name in an agent's description, so a name match is only the fallback (agents rebuilt from `$.agent.list()` have no prompt).
+- A task card's time line turns yellow past the 75th percentile of finished tasks of its size (`usualTime`), and says nothing of "usual" with fewer than 8.
+- `estimate.ts` is pure and imports nothing: the CLI bundles it to build the history (`historyOf`, sent once with `status --all --json`), and the pane reads it against the clock (`planRange`). What the old `~2m left` got wrong, and must not come back: a task past its estimate counted as 0 left, the sum was split evenly over the slots (so the longest chain was lost), it learned only from this plan's finished tasks (the short ones finish first), and it stopped at the end of Build.
+- Replay (`cairn status --all --json --full | node scripts/estimate-replay.mjs`), the finished plans of one repo, 2026-12-15: in Build the range held the real time 53% of the time, the middle was off by more than 2x 31% (the old figure 78%); from Check on 50% and 48%. A task's step (in review, merging) was tried as an input and made no difference, so it is not one.
+- `focusTask` (the task shown in full) is declared and read in `tasks.tsx` only, as with `focusLane`.
+
 ## Pinned bar (pane)
 
-- The pane's code is split by concern: `pane.tsx` (registration, tabs, routing, Records, `frame`), `header.tsx` (plan header, status line), `cards.tsx` (agent and main-session cards), `approval.tsx` (approval and read-back cards), `bar.tsx` (bottom bar).
+- The pane's code is split by concern: `pane.tsx` (registration, tabs, routing, Records, `frame`), `header.tsx` (plan header, status line), `tasks.tsx` (task cards and one task in full), `cards.tsx` (agent and main-session cards), `approval.tsx` (approval and read-back cards), `bar.tsx` (bottom bar).
 - The engine owns the docked body's window (`e.props.scroll = { offset, bodyRows }`). The bar is a `position: 'absolute'` Box at `top = offset + bodyRows - barRows`, as the last child of the tab's root.
   - The root gets `paddingBottom` of the bar's rows plus one blank row, so the last content row clears the bar at the end of the scroll.
   - The root also gets `minHeight = bodyRows`, so on a short tab the bar still sits at the bottom.
@@ -118,7 +127,7 @@ A hot reload drops the old timer. `session.start` fires again for a changed modu
 
 ## Header and merged plans (pane)
 
-- In Build the header shows the CLI's `stepText` after the phase text (`Build · phase 2 of 3 · wrapping up phase`, `· asking`); after Build it shows the step as before (`lateTail`). Without a step the Build header is unchanged.
+- In Build the header shows the CLI's `stepText` after the stage (`Build · wrapping up phase`, `· asking`); after Build it shows the step as before (`lateTail`). The bar line counts merged tasks; the dim line under it (docked only) is the stage's time and the range to the pull request. The stage's time comes from the CLI's `timing` and counts on from `view.readAt`, so it does not stand still between reads.
 - `prLabel` and `ticketsDue` on a plan row come from the CLI. `prLabel` is how the pull request stands in words; the header, lanes and bar show it as given. `ticketsDue` (`merged`, `closed` or `reopened`) means that happened on GitHub and the plan's Linear tickets have not been checked since. When the session's stored plan (`lastOwnPlan`, kept per session id, closed or not: a plan closes before its pull request merges) has it, the poll's refresh calls `wakeMerged`, which tells the chat through `wakeChat` to run `cairn next` in the worktree, once per repo, plan and outcome (memory, and `$.store` key `merged-told:<git common dir>:<slug>:<outcome>` across a reload). Never the shown plan's fallback guess (the only plan not closed), which can be another session's. While that stored plan's PR is open (`prOpen`), it is re-read every 30 s even when no watched file changed, since a merge on GitHub changes none.
 - A refused approval for missing proof: on the menu path the note tells the model the session likely runs an outdated cairn (restart, ask the menu again, no terminal); a pane press or `/cairn-approve` gets a user-worded toast instead.
 
