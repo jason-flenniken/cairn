@@ -78,6 +78,21 @@ test('a config that does not parse leaves the list of plans readable', () => {
   }
 });
 
+test('one plan whose own config does not parse says so on its row; the others still list', () => {
+  const wt = (run(['status', '--all'], repo).data!.plans as { state: { slug: string }; worktree: string }[]).find((p) => p.state.slug === 'open-plan')!.worktree;
+  const file = join(wt, '.cairn/config.json');
+  const good = readFileSync(file, 'utf8');
+  writeFileSync(file, '<<<<<<< HEAD\n{}');
+  try {
+    const rows = status().plans as (Row & { readyError?: string })[];
+    assert.ok(rows.length >= 6);
+    assert.match(rows.find((p) => p.state.slug === 'open-plan')!.readyError!, /not valid JSON/);
+    assert.equal(rows.find((p) => p.state.slug === 'done-0')!.readyError, undefined);
+  } finally {
+    writeFileSync(file, good);
+  }
+});
+
 test('readingOnce asks git each question once, and only while it runs', () => {
   const head = () => git(['rev-parse', 'HEAD'], repo);
   const first = head();

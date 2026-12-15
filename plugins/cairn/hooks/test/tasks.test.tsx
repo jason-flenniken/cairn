@@ -2,7 +2,9 @@
 // the time to the pull request, and one task in full after a press.
 import { describe, expect, test } from 'claude-code/testing'
 import { briefOf } from '../mod/activity.ts'
+import { topBorder } from '../mod/cards.tsx'
 import { taskOfAgent } from '../mod/tasks.tsx'
+import { cells } from '../mod/util.ts'
 import { drawn, mount, mountAs, NOW, plan, row, start, SURFACES, task, world, WT } from './world.tsx'
 
 const MIN = 60_000
@@ -145,7 +147,8 @@ describe('the Now tab while building', () => {
   const ASIDE = [
     task('a', 'Cart', { status: 'in_progress', substep: 'implementing', startedAt: ago(5) }),
     task('b', 'Payments', { status: 'in_progress', substep: 'blocked', startedAt: ago(200) }),
-    task('c', 'Receipts', { blockedBy: ['b'] }),
+    // It waits on the running task too: the one set aside is why it is left out.
+    task('c', 'Receipts', { blockedBy: ['a', 'b'] }),
   ]
 
   test('a task set aside is a line, not a running card, and what waits on it is left out', async ($, on) => {
@@ -346,4 +349,9 @@ describe('one task in full', () => {
     expect(await drawn(ui)).not.toContain('WAITS ON')
     await ui.unmount()
   })
+})
+
+test('a name in wide characters keeps a card to its width', () => {
+  expect(cells('日本語')).toBe(6)
+  expect(cells(topBorder('日本語のとても長いタスクの名前をここに書きます', 46, 'SAV-1'))).toBe(46)
 })

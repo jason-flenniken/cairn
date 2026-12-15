@@ -12928,8 +12928,14 @@ function foundationalSafe(s, pc) {
   }
 }
 function readyRow(r, ctx) {
-  const pc = r.worktree ? { ctx, plan: { slug: r.state.slug, worktree: r.worktree, dir: r.dir }, cfg: loadConfig(r.worktree, ctx.mainRoot) } : void 0;
-  const { ready, error } = pc ? readyCheck(pc) : {};
+  let pc;
+  let unread;
+  try {
+    pc = r.worktree ? { ctx, plan: { slug: r.state.slug, worktree: r.worktree, dir: r.dir }, cfg: loadConfig(r.worktree, ctx.mainRoot) } : void 0;
+  } catch (e) {
+    unread = e.message;
+  }
+  const { ready, error } = pc ? readyCheck(pc) : { ready: void 0, error: unread };
   const st = r.state.step;
   const asked = st !== void 0 && st.stage === r.state.stage && (st.name === "approving" || st.name === "asking");
   return { ready, ...error ? { readyError: error } : {}, needsUser: ready !== void 0 || asked, ...pc ? { maxParallel: pc.cfg.maxParallel } : {} };

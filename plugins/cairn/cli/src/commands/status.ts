@@ -144,8 +144,15 @@ function foundationalSafe(s: State, pc: PlanCtx): boolean {
  * listing) offer exactly the stops the approval accepts. `readyError` says why the check itself failed.
  */
 function readyRow(r: { state: State; worktree?: string; dir: string }, ctx: Ctx) {
-  const pc: PlanCtx | undefined = r.worktree ? { ctx, plan: { slug: r.state.slug, worktree: r.worktree, dir: r.dir }, cfg: loadConfig(r.worktree, ctx.mainRoot) } : undefined;
-  const { ready, error } = pc ? readyCheck(pc) : {};
+  let pc: PlanCtx | undefined;
+  let unread: string | undefined;
+  try {
+    pc = r.worktree ? { ctx, plan: { slug: r.state.slug, worktree: r.worktree, dir: r.dir }, cfg: loadConfig(r.worktree, ctx.mainRoot) } : undefined;
+  } catch (e) {
+    // One plan's unreadable config says so on its own row; the other plans still list.
+    unread = (e as Error).message;
+  }
+  const { ready, error } = pc ? readyCheck(pc) : { ready: undefined, error: unread };
   const st = r.state.step;
   const asked = st !== undefined && st.stage === r.state.stage && (st.name === 'approving' || st.name === 'asking');
   return { ready, ...(error ? { readyError: error } : {}), needsUser: ready !== undefined || asked, ...(pc ? { maxParallel: pc.cfg.maxParallel } : {}) };

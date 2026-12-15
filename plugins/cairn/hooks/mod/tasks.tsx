@@ -188,10 +188,14 @@ function waitsOn(v: TaskView, t: Task): string[] {
   return phase === undefined ? [] : [clean(phase.name ?? 'an earlier phase')]
 }
 
-function waitsText(v: TaskView, t: Task, isLeftOut: boolean): string {
+function waitsText(v: TaskView, t: Task, out: ReadonlySet<string>): string {
+  if (out.has(t.id ?? '')) {
+    // The blocker that will not be built is the reason, whatever else it also waits on.
+    const missing = tasksOf(v.row.state).find(x => out.has(x.id ?? '') && blockersOf(t).includes(x.id ?? ''))
+    return `left out: needs ${missing === undefined ? 'a task set aside' : nameOf(missing)}`
+  }
   const [first, ...more] = waitsOn(v, t)
-  if (first === undefined) return 'next'
-  return isLeftOut ? `left out: needs ${first}` : `waits on ${first}${more.length > 0 ? ` +${more.length}` : ''}`
+  return first === undefined ? 'next' : `waits on ${first}${more.length > 0 ? ` +${more.length}` : ''}`
 }
 
 /** `1 fix  15m`: how a merged task went. */
@@ -215,7 +219,7 @@ export function taskList($: EngineInterface, cx: CardContext, v: TaskView) {
     ...running.map(t => taskCard($, cx, v, t)),
     waiting.length + aside.length + done.length > 0 && (
       <Box key="tasks" flexDirection="column">
-        {waiting.map(t => taskRow($, cx, t, { text: '○ ', isDim: true }, waitsText(v, t, out.has(t.id ?? ''))))}
+        {waiting.map(t => taskRow($, cx, t, { text: '○ ', isDim: true }, waitsText(v, t, out)))}
         {aside.map(t => taskRow($, cx, t, { text: '✗ ', color: STATUS_COLOR.failed }, 'set aside'))}
         {done.map(t => taskRow($, cx, t, { text: '✓ ', color: STATUS_COLOR.completed }, doneText(v, t)))}
       </Box>
