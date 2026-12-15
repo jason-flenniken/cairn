@@ -16654,6 +16654,7 @@ function launch(ctx, arg, run3, opts) {
   if (isNew && !rowsOf(ctx).some((x) => x.state.slug === plan2.slug && x.worktree)) {
     started = `${start(ctx, plan2.slug, r.slug).message.split("\n")[0]}
 `;
+    ctx = context(ctx.cwd);
     r = load(ctx, r.slug);
     v = view(ctx, r);
   }

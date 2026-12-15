@@ -581,6 +581,8 @@ function launch(ctx: Ctx, arg: string | undefined, run: string | undefined, opts
   let started = '';
   if (isNew && !rowsOf(ctx).some((x) => x.state.slug === plan.slug && x.worktree)) {
     started = `${start(ctx, plan.slug, r.slug).message.split('\n')[0]}\n`;
+    // `ctx` listed the worktrees before this one was made.
+    ctx = context(ctx.cwd);
     r = load(ctx, r.slug);
     v = view(ctx, r);
   }
