@@ -207,6 +207,25 @@ const suggestionCounts = (s: State, open: number, hardening: number) => ({ logge
 /** A `status --all` row's state: the pane reads its log, so the log stays; the follow-ups and the outbox payloads go. */
 const slimRow = (s: State): State => slimState(s, true);
 
+/** How long a closed plan's row keeps its log: the session that closed it still shows its history. */
+const CLOSED_LOG_MS = 24 * 60 * 60_000;
+
+/**
+ * A closed plan's row. Closed plans only pile up, and Claude Code cuts what a mod's process prints at 4 MiB, so a row
+ * carries what the list and the pane show of one and no more: its tasks by name, and its log only while `keepLog`.
+ */
+const closedRow = (s: State, keepLog: boolean) => ({
+  schema: s.schema, slug: s.slug, title: s.title, track: s.track, level: s.level, cairnVersion: s.cairnVersion,
+  branch: s.branch, base: s.base, target: s.target, created: s.created, updated: s.updated, stage: s.stage, paused: s.paused,
+  approvals: s.approvals, milestone: s.milestone, pullRequest: s.pullRequest, notDone: s.notDone, step: s.step,
+  phases: s.phases.map((p) => ({ id: p.id, name: p.name, status: p.status, tasks: p.tasks.map((t) => ({ id: t.id, name: t.name, status: t.status })) })),
+  ...(keepLog ? { log: s.log } : {}),
+});
+
+/** A row's state as `status --all --json` prints it. Unchecked tickets are no reason to keep a log: a repo can leave every plan's unchecked. */
+const rowState = (s: State, prOpen: boolean) =>
+  s.stage === 'closed' ? closedRow(s, prOpen || Date.now() - Date.parse(s.updated) < CLOSED_LOG_MS) : slimRow(s);
+
 export const cmdStatus = (ctx: Ctx, opts: Opts): Result => readingOnce(() => statusOf(ctx, opts));
 
 function statusOf(ctx: Ctx, opts: Opts): Result {
@@ -227,7 +246,7 @@ function statusOf(ctx: Ctx, opts: Opts): Result {
     const openSuggestions = openSuggestionCount(ctx);
     const check = unsettledText(due);
     const history = historyByLevel(rows, ctx);
-    return { message: `${active.length} active plan(s).\n${lines.join('\n')}${check ? `\n${check} Follow: ${procedurePath('linear-settle')}` : ''}`, data: { plans: shown.map((r) => ({ ...r, state: opts.full ? r.state : slimRow(r.state), next: nextFor(r.state), stepText: stepText(r.state), level: levelOf(r.state), levelLabel: levelLabel(r.state), timing: stageTimes(r.state), ...linearRowFields(r.state), openSuggestions, ...(r.state.stage === 'closed' ? {} : { reviewed: reviewedTasks(r.state) }), ...readyRow(r, ctx) })), ...(history ? { history } : {}), modActive: modIsActive(ctx), openSuggestions, ...settleData(due) } };
+    return { message: `${active.length} active plan(s).\n${lines.join('\n')}${check ? `\n${check} Follow: ${procedurePath('linear-settle')}` : ''}`, data: { plans: shown.map((r) => ({ ...r, state: opts.full ? r.state : rowState(r.state, r.prOpen), next: nextFor(r.state), stepText: stepText(r.state), level: levelOf(r.state), levelLabel: levelLabel(r.state), timing: stageTimes(r.state), ...linearRowFields(r.state), openSuggestions, ...(r.state.stage === 'closed' ? {} : { reviewed: reviewedTasks(r.state) }), ...readyRow(r, ctx) })), ...(history ? { history } : {}), modActive: modIsActive(ctx), openSuggestions, ...settleData(due) } };
   }
   const pc = planCtx(ctx);
   const s = loadState(pc.plan.dir);

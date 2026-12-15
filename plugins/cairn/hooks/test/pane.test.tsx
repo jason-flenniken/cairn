@@ -491,6 +491,27 @@ describe('polling (FR-10, NFR-01)', () => {
     await ui.unmount()
   })
 
+  test('a list cut short says the pane is out of date, once, and the next good read clears it', async ($, on) => {
+    const { w, clock } = world(on, { rows: [row(plan({ stage: 'discover' }), WT)] })
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    w.isCut = true
+    w.mtimes.set(STATE, 2)
+    await clock.advance(2_000)
+    expect(await drawn(ui)).not.toContain('Out of date')
+    await clock.advance(2_000)
+    expect(await drawn(ui)).toContain('Out of date: the list of plans is too long to read. Showing ')
+    w.mtimes.set(STATE, 3)
+    await clock.advance(2_000)
+    await clock.advance(2_000)
+    expect(w.toasts.filter(x => x.includes('out of date'))).toHaveLength(1)
+    w.isCut = false
+    w.mtimes.set(STATE, 4)
+    await clock.advance(2_000)
+    expect(await drawn(ui)).not.toContain('Out of date')
+    await ui.unmount()
+  })
+
   test('a new plan worktree is noticed through the worktrees folder', async ($, on) => {
     const { w, clock } = world(on, { cwd: MAIN, rows: [row(plan(), WT)] })
     w.mtimes.set('/repo/.git/worktrees', 1)

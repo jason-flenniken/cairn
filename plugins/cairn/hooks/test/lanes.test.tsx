@@ -47,6 +47,27 @@ describe('a session that drives a milestone run', () => {
     await ui.unmount()
   })
 
+  test('its run is read again while the list of plans cannot be, and the pane says the plans are out of date', async ($, on) => {
+    const { w, clock } = world(on, { cwd: MAIN, rows: [] })
+    // Nothing runs yet, so only a change of file has the run read again.
+    const idle = { ...RUN, approved: false, lanes: RUN.lanes.map(l => ({ ...l, where: 'canStart' })) }
+    w.milestone = idle
+    await start($, MAIN)
+    await $.tool.call({ tool: 'Bash', command: 'cairn milestone next --json' })
+    await clock.advance(2_000)
+    const ui = await mount($, 'terminal')
+    expect(await drawn(ui)).toContain('brief not approved')
+    w.isCut = true
+    w.milestone = { ...idle, approved: true }
+    w.mtimes.set('/repo/.git/cairn/milestones/m1.json', 2)
+    await clock.advance(2_000)
+    await clock.advance(2_000)
+    const text = await drawn(ui)
+    expect(text).not.toContain('brief not approved')
+    expect(text).toContain('Out of date: ')
+    await ui.unmount()
+  })
+
   test('opens on Plans: the run\'s progress, then its plans, each led by its Linear key, none taken as its own', async ($, on) => {
     await driving($, on)
     const ui = await mount($, 'terminal')

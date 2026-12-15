@@ -47,6 +47,9 @@ const run = atom({ plugin: 'cairn', key: 'run' } as const, null as CairnMileston
 // The other runs with a plan under way, read only while the Plans tab shows.
 const otherRuns = atom({ plugin: 'cairn', key: 'otherRuns' } as const, null as { at: number; list: CairnMilestoneRun[] } | null)
 
+// Why the plans could not be read again, so an old view is never shown as if it were now; null after a good read.
+const readNote = atom({ plugin: 'cairn', key: 'readNote' } as const, null as string | null)
+
 const PANE = 'cairn'
 const PANE_PREF = 'pane'
 const EVERY_MS = 2_000
@@ -90,11 +93,16 @@ let common: string | undefined
 let seen: string | undefined
 let isRetrying = false
 let isPolling = false
+// Why the last read of the plans failed; undefined after a good one.
+let readFailure: string | undefined
 
 /** Every plan from the CLI with what the finished ones say about times, or undefined when the read failed. */
 async function readPlans($: EngineInterface): Promise<Pick<CairnView, 'plans' | 'history'> | undefined> {
   const r = await cairn($, ['status', '--all', '--json'], quick).catch(() => undefined)
-  if (r?.exitCode !== 0 || r.json?.ok !== true || !Array.isArray(r.json.plans)) return undefined
+  if (r?.exitCode !== 0 || r.json?.ok !== true || !Array.isArray(r.json.plans)) {
+    readFailure = r?.isCut === true ? 'the list of plans is too long to read' : 'reading the plans failed'
+    return undefined
+  }
   const history = r.json.history
   return { plans: list<CairnPlanRow>(r.json.plans).filter(p => typeof p.state?.slug === 'string'), ...(typeof history === 'object' && history !== null ? { history } : {}) }
 }
@@ -286,13 +294,23 @@ async function wakeMerged($: EngineInterface, v: CairnView): Promise<void> {
 /** Re-reads every plan into the view; false, keeping the last good view, when the read failed. */
 async function refresh($: EngineInterface): Promise<boolean> {
   const found = await readPlans($)
-  if (found === undefined) return false
+  if (found === undefined) {
+    // The run is a read of its own: the plans failing does not hold it back.
+    void once('run', () => fetchRun($))
+    return false
+  }
   const { plans } = found
   // The CLI skips a state.json it cannot parse, so a live plan gone while its file is there was read mid-write.
   for (const old of (await read($, view))?.plans ?? []) {
     if (!old.worktree || plans.some(p => p.state.slug === old.state.slug)) continue
-    if (await $.fs.stat(stateFile(old)).then(() => true, () => false)) return false
+    if (await $.fs.stat(stateFile(old)).then(() => true, () => false)) {
+      readFailure = `${clean(old.state.title ?? old.state.slug)} could not be read`
+      void once('run', () => fetchRun($))
+      return false
+    }
   }
+  readFailure = undefined
+  if ((await read($, readNote)) !== null) await update($, readNote, () => null)
   // The session's own plan only: with several plans running, a guess would show (and approve) another session's.
   const next: CairnView = { ...found, here: await ownPlan($, plans), readAt: await $.clock.now() }
   await update($, view, () => next)
@@ -310,6 +328,15 @@ async function refresh($: EngineInterface): Promise<boolean> {
   if (shown === 'records' || shown === 'changelog') await fetchRecords($)
   if (shown === 'linear' && isSetUp) await fetchLinear($)
   return true
+}
+
+/** Two reads failed in a row: the pane says so, and a toast says it once, until a read works again. */
+async function tellFailure($: EngineInterface): Promise<void> {
+  const why = readFailure
+  const told = await read($, readNote)
+  if (why === undefined || told === why) return
+  if (told === null) $.ui.toast(`cairn: ${why}, so the pane is out of date.`)
+  await update($, readNote, () => why)
 }
 
 /** One poll: stats only, and one read when something changed. A failed read is retried once, next poll. */
@@ -371,7 +398,10 @@ async function poll($: EngineInterface): Promise<void> {
       seen = after.join('\n') === before.join('\n') ? stamp : await signature($, after)
     } else {
       // Twice failed: wait for the next change rather than run the CLI every poll.
-      if (isRetrying) seen = stamp
+      if (isRetrying) {
+        seen = stamp
+        await tellFailure($)
+      }
       isRetrying = !isRetrying
     }
   } finally {
@@ -670,11 +700,19 @@ export function install(on: On): void {
     }
 
     // Wrapped: with Linear, the six tabs are wider than the docked pane.
-    const tabs = (
+    const tabRow = (
       <Box key="tabs" flexDirection="row" flexWrap="wrap" columnGap={1}>
         {(isLinear ? [...TABS, LINEAR_TAB] : TABS).map(([id, name]) => (
           <Button key={`tab:${id}`} label={name} variant={shownTab === id ? 'primary' : undefined} onPress={() => act($, () => showTab($, id))} />
         ))}
+      </Box>
+    )
+
+    const failed = await read($, readNote)
+    const tabs = failed === null ? tabRow : (
+      <Box key="tabs:noted" flexDirection="column">
+        {tabRow}
+        <Text key="readNote" color="yellow" wrap="wrap">{`Out of date: ${failed}.${v?.readAt === undefined ? '' : ` Showing ${stampOf(v.readAt, t)}.`}`}</Text>
       </Box>
     )
 
