@@ -11,6 +11,9 @@ export type CairnRun = {
   isCut?: boolean
 }
 
+/** How an approval of plan `slug` went, for the pane's card: `text` says why it was not recorded. */
+export type CairnApproveNote = { slug: string; state: 'recording' | 'recorded' | 'failed'; text?: string }
+
 /** A plan's state.json as the pane reads it: the fields it draws, each possibly absent in an old plan. */
 export type CairnPlanState = {
   slug: string
@@ -344,6 +347,8 @@ declare module 'claude-code' {
       git: CairnGit | null
       /** The read-back question open in the chat; null while none is. */
       readBack: CairnReadBack | null
+      /** How the last approval went; null while there is nothing to say. */
+      approveNote: CairnApproveNote | null
       /** The plan this session works on, under the session id it was set for; null until one is. Kept in $.store too. */
       ownPlan: { key: string; slug: string } | null
       /** The Records tab's list; null until first loaded. */

@@ -2,14 +2,18 @@
 // the CLI lives only here, in memory; only its SHA-256 is on disk, and each use spends it.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, ProcessRunInit } from 'claude-code'
-import type { CairnReadBack, CairnRun } from '../../types/index.d.ts'
+import type { CairnApproveNote, CairnReadBack, CairnRun, CairnView } from '../../types/index.d.ts'
 import { cairn } from './cli.ts'
+import { IDLE_MS } from './coldwake.ts'
 import { commonDir } from './heartbeat.ts'
 import { claimPlan, claimRun, hereSlug, isInferred, namedPlan, ownPlan, ownRun, releaseRun } from './own.ts'
 import { wakeChat } from './pause.ts'
+import { readFor } from './rows.ts'
 import { pluginVersion } from './util.ts'
 
 export type Kind = 'prd'
+/** A plan's name as the CLI makes it. */
+export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 /** `milestone`: the tag approves a milestone run's brief, and `slug` is the run's. */
 export type Tag = { kind?: Kind; slug: string; question: string; level?: true; milestone?: true }
 export const LEVELS = ['mvp', 'standard', 'polished'] as const
@@ -31,6 +35,12 @@ const READBACK_TAG = /\[cairn:readback ([^\s\]]+)\]/
 // How long a child may run: quick reads, and the commands that hold the secret.
 const QUICK_MS = 60_000
 const CLI_MS = 10 * 60_000
+/**
+ * How long the PRD question stays open. Its answer sends the whole conversation again, which is cheap only while the
+ * prompt cache lasts (about an hour), so the question closes before that.
+ */
+export const ASK_MS = IDLE_MS - 10 * 60_000
+export const NO_ANSWER = 'No answer yet'
 
 /** The cairn tags in a dialog's questions, each with the question text its answer is keyed by. */
 export function parseTags(questions: readonly { question?: unknown }[]): Tag[] {
@@ -62,6 +72,28 @@ type Asked = { question?: unknown; options?: readonly { label?: unknown }[]; mul
 
 // The read-back question open in the chat, which the pane shows while it is open; null otherwise.
 const readBack = atom({ plugin: 'cairn', key: 'readBack' } as const, null as CairnReadBack | null)
+
+// The pane's view atom (same key as pane.tsx's), read for the plan this session works on.
+const view = atom({ plugin: 'cairn', key: 'view' } as const, null as CairnView | null)
+
+// How the last approval went, for the pane's card; null while there is nothing to say.
+const approveNote = atom({ plugin: 'cairn', key: 'approveNote' } as const, null as CairnApproveNote | null)
+
+/** How the last approval of `slug` went, for its card. */
+export async function readApproveNote($: EngineInterface, slug: string): Promise<CairnApproveNote | undefined> {
+  const note = await read($, approveNote)
+  return note?.slug === slug ? note : undefined
+}
+
+/**
+ * The plans were read again: a recorded approval has nothing more to say, and a failed one only while its plan still
+ * waits. `waiting` is the session's plan when its approval still waits.
+ */
+export async function settleApproveNote($: EngineInterface, waiting: string | undefined): Promise<void> {
+  const note = await read($, approveNote)
+  if (note === null || note.state === 'recording' || (note.state === 'failed' && note.slug === waiting)) return
+  await update($, approveNote, () => null)
+}
 
 /** The open read-back question, for the pane. */
 export function readReadBack($: EngineInterface): Promise<CairnReadBack | null> {
@@ -134,9 +166,9 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 export type PlanState = { slug?: string; stage?: string; milestone?: string; approvals?: Record<string, unknown> }
 type PlanRow = { state?: PlanState; worktree?: string; ready?: { kind?: string }; readyError?: string }
 
-/** Every plan, from `cairn status --all --json` run where the session is. */
-async function planRows($: EngineInterface): Promise<PlanRow[]> {
-  return (await cairn($, ['status', '--all', '--json'], quick)).json?.plans ?? []
+/** The plans to look `slugs` up in (`readFor`), or why they could not be read. */
+async function planRows($: EngineInterface, slugs: readonly string[] = []): Promise<{ rows: PlanRow[]; why?: undefined } | { rows?: undefined; why: string }> {
+  return (await readFor($, slugs)) as { rows: PlanRow[] } | { why: string }
 }
 
 /** Why this session may not act on plan `slug`: it is not the session's own plan. Undefined when it is. */
@@ -160,7 +192,7 @@ function isApproved(rows: PlanRow[], slug: string, kind: Kind): boolean {
 // Open tagged dialogs, by `${kind} ${slug}`: each entry is told when its stop is approved from elsewhere.
 const watchers = new Map<string, Set<() => void>>()
 
-// AskUserQuestion dialogs open now. One dialog shows at a time, so a confirm asked meanwhile waits until they close.
+// AskUserQuestion dialogs open now: the plan's active time stops while one waits on the person.
 let openDialogs = 0
 
 export const isDialogOpen = () => openDialogs > 0
@@ -178,12 +210,27 @@ function fireApproved(kind: Kind, slug: string): void {
  * the menu answer, the pane's Approve button and /cairn-approve. Each attempt gets its own one-time secret.
  * Only a stop the CLI reports ready is approved. A stop already approved says nothing (undefined), so a second pass is silent.
  * `from` names where an approval came from when it was not the chat's own menu answer ("the pane", "/cairn-approve"):
- * the chat is not waiting on those, so a recorded approval then sends it a message to carry on.
+ * the person reads the outcome then, not the model. With `wakes`, the chat is not waiting on the approval, so a
+ * recorded one sends it a message to carry on.
+ * The pane's card says how it goes, and keeps the reason when nothing was recorded.
  */
-export async function approveAs($: EngineInterface, slug: string, asked: Kind, from?: string): Promise<string | undefined> {
-  const rows = await planRows($)
+export async function approveAs($: EngineInterface, slug: string, asked: Kind, from?: string, wakes = from !== undefined): Promise<string | undefined> {
+  await update($, approveNote, () => ({ slug, state: 'recording' as const }))
+  const said = await approveNow($, slug, asked, from, wakes).catch((err: unknown) => `cairn: ${slug} ${asked} approval failed: ${message(err)}`)
+  await update($, approveNote, () => (isRecorded(slug, said) ? { slug, state: 'recorded' as const } : { slug, state: 'failed' as const, text: said }))
+  return said
+}
+
+/** True for what `approveAs` answers when the approval is on record: nothing (it was already), or the CLI's own line. Its refusals use other prefixes. */
+export const isRecorded = (slug: string, said: string | undefined): boolean => said === undefined || said.startsWith(`cairn: ${slug}: `)
+
+async function approveNow($: EngineInterface, slug: string, asked: Kind, from: string | undefined, wakes: boolean): Promise<string | undefined> {
+  const { rows, why } = await planRows($, [slug])
+  if (rows === undefined) return `cairn: ${why}, so nothing was approved.`
   const row = rows.find(p => p.state?.slug === slug)
   if (row?.state === undefined) return `cairn: no plan "${slug}", so nothing was approved.`
+  // The name goes into a message for the chat and onto the card: only a plain one, so nothing else can ride in it.
+  if (!SLUG.test(slug)) return 'cairn: the plan name is not a plain slug, so nothing was approved.'
   const kind = asked
   const other = await notOwn($, rows, slug, `the ${kind} approval`)
   if (other !== undefined) return other
@@ -202,7 +249,7 @@ export async function approveAs($: EngineInterface, slug: string, asked: Kind, f
   if (ran.exitCode !== 0) {
     // A menu answer and a pane press on one stop both pass the ready check; the one that lands second is refused
     // although the stop is approved. That is not a refusal to report.
-    if (isApproved(await planRows($).catch(() => []), slug, kind)) {
+    if (isApproved((await planRows($, [slug])).rows ?? [], slug, kind)) {
       fireApproved(kind, slug)
       return undefined
     }
@@ -216,7 +263,7 @@ export async function approveAs($: EngineInterface, slug: string, asked: Kind, f
     return `cairn: ${slug} ${kind} approval refused: ${said}`
   }
   fireApproved(kind, slug)
-  if (from !== undefined) {
+  if (wakes) {
     wakeChat($, `cairn: the PRD approval for ${slug} is recorded (from ${from}). Continue the plan: run cairn next in its worktree.`)
   }
   return `cairn: ${slug}: ${said}`
@@ -227,7 +274,8 @@ export async function approveAs($: EngineInterface, slug: string, asked: Kind, f
  * The CLI decides what is allowed (no lower once a task started, not while paused, not at ship); its refusal is the answer.
  */
 export async function levelAs($: EngineInterface, slug: string, level: Level): Promise<string> {
-  const rows = await planRows($)
+  const { rows, why } = await planRows($, [slug])
+  if (rows === undefined) return `cairn: ${why}, so the level was not changed.`
   const row = rows.find(p => p.state?.slug === slug)
   if (row?.state === undefined) return `cairn: no plan "${slug}", so the level was not changed.`
   const other = await notOwn($, rows, slug, 'the level change')
@@ -281,7 +329,7 @@ async function runOfCommand($: EngineInterface, command: string): Promise<string
 async function bindFromCommand($: EngineInterface, command: string): Promise<void> {
   if (MILESTONE_CMD.test(command)) {
     // A session in a plan's worktree runs that plan, never the run: a plan's own session may look at its run.
-    if (hereSlug(await planRows($), await $.session.cwd().catch(() => '')) !== undefined) return
+    if (hereSlug((await planRows($)).rows ?? [], await $.session.cwd().catch(() => '')) !== undefined) return
     const run = await runOfCommand($, command)
     if (run !== undefined) await claimRun($, run)
     return
@@ -290,13 +338,31 @@ async function bindFromCommand($: EngineInterface, command: string): Promise<voi
   // how the session got its plan: no status read for it otherwise.
   const isHere = !command.includes('/')
   if (isHere && !(await isInferred($)) && (await ownRun($)) === undefined) return
-  const rows = await planRows($)
+  const { rows } = await planRows($)
+  if (rows === undefined) return
   const slug = isHere ? hereSlug(rows, await $.session.cwd().catch(() => '')) : namedPlan(rows, command)
   if (slug === undefined) return
   // A plan outside the run the session drives ends that drive: the session has moved on to its own plan.
   const run = await ownRun($)
   if (run !== undefined && rows.find(r => r.state?.slug === slug)?.state?.milestone !== run) await releaseRun($)
   await claimPlan($, slug, rows)
+}
+
+// The whole message is an approval and nothing else: "approve, but change X" is not one.
+const TYPED_APPROVAL = /^\s*(approve|approved|lgtm)[.!]?\s*$/i
+
+/**
+ * A message the person typed that only says "approve" while this session's plan waits on its PRD is the approval:
+ * it is recorded before the message goes on, so no menu has to ask again. The message itself carries the chat on.
+ */
+export async function approveTyped($: EngineInterface, text: string): Promise<void> {
+  if (!TYPED_APPROVAL.test(text)) return
+  const v = await read($, view)
+  const slug = v?.here
+  const ready = v?.plans.find(p => p.state.slug === slug)?.ready
+  if (slug === undefined || ready === undefined) return
+  const said = await approveAs($, slug, ready.kind, 'your message', false)
+  if (said !== undefined) $.ui.toast(said)
 }
 
 export function install(on: On): void {
@@ -315,10 +381,13 @@ export function install(on: On): void {
     // now, or while the dialog is open (the pane button or /cairn-approve). This reports an approval that
     // exists; it records none. A subagent's, an untagged or a mixed dialog is left alone.
     let early: Promise<void> | undefined
+    // The same question closes by itself after ASK_MS, with nothing approved.
+    let late: Promise<void> | undefined
+    let closing: { cancel: () => void } | undefined
     let stopWatching = () => {}
     const answeredEarly = () => ({ result: { questions: e.questions, answers: Object.fromEntries(asked.map(t => [t.question, ALREADY_APPROVED])) } as never })
     const asked = e.agentId === undefined ? parseTags(e.questions) : []
-    const rows = asked.length > 0 ? await planRows($).catch(() => undefined) : undefined
+    const rows = asked.length > 0 ? (await planRows($, asked.filter(t => !t.milestone).map(t => t.slug))).rows : undefined
     // A session with no plan of its own yet takes the plan its first tagged question names, before it shows,
     // so the pane shows that plan's stop while the question is open.
     // A plan of a run is approved by its brief, never by a PRD question: asking one ends any drive of a run.
@@ -360,13 +429,18 @@ export function install(on: On): void {
           pressReadBack = mine
         })
     if (rb !== undefined) await update($, readBack, () => rb)
+    if (early !== undefined) {
+      late = new Promise<void>(resolve => {
+        closing = $.clock.after(ASK_MS, resolve)
+      })
+    }
     // Answers the model wrote into its own call are not the user's: read them before the dialog runs.
     const prefilled = { ...(e as { answers?: Record<string, unknown> }).answers }
     let ran: Awaited<ReturnType<typeof next>>
     openDialogs++
     try {
       const shown = next(e)
-      const elsewhere = [early?.then(() => ({ by: 'approval' }) as const), pressed?.then(label => ({ by: 'press', label }) as const)]
+      const elsewhere = [early?.then(() => ({ by: 'approval' }) as const), late?.then(() => ({ by: 'time' }) as const), pressed?.then(label => ({ by: 'press', label }) as const)]
         .filter(p => p !== undefined)
       if (elsewhere.length === 0) ran = await shown
       else {
@@ -378,17 +452,24 @@ export function install(on: On): void {
           // The dialog is still open under its question: say where the answer came from. A dialog that has
           // already closed refuses the line; that is no reason to fail the answer.
           try {
-            await $.ui.toast(won.by === 'approval' ? 'Approved in the pane' : 'Answered in the pane')
+            await $.ui.toast(won.by === 'approval' ? 'Approved in the pane' : won.by === 'press' ? 'Answered in the pane' : 'cairn: the PRD question closed with no answer. Approve in the pane, or reply "approve", when you are ready.')
           } catch {
             // The question closed first; the answer below still stands.
           }
           if (won.by === 'approval') return answeredEarly()
+          if (won.by === 'time') {
+            return {
+              result: { questions: e.questions, answers: Object.fromEntries(asked.map(t => [t.question, NO_ANSWER])) } as never,
+              context: asked.map(t => `cairn: ${t.slug} ${t.kind} not approved: nobody answered for ${ASK_MS / 60_000} minutes, so the question was closed. The pane's Approve button still works.`),
+            }
+          }
           return { result: { questions: e.questions, answers: { [(rb as CairnReadBack).question]: won.label } } as never }
         }
         ran = won
       }
     } finally {
       openDialogs--
+      closing?.cancel()
       stopWatching()
       if (rb !== undefined) {
         if (pressReadBack === mine) pressReadBack = undefined

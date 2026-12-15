@@ -119,7 +119,7 @@ describe('doc viewer (FR-13..FR-15)', () => {
     await scrolled.unmount()
   })
 
-  test('Approve in the viewer goes through the confirm and the secret path, then closes the viewer', async ($, on) => {
+  test('Approve in the viewer approves through the secret path with no dialog, then closes the viewer', async ($, on) => {
     const { w, ran, clock } = world(on, { rows: [row(plan({ stage: 'prd' }), WT, undefined, ready('prd'))] })
     w.files.set(PRD_FILE, PRD_TEXT)
     await start($, WT)
@@ -127,7 +127,7 @@ describe('doc viewer (FR-13..FR-15)', () => {
     await ui.press({ key: 'readall' })
     await ui.press({ key: 'approve' })
     await until(clock, () => ran('approve').length > 0 && w.toasts.length > 0)
-    expect(w.asked.map(a => a.question)).toEqual(['Approve the PRD of plan shop?'])
+    expect(w.asked).toEqual([])
     expect(ran('approve')).toEqual([['approve', 'prd']])
     await clock.settle()
     expect(await markdown(ui)).toEqual(['- **FR-01** the prd summary'])
@@ -135,17 +135,18 @@ describe('doc viewer (FR-13..FR-15)', () => {
     await ui.unmount()
   })
 
-  test('cancelling the confirm in the viewer approves nothing and leaves the viewer open', async ($, on) => {
-    const { w, ran, clock } = world(on, { rows: [row(plan({ stage: 'prd' }), WT, undefined, ready('prd'))], answer: 'Cancel' })
+  test('a refused approval in the viewer says why and leaves the viewer open', async ($, on) => {
+    const { w, ran, clock } = world(on, { rows: [row(plan({ stage: 'prd' }), WT, undefined, ready('prd'))] })
     w.files.set(PRD_FILE, PRD_TEXT)
     await start($, WT)
     const ui = await mount($, 'terminal')
     await ui.press({ key: 'readall' })
+    w.rows = [row(plan({ stage: 'prd' }), WT)]
     await ui.press({ key: 'approve' })
     await until(clock, () => w.toasts.length > 0)
-    expect(w.asked).toHaveLength(1)
+    await clock.settle()
     expect(ran('approve')).toEqual([])
-    expect(w.toasts.join('\n')).toMatch(/not approved/)
+    expect(await drawn(ui)).toContain('Not approved: ')
     expect(await markdown(ui)).toEqual([PRD_TEXT])
     expect(await keys(ui)).toEqual(expect.arrayContaining(['back', 'approve']))
     await ui.unmount()

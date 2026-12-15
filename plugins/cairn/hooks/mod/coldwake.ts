@@ -1,9 +1,9 @@
 // Cold wake: the prompt cache lasts about an hour, so a message sent after a long idle re-sends the whole conversation
 // at cache-write price. Everything cairn needs lives on disk, so when the session is idle, big, and on a plan it
 // claimed, the mod clears it and runs /cairn:resume instead, then sends what the user typed. Also the one-time
-// notice about what plugins and MCP servers add to every turn.
+// notice about what plugins and MCP servers add to every turn. The hook on what the user types is in typed.ts.
 import { atom, read } from 'claude-code'
-import type { EngineInterface, On } from 'claude-code'
+import type { EngineInterface } from 'claude-code'
 import type { CairnView } from '../../types/index.d.ts'
 import { isClaimed } from './own.ts'
 
@@ -111,13 +111,5 @@ async function run($: EngineInterface, cold: Cold, followUp: string | undefined)
   if (followUp !== undefined) await $.prompt.submit({ text: followUp, asUser: true }).catch(() => undefined)
 }
 
-export function install(on: On): void {
-  // A prompt the user typed after a long idle: dropped here, and sent again after the fresh start.
-  on('prompt.submit', async ($, e, next) => {
-    if (e.command !== undefined || e.isMeta === true || (e.origin !== undefined && e.origin.kind !== 'composer' && e.origin.kind !== 'bridge') || starting) return next(e)
-    const cold = await coldCheck($).catch(() => undefined)
-    if (cold === undefined) return next(e)
-    freshStart($, cold, e.text)
-    return { drop: 'cairn: starting a fresh conversation from the plan; your message goes in right after.' }
-  })
-}
+/** True for what the person did themselves, at the keyboard or through Remote Control. */
+export const isPersons = (origin: { kind?: string } | undefined): boolean => origin?.kind === 'composer' || origin?.kind === 'bridge'

@@ -59,22 +59,25 @@ Any later edit to `prd.md` makes the page out of date, and the approval waits un
 **Done when:** `cairn visual build` exited 0, or the visual brief is off.
 
 ## 3. Stop for approval
-Run `cd <plan worktree> && cairn step approving && cairn status --json` in one call; the pane offers the PRD for approval from here on. With the visual brief on, start with the page: its full path (`visual.page` in the status) on a line of its own, its private copy's link under it when `visual.copy.url` is set (when `visual.copy.due` is true, follow `references/visual-copy.md` first), and that feedback can name the numbers on it. Say when it holds something to decide, and that approving takes the recommended option. With it off, unless the page could not be built, add one line at the end: reply "show me visually" to see this as drawings first. Then present about four lines from the writer's summary: the problem, the solution, the number of requirements, and the sharpest non-goal. The pane shows the document; do not read it into your context. Then list every `Assumed:` line the PRD carries, one line each ("Assumed (N): …"), so the user can change any of them under Revise. When step 2b set guesses aside, add `Set aside from the builder check (N):` with each guess and its reason on its own line, those touching the success answer or a non-goal first.
+Run `cd <plan worktree> && cairn step approving && cairn status --json` in one call; the pane offers the PRD for approval from here on. With the visual brief on, start with the page: its full path (`visual.page` in the status) on a line of its own, its private copy's link under it when `visual.copy.url` is set (when `visual.copy.due` is true, follow `references/visual-copy.md` first), and that feedback can name the numbers on it. Say when it holds something to decide, and that approving takes the recommended option. Then present about four lines from the writer's summary: the problem, the solution, the number of requirements, and the sharpest non-goal. The pane shows the document; do not read it into your context. Then list every `Assumed:` line the PRD carries, one line each ("Assumed (N): …"), so the user can change any of them under Revise. When step 2b set guesses aside, add `Set aside from the builder check (N):` with each guess and its reason on its own line, those touching the success answer or a non-goal first.
 
-Then say how to answer, and end your turn: approve with the pane's Approve button or `/cairn-approve`, or reply "approve", "revise: <what to change>" or "pause" (and "show me visually" while the visual brief is off, unless it was turned off because the page could not be built). Say plainly that after the approval the run is hands-off: cairn will not ask anything again until the pull request is open. Do not hold an AskUserQuestion open for the approval: the answer can take hours, and it arrives as a new message or a pane wake. The step `approving` stays set meanwhile.
-
-When the next message or wake arrives, run `cairn status --json` before anything else. If `state.approvals.prd` is already recorded (approved from the pane or with `/cairn-approve`), say it is approved and go on to the next step. Otherwise a "revise: …" reply takes the Revise path below and "pause" the Pause path, both without the menu; "show me visually" (or the same in other words) takes the Visual path; "approve" is handled as follows. Read `modActive`.
-- True: ask with AskUserQuestion, one question (the typed reply is only the intent; the menu answer is what records the human approval). The question text includes `[cairn:approve prd <slug>]`, with the plan slug from the status output. Options:
+Say plainly that after the approval the run is hands-off: cairn will not ask anything again until the pull request is open, unless the tickets or the goal change. Then read `modActive` and ask right away, in the same turn. The pane shows Approve as well; one click in either place is enough, and it closes the other.
+- True: ask with AskUserQuestion, one question. The question text includes `[cairn:approve prd <slug>]`, with the plan slug from the status output. Options:
   - Approve (Recommended)
   - Revise: run `cd <plan worktree> && cairn step drafting`, ask what to change, send it to a fresh `prd-writer` with the same paths (never resume the writer after the user was asked something), and return to step 2c. Notes that name a number come from the visual brief: before the writer changes anything, `cd <plan worktree> && cairn visual` lists what each number stands for; pass the writer the item's words and requirement ids, never the bare number. An option picked on the page replaces its `Assumed:` line, recorded with `cairn decide` as the user's answer
   - Pause: go to the pause procedure
+  - Show me visually (only while the visual brief is off, unless it was turned off because the page could not be built): take the Visual path below
 - False: the mod can't record a menu answer. Tell the user to run, in their own terminal, the full command `cd <planWorktree> && <plugin root>/cli/bin/cairn approve prd --human` (fill in `planWorktree` from `cairn status --json` and the plugin root, real paths, so it runs as printed), then wait for them to say it's done (the command asks them to press Enter).
+
+**No answer:** the question closes by itself after 50 minutes, and a dialog can also answer itself while the user is away. Neither approves anything. Do not ask again: say in one or two lines that the PRD still waits, and that they can press Approve in the pane, run `/cairn-approve`, or reply "approve", "revise: <what to change>" or "pause". Then end your turn. The step `approving` stays set meanwhile.
+
+When the next message or wake arrives, run `cairn status --json` before anything else. A reply that only says "approve", a pane press and `/cairn-approve` record the approval by themselves: when `state.approvals.prd` is there and `ready` is not, say it is approved and go on to step 4. Otherwise "revise: …" takes the Revise path, "pause" the Pause path and "show me visually" the Visual path, all without the menu. For any other reply that approves, ask the tagged question again, since only its answer records the approval.
 
 **Visual path:** run `cd <plan worktree> && cairn visual on && cairn step drafting`. When the work folder has no codebase research (a plan built from tickets, or a pass), dispatch one `researcher` first, as discover's step 2 describes. Then dispatch one `prd-writer` (`model: sonnet`, `description` "Build · approach") for the approach only, go through step 2c, and return to step 3.
 
 Do not approve on the user's behalf.
 
-**Done when:** the user chose Approve, or said the terminal approval ran.
+**Done when:** the PRD approval is recorded, or the user said the terminal approval ran.
 
 ## 4. Confirm and advance
 Run `cairn status --json` and check that the PRD approval is recorded. If it is not, say what the menu outcome or the terminal output reported, send what it names (a missing section, or an open `- [ ]` question) to the writer, tell the user what changed, and return to step 2c.
@@ -82,3 +85,19 @@ Run `cairn status --json` and check that the PRD approval is recorded. If it is 
 Once the approval is recorded, run `cairn advance`. Tell the user in one line that the run is hands-off from here and ends in a pull request.
 
 **Done when:** the stage is `plan`. Then run `cairn next --json`. Follow the procedure it names.
+
+## Tickets edited after the approval
+For the build, not for this stage: ticket text in Linear changed after the PRD was approved (`procedures/phase-end.md` sends you here), or the user asked in the chat for a change to what is being built. First check whether a requirement no longer matches. When none does, say so in one line and carry on: there is nothing to approve.
+
+The user is asked once, and that answer is the approval. Never ask whether to take the edits in and then ask for the PRD approval as well.
+1. Keep the build moving: start every ready task the edits do not touch (`procedures/execute.md`) before you ask.
+2. Copy the approved `prd.md` to `<work folder>/prd.approved.md`. Then have one fresh `prd-writer` (`model: sonnet`, `description` "Build · PRD edits") make all the edits in one write: give it the paths of `prd.md` and the changed `issues/<KEY>.md` files, or the user's own words, and tell it to change only the requirements they touch and to leave no open question. Do not touch `prd.md` again before the answer: an approval covers the exact text it was given for.
+3. Ask one AskUserQuestion. Its text lists each difference in one line ("<KEY>: was …, now …"), says in one line what it adds to the build, and includes `[cairn:approve prd <slug>]`. Options:
+   - Approve the changes (Recommended)
+   - Keep the approved PRD
+4. Approved: check with `cairn status --json` that `ready` is gone. Re-plan only what the edits touch (the `plan-writer` edits `plan.md` and runs `cd <plan worktree> && cairn plan load --replan --call "<what changed in the tickets>"`), then run `cairn next --json` and follow it.
+5. Kept, or no answer: put the copy back over `prd.md` byte for byte, so the approved PRD is in force again, and record it: `cd <plan worktree> && cairn decide "Ticket edits left out: <KEYs>" "<each difference in a few words>" --why "<the user kept the approved PRD, or nobody answered>"`. The pull request lists it. Go on with the build, and never ask again about the same edits.
+
+For ticket edits, do not ask at all, and take step 5 with the edits left out, when the plan belongs to a milestone run (`state.milestone` is set: its sessions have nobody to answer) or when `modActive` is false (no menu can record the answer). For a change the user asked for in the chat with `modActive` false, give them the terminal command from step 3 of this procedure in place of the menu, and keep building what the change does not touch.
+
+**Done when:** the edits are approved and planned, or the approved PRD is back and the decision is recorded.

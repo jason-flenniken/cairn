@@ -53,7 +53,9 @@ export async function sha256(text: string): Promise<string> {
   return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
-export type WorldInit = { rows?: Row[]; cwd?: string; placed?: true | string; answer?: string; branchGone?: boolean; isGitRepo?: boolean }
+export type WorldInit = { rows?: Row[]; cwd?: string; placed?: true | string; answer?: string; branchGone?: boolean; isGitRepo?: boolean
+  /** `$.clock.after` waits to cut short, each by how long it is. */
+  waits?: Record<number, number> }
 
 /**
  * The world beneath the mod: git names /repo/.git; `cairn status --all --json` answers `w.rows`
@@ -100,6 +102,8 @@ export function world(on: On, init: WorldInit = {}) {
     /** `git rev-parse --absolute-git-dir --show-toplevel` output: the git dir, then the top folder. */
     gitDirs: '/repo/.git\n/repo',
     gitReads: 0,
+    /** `git worktree list --porcelain` output; empty, git lists none on a plan's branch. */
+    worktrees: '',
     release: [] as (() => void)[],
     commands: [] as string[],
     aborts: [] as string[],
@@ -115,7 +119,10 @@ export function world(on: On, init: WorldInit = {}) {
   }
   // The approver files on disk, by the hash that names each.
   const live = new Set<string>()
-  const clock = mock.clock(on, { now: NOW })
+  // A wait named in `init.waits` is cut to the time given there: the fake clock replays every poll in between.
+  const cut = ((event: string, hook: any) =>
+    (on as any)(event, event === 'clock.after' ? ($: unknown, e: { ms: number }, next: unknown) => hook($, { ...e, ms: init.waits?.[e.ms] ?? e.ms }, next) : hook)) as unknown as On
+  const clock = mock.clock(cut, { now: NOW })
   on('process.run', async (_$, e) => {
     const [bin, ...args] = e.argv
     const answer = (exitCode: number, stdout: string, stderr = '') => ({ value: { ...RAN, exitCode, stdout, stderr } })
@@ -125,6 +132,7 @@ export function world(on: On, init: WorldInit = {}) {
         w.gitReads++
         if (w.git !== undefined) return answer(0, w.git)
       }
+      if (args[0] === 'worktree') return answer(0, w.worktrees)
       if (args.includes('--absolute-git-dir')) return answer(0, `${w.gitDirs}\n`)
       return answer(0, '/repo/.git\n')
     }
@@ -157,7 +165,7 @@ export function world(on: On, init: WorldInit = {}) {
         : answer(0, JSON.stringify({ ok: true, message: '', ...found }))
     }
     if (args.join(' ') === 'status --json') {
-      const here = w.rows.find(r => r.worktree === w.cwd)
+      const here = w.rows.find(r => r.worktree === (e.init?.cwd ?? w.cwd))
       return here === undefined
         ? answer(1, JSON.stringify({ ok: false, error: 'not in a plan' }))
         : answer(0, JSON.stringify({ ok: true, state: here.state, planWorktree: here.worktree, ready: here.ready }))
@@ -273,7 +281,8 @@ export async function until(clock: { settle: () => Promise<unknown> }, done: () 
 }
 
 /** Runs one of the mod's slash commands as the person typing it would. */
-export const command = ($: any, name: string, args = ''): Promise<{ text?: string }> => $.command.run({ command: name, args })
+export const command = ($: any, name: string, args = ''): Promise<{ text?: string }> =>
+  $.command.run({ command: name, args, origin: { kind: 'composer' } })
 
 export const start = ($: any, cwd: string) => $.session.start({ cwd, surface: null, isInteractive: true })
 

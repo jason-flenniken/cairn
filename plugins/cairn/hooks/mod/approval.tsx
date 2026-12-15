@@ -1,9 +1,9 @@
 // The approval card (FR-11..FR-14): shown only while the CLI says the document is ready, with
-// Read all and Approve, and the confirm every pane or /cairn-approve approval goes through (FR-05).
+// Read all and Approve. A press is the approval; only a /cairn-approve nobody typed is confirmed first.
 // Also the read-back card, shown while the read-back question is open in the chat.
 import type { EngineInterface } from 'claude-code'
 import type { CairnPlanRow, CairnReadBack, CairnReady } from '../../types/index.d.ts'
-import { answerReadBack, approveAs, isAskedInChat, isDialogOpen, LABEL_OF, levelAs, LEVEL_OF_LABEL, LEVELS, type Kind, type Level } from './approve.ts'
+import { answerReadBack, approveAs, isAskedInChat, isRecorded, LABEL_OF, levelAs, LEVEL_OF_LABEL, LEVELS, readApproveNote, SLUG, type Kind, type Level } from './approve.ts'
 import { openDoc } from './doc.tsx'
 import { isAsking, type Ui } from './header.tsx'
 import { act, clean, viewPress } from './util.ts'
@@ -11,12 +11,11 @@ import { act, clean, viewPress } from './util.ts'
 export const DOC_NAME = { prd: 'PRD' } as const
 
 const APPROVE = 'Approve'
-const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 const confirmQuestion = (kind: Kind, slug: string) => `Approve the ${DOC_NAME[kind]} of plan ${slug}?`
 
-/** Confirms with fixed wording, then approves through the shared secret path (FR-05). */
-export async function confirmAndApprove($: EngineInterface, slug: string, kind: Kind, from = 'the pane'): Promise<string | undefined> {
+/** For an approval the person did not start themselves: confirms with fixed wording, then approves through the shared secret path. */
+export async function confirmAndApprove($: EngineInterface, slug: string, kind: Kind, from: string): Promise<string | undefined> {
   // The slug is the only plan text in the question, and only when it is a plain slug: no tag can ride in.
   if (!SLUG.test(slug)) return 'cairn: the plan name is not a plain slug, so nothing was approved.'
   // $.ui.ask answers only a label, so a dialog that answered itself while the user was away can't be told
@@ -45,27 +44,42 @@ export async function confirmAndSetLevel($: EngineInterface, slug: string, curre
   return levelAs($, slug, level)
 }
 
+// Approvals a press started that have not finished: a second press meanwhile adds nothing.
+const pressing = new Set<string>()
+
 /**
- * A pane Approve. A confirm is a dialog too, so while the agent's dialog is open it would wait behind it:
- * when that dialog asks for this same stop, the press is the answer and that dialog closes as approved;
- * any other open dialog has to be answered first.
- * Resolves true when the stop is approved, including one approved already; false for a cancelled confirm or a refusal.
+ * A pane Approve: the press is the approval. While the agent's question asks for this same stop, that question closes
+ * as approved and the chat goes on by itself; otherwise the chat gets a message to carry on.
+ * Resolves true when the stop is approved, including one approved already; false for a refusal.
  */
 export async function approvePress($: EngineInterface, slug: string, kind: Kind): Promise<boolean> {
-  const said = SLUG.test(slug) && isAskedInChat(kind, slug)
-    ? await approveAs($, slug, kind)
-    : isDialogOpen()
-      ? 'cairn: answer the open question first; nothing was approved.'
-      : await confirmAndApprove($, slug, kind)
-  if (said !== undefined) $.ui.toast(said)
-  // approveAs answers undefined for a stop already approved, and `cairn: <slug>: <CLI output>` once it approves.
-  // Its refusals and no-ops use other prefixes, so this is the one success line.
-  return said === undefined || said.startsWith(`cairn: ${slug}: `)
+  const key = `${kind} ${slug}`
+  if (pressing.has(key)) return false
+  pressing.add(key)
+  try {
+    const said = await approveAs($, slug, kind, 'the pane', !isAskedInChat(kind, slug))
+    if (said !== undefined) $.ui.toast(said)
+    return isRecorded(slug, said)
+  } finally {
+    pressing.delete(key)
+  }
+}
+
+/** How the approval of `slug` is going, for its card and the doc viewer. `isSettled` while it is under way or done: no button then. */
+export async function approveLine($: EngineInterface, ui: Ui, slug: string) {
+  const { Text } = ui
+  const note = await readApproveNote($, slug)
+  if (note === undefined) return { line: false as const, isSettled: false }
+  if (note.state === 'failed') {
+    return { line: <Text key="approve:note" color="red" wrap="wrap">{`Not approved: ${clean(note.text ?? '').replace(/^cairn: /, '')}`}</Text>, isSettled: false }
+  }
+  return { line: <Text key="approve:note" color="green">{note.state === 'recording' ? 'Recording your approval…' : 'Approved'}</Text>, isSettled: true }
 }
 
 /** The card for the stop waiting on the person; inline, one row with Approve. Read all opens the doc viewer. */
 export async function approvalCard($: EngineInterface, ui: Ui, slug: string, ready: CairnReady, isInline: boolean) {
   const { Box, Button, Markdown, Text } = ui
+  const { line, isSettled } = await approveLine($, ui, slug)
   return (
     <Box key="waiting" flexDirection={isInline ? 'row' : 'column'} gap={1} borderStyle={isInline ? undefined : 'round'} borderColor="yellow" paddingX={isInline ? 0 : 1}>
       {isInline
@@ -78,8 +92,10 @@ export async function approvalCard($: EngineInterface, ui: Ui, slug: string, rea
         {!isInline && (
           <Button key="readall" label="Read all" onPress={() => act($, () => openDoc($, 'cairn', { file: ready.file, title: `${DOC_NAME[ready.kind]}: ${slug}`, kind: ready.kind }))} />
         )}
-        <Button key="approve" label="Approve" variant="primary" onPress={() => act($, () => approvePress($, slug, ready.kind))} />
+        {!isSettled && <Button key="approve" label="Approve" variant="primary" onPress={() => act($, () => approvePress($, slug, ready.kind))} />}
+        {isSettled && line}
       </Box>
+      {!isSettled && !isInline && line}
     </Box>
   )
 }

@@ -2,12 +2,12 @@
 import type { Register } from 'claude-code'
 import { install as installActivity, onSessionStart as activityStart } from './mod/activity.ts'
 import { install as installApprove } from './mod/approve.ts'
-import { install as installColdWake } from './mod/coldwake.ts'
 import { install as installGuards } from './mod/guards.ts'
 import { onSessionStart as heartbeatStart } from './mod/heartbeat.ts'
 import { ledgerEnd } from './mod/ledger.ts'
 import { install as installPane, onSessionStart as paneStart } from './mod/pane.tsx'
 import { install as installPause, onSessionStart as pauseStart } from './mod/pause.ts'
+import { install as installTyped } from './mod/typed.ts'
 
 export const register: Register = on => {
   installGuards(on)
@@ -43,7 +43,7 @@ export const register: Register = on => {
   })
   installApprove(on)
   installPause(on)
-  installColdWake(on)
+  installTyped(on)
   installPane(on)
   installActivity(on)
 }

@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { drawn, mount, plan, ready, row, start, STATE, task, until, world, WT } from './world.tsx'
+import { ASK_MS, NO_ANSWER } from '../mod/approve.ts'
+import { IDLE_MS } from '../mod/coldwake.ts'
+import { command, drawn, mount, plan, ready, row, start, STATE, task, until, world, WT } from './world.tsx'
 
 const SHIP = row(plan({ stage: 'prd' }), WT, undefined, ready('prd'))
 const VERSION = '0.22.1'
@@ -52,7 +54,7 @@ describe('a pane approval wakes the chat', () => {
     const { ran, clock } = world(on, { rows: [SHIP] })
     const c = chat(on)
     await start($, WT)
-    await $.command.run({ command: 'cairn-approve', args: '' })
+    await command($, 'cairn-approve')
     expect(ran('approve')).toEqual([['approve', 'prd']])
     // The engine refuses a submit made from the command's own hook, so it goes out on a later poll, once.
     await clock.advance(6_000)
@@ -71,6 +73,102 @@ describe('a pane approval wakes the chat', () => {
     expect(ran('approve')).toEqual([['approve', 'prd']])
     await clock.advance(10_000)
     expect(c.sent).toEqual([])
+  })
+})
+
+describe('a typed "approve" is the approval', () => {
+  const typed = ($: any, text: string, kind = 'composer') => $.prompt.submit({ text, origin: { kind, ...(kind === 'plugin' ? { name: 'other' } : {}) } })
+
+  test('it is recorded before the message goes on, with no dialog and no second message', async ($, on) => {
+    const { w, ran, clock } = world(on, { rows: [SHIP] })
+    const c = chat(on)
+    await start($, WT)
+    await clock.advance(2_000)
+    await typed($, 'Approve.')
+    expect(ran('approve')).toEqual([['approve', 'prd']])
+    expect(w.asked).toEqual([])
+    await clock.advance(6_000)
+    expect(c.sent).toEqual(['Approve.'])
+  })
+
+  test('a longer message, or one from anything but the person, approves nothing', async ($, on) => {
+    const { ran, clock } = world(on, { rows: [SHIP] })
+    const c = chat(on)
+    await start($, WT)
+    await clock.advance(2_000)
+    await typed($, 'approve, but change the freeze wording')
+    await typed($, 'yes')
+    await typed($, 'approve', 'plugin')
+    await typed($, 'approve', 'peer')
+    await $.prompt.submit({ text: 'approve' })
+    expect(ran('approve')).toEqual([])
+    expect(c.sent).toHaveLength(5)
+  })
+
+  test('with nothing waiting it is only a message', async ($, on) => {
+    const { w, ran, clock } = world(on, { rows: [row(plan({ stage: 'execute' }), WT)] })
+    const c = chat(on)
+    await start($, WT)
+    await clock.advance(2_000)
+    await typed($, 'approve')
+    expect(ran('approve')).toEqual([])
+    expect(w.toasts).toEqual([])
+    expect(c.sent).toEqual(['approve'])
+  })
+})
+
+describe('the PRD question closes by itself', () => {
+  const q = 'Approve the PRD? [cairn:approve prd shop]'
+  const ask = ($: any, question = q) => $.tool.call({
+    tool: 'AskUserQuestion',
+    questions: [{ question, header: 'cairn', multiSelect: false, options: [{ label: 'Approve (Recommended)', description: 'ok' }, { label: 'Revise', description: 'no' }] }],
+  } as never) as Promise<{ result: { answers: Record<string, string> }; context?: string[] }>
+
+  // The fake clock replays every poll in between, which takes real seconds over 50 minutes: that one wait is cut to this.
+  const SHORT = 8_000
+
+  test('the wait ends before the prompt cache does', () => {
+    expect(ASK_MS).toBe(50 * 60_000)
+    expect(ASK_MS).toBeLessThan(IDLE_MS)
+  })
+
+  test('after 50 minutes with nothing approved; a pane press then still approves and wakes the chat', async ($, on) => {
+    const { w, ran, clock } = world(on, { rows: [SHIP], waits: { [ASK_MS]: SHORT } })
+    const c = chat(on)
+    w.holdAsks = true
+    let isOpen = true
+    const open = ask($).finally(() => { isOpen = false })
+    await until(clock, () => w.asked.length > 0)
+    await clock.advance(SHORT - 1_000)
+    expect(isOpen).toBe(true)
+    await clock.advance(1_000)
+    const got = await open
+    expect(got.result.answers[q]).toBe(NO_ANSWER)
+    expect(got.context?.join()).toContain('shop prd not approved: nobody answered for 50 minutes')
+    expect(ran('approve')).toEqual([])
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    await ui.press({ key: 'approve' })
+    await until(clock, () => c.sent.length > 0)
+    expect(ran('approve')).toEqual([['approve', 'prd']])
+    expect(c.sent).toEqual([WAKE])
+    await ui.unmount()
+  })
+
+  test('not once it was answered, and never a question that asks something else', async ($, on) => {
+    const { w, ran, clock } = world(on, { rows: [SHIP], waits: { [ASK_MS]: SHORT } })
+    expect((await ask($)).context?.join()).toMatch(/prd approved/)
+    await clock.advance(2 * SHORT)
+    expect(w.toasts.join()).not.toContain('closed with no answer')
+    w.holdAsks = true
+    let isOpen = true
+    const other = ask($, 'Which template?').finally(() => { isOpen = false })
+    await until(clock, () => w.asked.length > 1)
+    await clock.advance(2 * SHORT)
+    expect(isOpen).toBe(true)
+    w.release.forEach(r => r())
+    await other
+    expect(ran('approve')).toHaveLength(1)
   })
 })
 
