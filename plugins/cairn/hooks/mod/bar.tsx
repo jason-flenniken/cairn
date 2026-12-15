@@ -21,7 +21,8 @@ const TRACKS: Record<string, [stage: string, label: string][]> = {
   fix: [['repro', 'Repro'], ['execute', 'Build'], ['review', 'Review'], ['ship', 'Ship']],
 }
 
-const PR_OPEN: BarSeg = { text: 'PR open', color: 'yellow' }
+/** Merged is done, a closed pull request is a problem, an open one waits on the person. */
+const prSeg = (pr: string): BarSeg => ({ text: pr, color: pr.startsWith('Merged') ? 'success' : pr.startsWith('PR closed') ? 'red' : 'yellow' })
 
 const trackOf = (state: CairnPlanState) => TRACKS[state.track ?? 'feature'] ?? TRACKS.feature!
 
@@ -40,10 +41,10 @@ function steps(state: CairnPlanState): BarSeg[] {
   })
 }
 
-/** The stage-steps lines: every step of the plan's track in order, then PR open, wrapped between steps to fit `columns`. */
-export function stageSteps(state: CairnPlanState, prOpen?: boolean, columns = BAR_COLUMNS): BarLine[] {
+/** The stage-steps lines: every step of the plan's track in order, then how its pull request stands, wrapped between steps to fit `columns`. */
+export function stageSteps(state: CairnPlanState, pr?: string, columns = BAR_COLUMNS): BarLine[] {
   const lines: BarLine[] = []
-  for (const seg of [...steps(state), ...(prOpen === true ? [PR_OPEN] : [])]) {
+  for (const seg of [...steps(state), ...(pr === undefined ? [] : [prSeg(pr)])]) {
     const line = lines[lines.length - 1]
     if (line !== undefined && lineCells(line) + cells(GAP) + cells(seg.text) <= columns) line.push({ text: GAP }, seg)
     else lines.push([seg])
@@ -51,12 +52,12 @@ export function stageSteps(state: CairnPlanState, prOpen?: boolean, columns = BA
   return lines
 }
 
-/** The active step alone, for the inline pane's one bar line: Closed once the plan is, then PR open. */
-export function activeStep(state: CairnPlanState, prOpen?: boolean): BarLine {
+/** The active step alone, for the inline pane's one bar line: Closed once the plan is, then how its pull request stands. */
+export function activeStep(state: CairnPlanState, pr?: string): BarLine {
   const at = trackOf(state).findIndex(([stage]) => stage === state.stage)
   const step = state.stage === 'closed' ? { text: '✓ Closed', color: 'success' } : steps(state)[at]
   const line: BarLine = step === undefined ? [] : [step]
-  return prOpen === true ? [...line, ...(line.length > 0 ? [{ text: GAP }] : []), PR_OPEN] : line
+  return pr === undefined ? line : [...line, ...(line.length > 0 ? [{ text: GAP }] : []), prSeg(pr)]
 }
 
 /**

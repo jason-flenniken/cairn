@@ -285,10 +285,12 @@ export interface State {
   stageHistory?: { stage: Stage; at: string }[];
   paused: { at: string; mode: 'drain' | 'now'; handoffHash?: string } | null;
   approvals: { prd?: Approval; plan?: Approval; ship?: Approval };
+  /** The branch the plan's pull request goes into, when that is not `base` (the branch the plan started from, which the review diffs read). */
+  target?: string;
   /** Set by `cairn milestone start`: the milestone run this plan is one part of. */
   milestone?: string;
   /** The plan's pull request, set by `cairn pr open`: `draft` while anything is not done. */
-  pullRequest?: { url: string; draft: boolean; /** How many things the pull request lists as not done. */ notDone?: number; at: string; head: string };
+  pullRequest?: { url: string; draft: boolean; /** The branch it merges into, as GitHub has it. */ base?: string; /** How many things the pull request lists as not done. */ notDone?: number; at: string; head: string };
   /** Merges of the base that `cairn merge-check` made itself, cleanly: commits it can vouch for after the approval. */
   baseMerges?: string[];
   /**
@@ -427,7 +429,7 @@ export interface LinearLink {
   outbox: LinearWrite[];
   /** The pull request url, given to `cairn advance --pr` when the plan moves past ship. */
   pr?: string;
-  /** When cairn first saw the plan's branch merged and queued the Done statuses. */
+  /** No longer written: `cairn linear settle` checks merged plans since 0.48. Kept so older plans still parse. */
   mergedAt?: string;
   /**
    * Set when the issues carry the cairn-spec label (specced with /cairn:spec): `ok` when every in-plan issue has the
@@ -444,6 +446,8 @@ export interface Config {
   host?: 'auto' | 'local';
   /** Run in every new plan and task worktree (e.g. install dependencies). CAIRN_MAIN_ROOT is set. */
   setup?: string;
+  /** The branch plans' pull requests go into, such as "develop". Unset: the branch the plan started from when it is on origin, else origin's default branch. */
+  base?: string;
   test?: string;
   /**
    * Optional quick test command for a lean Standard task's merge, run with CAIRN_CHANGED_FILES (the task's changed
@@ -496,7 +500,9 @@ export interface LinearConfig {
   /** Team key, e.g. "SAV". */
   team: string;
   /** Status names to use. By default cairn moves issues by status type (started, completed); review has no type, so without `inReview` that move is a comment. */
-  statuses?: { inProgress?: string; inReview?: string; done?: string };
+  statuses?: { inProgress?: string; inReview?: string; done?: string; /** Where tickets go when their pull request is closed without merging. Default: the unstarted status type. */ todo?: string };
+  /** The workspace this repo's tickets live in, as in `linear.app/<workspace>/…`. Updates for any other workspace are refused. */
+  workspace?: string;
   /** Issues with this label make the plan foundational: an explicit, approved approach. Default "foundational". */
   foundationalLabel?: string;
   /** Which open follow-ups a close files as Linear issues: ordinary ones only (default), all (hardening too), or none. */

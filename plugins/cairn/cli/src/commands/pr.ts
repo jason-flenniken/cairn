@@ -1,15 +1,18 @@
 import { spawnSync } from 'node:child_process';
-import { git, gitTry } from '../git.ts';
-import type { Ctx } from '../locate.ts';
+import { git, gitTry, prCacheFile, rememberPrState } from '../git.ts';
+import { planRelOf, type Ctx } from '../locate.ts';
 import { allTasks, leftOut, setAside } from '../ready.ts';
 import { sections } from '../sections.ts';
 import { loadState, log } from '../state.ts';
+import { planTarget } from '../target.ts';
 import type { State } from '../types.ts';
 import { CliError, now, readText, Refusal } from '../util.ts';
 import { mutate, planCtx, planFile, recordProblems, suiteGreenAtHead, type Opts, type PlanCtx, type Result } from '../shared.ts';
 import { fastLane } from './fix.ts';
-import { crossPlanBlockers } from './linear.ts';
+import { closingKeys, crossPlanBlockers } from './linear.ts';
+import { changesSince } from './merge.ts';
 import { proofProblems } from './prove.ts';
+import { trackPlan } from './settle.ts';
 import { prdEditedSinceApproval } from './stages.ts';
 
 /**
@@ -62,6 +65,17 @@ export function prReport(pc: PlanCtx, s: State): PrReport {
   return { done, calls, notDone, draft: notDone.length > 0 };
 }
 
+/** cairn's part of a pull request body sits between these, so an update leaves anything written around it alone. */
+const BODY_START = '<!-- cairn:start -->';
+const BODY_END = '<!-- cairn:end -->';
+
+/** The body GitHub has with cairn's part replaced by the new one. A body with no cairn part (opened before 0.48) is replaced whole. */
+export function withCairnPart(existing: string, mine: string): string {
+  const from = existing.indexOf(BODY_START);
+  const to = existing.lastIndexOf(BODY_END);
+  return from < 0 || to < from ? mine : `${existing.slice(0, from)}${mine}${existing.slice(to + BODY_END.length)}`;
+}
+
 const list = (xs: string[]) => (xs.length ? xs.map((x) => `- ${x.replace(/\s*\n\s*/g, ' ')}`) : ['- None']);
 
 /** The pull request body: what was built, then Done, Calls made for you, and Not done. */
@@ -77,7 +91,9 @@ export function prBody(pc: PlanCtx, s: State): { title: string; body: string; re
   const built = (sections(readText(planFile(pc, 'RECORD.md')) ?? '').get('what was built') ?? '').trim();
   // A pass lists the notes it moved out as too big, so they are not mistaken for dropped ones.
   const moved = (s.suggestions ?? []).filter((x) => x.kind === 'moved').map((x) => x.text);
-  const body = [
+  // Linear closes each of these when the pull request merges.
+  const closes = closingKeys(pc, s).map((k) => `Closes ${k}`);
+  const text = [
     ...(built ? [built, ''] : []),
     '## Done',
     ...list(r.done),
@@ -93,7 +109,10 @@ export function prBody(pc: PlanCtx, s: State): { title: string; body: string; re
     r.draft ? 'This is a draft because something above is not done. Merge it as it is, or send it back with notes.' : 'Everything the PRD asked for is done and green. Merging is your sign-off.',
     '',
     `Plan: \`${s.slug}\` · record: \`RECORD.md\` in the plan folder`,
+    ...(closes.length ? ['', ...closes] : []),
   ].join('\n');
+  // The record is free text: it can't end cairn's part early.
+  const body = `${BODY_START}\n${text.replaceAll('<!-- cairn:', '<!-- cairn ')}\n${BODY_END}`;
   return { title: s.title, body, report: r };
 }
 
@@ -101,6 +120,18 @@ const gh = (args: string[], cwd: string) => {
   const r = spawnSync('gh', args, { cwd, encoding: 'utf8', timeout: 60_000 });
   return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() };
 };
+
+/** The open pull request's body and target, or undefined when they can't be read. */
+function currentPr(cwd: string, branch: string): { body: string; base?: string } | undefined {
+  const r = spawnSync('gh', ['pr', 'view', branch, '--json', 'body,baseRefName'], { cwd, encoding: 'utf8', timeout: 60_000 });
+  if (r.status !== 0) return undefined;
+  try {
+    const d = JSON.parse(r.stdout) as { body?: unknown; baseRefName?: unknown };
+    return { body: typeof d.body === 'string' ? d.body : '', ...(typeof d.baseRefName === 'string' && d.baseRefName ? { base: d.baseRefName } : {}) };
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * `cairn pr not-done` records an unmet part of the goal that no check covers. `cairn pr body` prints the pull request body. `cairn pr open` pushes the plan branch and opens the pull request, or
@@ -132,21 +163,30 @@ export function cmdPr(ctx: Ctx, action: string | undefined, opts: Opts, what?: s
   const head = git(['rev-parse', 'HEAD'], wt);
   const seen = gh(['pr', 'view', s0.branch, '--json', 'url,isDraft,state', '-q', '[.url, (.isDraft|tostring), .state] | join(" ")'], wt);
   const [seenUrl, seenDraft, seenState] = seen.ok ? seen.out.split(' ') : [];
+  // Merged already (in GitHub, while the plan was still closing): what was just pushed is cairn's own record, not a new pull request.
+  if (seen.ok && seenState === 'MERGED' && s0.pullRequest?.url === seenUrl && !changesSince(wt, s0.pullRequest.head, planRelOf(pc.plan), s0.baseMerges ?? []).length)
+    return { message: `The pull request is already merged: ${seenUrl}. Nothing to update.`, data: { url: seenUrl, head, merged: true, ...report } };
   let url = seenUrl;
+  let target = planTarget(wt, s0, pc.cfg);
   if (seen.ok && seenState === 'OPEN') {
-    const edited = gh(['pr', 'edit', s0.branch, '--title', title, '--body', body], wt);
+    const live = currentPr(wt, s0.branch);
+    if (!live) throw new Refusal('could not read the open pull request, and updating it blind could lose notes written on it', ['check gh (gh auth status), then run cairn pr open again']);
+    if (live.base) target = live.base;
+    const edited = gh(['pr', 'edit', s0.branch, '--title', title, '--body', withCairnPart(live.body, body)], wt);
     if (!edited.ok) throw new Refusal(`could not update the pull request: ${edited.out}`);
     if (String(report.draft) !== seenDraft) {
       const flipped = gh(['pr', 'ready', s0.branch, ...(report.draft ? ['--undo'] : [])], wt);
       if (!flipped.ok) throw new Refusal(`could not mark the pull request ${report.draft ? 'as a draft' : 'ready'}: ${flipped.out}`);
     }
   } else {
-    const made = gh(['pr', 'create', '--base', s0.base, '--head', s0.branch, '--title', title, '--body', body, ...(report.draft ? ['--draft'] : [])], wt);
+    const made = gh(['pr', 'create', '--base', target, '--head', s0.branch, '--title', title, '--body', body, ...(report.draft ? ['--draft'] : [])], wt);
     if (!made.ok) throw new Refusal(`could not open the pull request: ${made.out}`, ['check that gh is installed and signed in (gh auth status), then run cairn pr open again']);
     url = made.out.split('\n').filter((l) => /^https?:\/\//.test(l)).pop() ?? made.out;
   }
+  rememberPrState({ url, branch: s0.branch }, 'open', prCacheFile(ctx.mainRoot));
   return mutate(pc, 'pull request opened', (s) => {
-    s.pullRequest = { url: url as string, draft: report.draft, notDone: report.notDone.length, at: now(), head };
+    s.pullRequest = { url: url as string, draft: report.draft, base: target, notDone: report.notDone.length, at: now(), head };
+    trackPlan(ctx, s);
     log(s, s0.pullRequest ? 'pull request updated' : 'pull request opened', `${report.draft ? 'draft' : 'ready'}: ${url}`);
     const state = report.draft ? `a draft: ${report.notDone.length} not done` : 'ready to merge';
     return {

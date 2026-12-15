@@ -86,7 +86,7 @@ Run `cd <plan worktree> && cairn step opening-pr && cairn pr open` in one call. 
 **Done when:** `cairn pr open` printed the PR URL, and `RECORD.md` links to it.
 
 ## 9. Advance, update and wait
-Run `cd <plan worktree> && cairn advance`. It closes the plan (a fix track has no learn stage) and needs the pull request open. The record and changelog are committed, so run `cairn pr open` again to push the closing commits and refresh the body. `cairn status` shows "Closed · PR open" until the branch is in main.
+Run `cd <plan worktree> && cairn advance`. It closes the plan (a fix track has no learn stage) and needs the pull request open. The record and changelog are committed, so run `cairn pr open` again to push the closing commits and refresh the body. `cairn status` shows "Closed · PR open" until it merges.
 
 Then send one short message and end the turn: the PR link, whether it is ready or a draft, and the counts (calls made for the user, parts not done), from what `cairn pr open` printed. Do not ask anything.
 

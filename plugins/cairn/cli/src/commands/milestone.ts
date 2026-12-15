@@ -4,7 +4,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { loadConfig } from '../config.ts';
-import { commonDir, git, gitOk, gitTry } from '../git.ts';
+import { commonDir, git, gitOk, gitTry, prCacheFile, rememberPrState } from '../git.ts';
 import { isDone, linearConfig, outsideBlockers, parentKeys, parseJson, readPlanImport } from '../linear.ts';
 import { context, type Ctx } from '../locate.ts';
 import { briefHash, briefText, splitMilestone, type MilestonePlan, type MilestoneRecord } from '../milestone.ts';
@@ -13,7 +13,8 @@ import { loadState } from '../state.ts';
 import { isLevel, LEVELS, type Level, type LinearIssue } from '../types.ts';
 import { CliError, now, pluginRoot, readText, Refusal, SLUG, writeText } from '../util.ts';
 import { mutate, planCtx, type Opts, type Result } from '../shared.ts';
-import { cmdLinear, inputText, queueDone } from './linear.ts';
+import { cmdLinear, inputText } from './linear.ts';
+import { unsettledSafe } from './settle.ts';
 import { cmdMergeCheck } from './merge.ts';
 import { cmdDecide, cmdNew } from './plans.ts';
 import { readSession, toolPhrase, type Attempt, type SessionView } from '../sessions.ts';
@@ -299,18 +300,16 @@ function land(ctx: Ctx, arg: string | undefined, run: string | undefined): Resul
     fresh.landed.push({ slug: plan.slug, at: now(), sha: sha.ok ? sha.out : '', url });
     fresh.held = (fresh.held ?? []).filter((h) => h.slug !== plan.slug);
   });
+  rememberPrState({ url, branch: s.branch }, 'merged', prCacheFile(ctx.mainRoot));
   // The plan's tests passed on top of everything landed before it and its pull request merged: its tickets are done.
-  const lpc = planCtx(context(row.worktree));
-  // A plan still writing its record has shipped nothing by cairn's count: its own next `cairn linear pending` queues them once it closes.
-  const closed = s.stage === 'learn' || s.stage === 'closed';
-  const queued = closed ? mutate(lpc, 'Linear: landed on the milestone branch', (x) => queueDone(lpc, x)) : 0;
+  const check = unsettledSafe(ctx, 'recent', plan.slug).length > 0;
   const landed = new Set(r.landed.map((l) => l.slug));
   const next = r.plans.filter((p) => !landed.has(p.slug) && p.after.includes(plan.slug) && p.after.every((a) => landed.has(a))).map((p) => p.slug);
   const left = r.plans.filter((p) => !landed.has(p.slug)).length;
   return {
     // The merge check's last line tells a person how to merge; this command has just done it.
-    message: `${checked.message.split('\n')[0]}\nLanded ${plan.slug} on ${r.branch}.${queued ? ` ${queued} Linear update${queued === 1 ? '' : 's'} queued in ${row.worktree}: send them (procedures/linear-sync.md).` : ''}${closed ? '' : ` Its session has not closed the plan yet: its tickets move to Done in Linear when it does (cd ${row.worktree} && cairn next).`}${next.length ? ` These plans can start now: ${next.join(', ')}.` : ''}${left ? '' : ` Every plan has landed: cairn milestone pr opens the pull request to ${r.base}.`}`,
-    data: { slug: plan.slug, worktree: row.worktree, landed: [...landed], canStart: next, left, linearQueued: queued },
+    message: `${checked.message.split('\n')[0]}\nLanded ${plan.slug} on ${r.branch}.${check ? ` Check its Linear tickets: cairn linear settle ${plan.slug} (procedures/linear-settle.md).` : ''}${next.length ? ` These plans can start now: ${next.join(', ')}.` : ''}${left ? '' : ` Every plan has landed: cairn milestone pr opens the pull request to ${r.base}.`}`,
+    data: { slug: plan.slug, worktree: row.worktree, landed: [...landed], canStart: next, left, checkTickets: check },
   };
 }
 
@@ -759,7 +758,9 @@ function pullRequest(ctx: Ctx, arg: string | undefined): Result {
     ...(held.length ? ['', '### Not landed', ...held.map((p) => `- ${p.slug}: ${seen(p.slug) ?? 'not started'}`)] : []),
     ...(r.out.length ? ['', '### Left out of the run', ...r.out.map((o) => `- ${o.key}: ${o.reason}`)] : []),
     '',
-    ...keys.map((k) => `Closes ${k}`),
+    // No closing word: each plan's own pull request closes its tickets, and Linear keeps a ticket open while any pull
+    // request that says it closes it is still open.
+    ...(keys.length ? [`Tickets, each closed by its plan's pull request: ${keys.join(', ')}`] : []),
   ].join('\n');
   const title = `${r.milestone}${held.length ? ` (${r.landed.length} of ${r.plans.length} plans)` : ''}`;
   const draft = held.length > 0;

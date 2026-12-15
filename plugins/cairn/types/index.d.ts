@@ -122,8 +122,10 @@ export type CairnPlanRow = {
   epic?: string
   /** Linear updates cairn queued for this plan that are not sent yet; absent when none are waiting. */
   linearDue?: number
-  /** True when the plan's branch has landed in its base and its Linear Done statuses are not queued yet; the CLI works it out. */
-  mergedAwaitingDone?: boolean
+  /** How the plan's pull request stands, in words ("PR open", "Merged · checking tickets", "PR closed, not merged"); the CLI words it. */
+  prLabel?: string
+  /** Set when the plan's pull request merged, closed or was reopened and its Linear tickets have not been checked since. */
+  ticketsDue?: 'merged' | 'closed' | 'reopened'
 }
 
 /** One plan of `cairn records --json`: in progress first, then newest first. */

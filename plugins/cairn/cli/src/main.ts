@@ -49,7 +49,7 @@ import { sendable } from './linear.ts';
 import { loadState } from './state.ts';
 import { procedurePath } from './commands/status.ts';
 
-const BOOLEAN = new Set(['json', 'full', 'all', 'replan', 'now', 'no-worktree', 'human', 'open', 'dismiss', 'lasting', 'refresh', 'board', 'merge', 'links', 'claim', 'again', 'force', 'here', 'proofs', 'no-proofs', 'ready', 'clear', 'unproven', 'failed', 'blocks-milestone', 'plan-only', 'fresh']);
+const BOOLEAN = new Set(['json', 'full', 'all', 'replan', 'now', 'no-worktree', 'human', 'open', 'dismiss', 'lasting', 'refresh', 'board', 'merge', 'links', 'claim', 'again', 'force', 'here', 'proofs', 'no-proofs', 'ready', 'clear', 'unproven', 'failed', 'blocks-milestone', 'plan-only', 'fresh', 'read', 'dry-run']);
 /** Flags that may repeat; the values are joined with newlines. */
 const REPEATABLE = new Set(['where', 'for']);
 
@@ -99,7 +99,7 @@ const USAGE = `cairn: plan state for the agent-driven lifecycle. See references/
   index | pause [--now] | resume [<slug>] | close | render | records | migrate | context (the project context block, config and review rules)
   merge-check (right before merging the PR) | trace <path>:<start>[-<end>] [--base <branch>]
   repro "<command>" | escalate (fix plans)
-  linear [status] | linear import|pending [--claim]|sent|drop|depends|ack|release|board … (plans that pull Linear issues in)
+  linear [status] | linear import|pending [--claim --workspace <name>]|settle [<slug>] [--read]|sent|drop|depends|ack|release|board … (plans that pull Linear issues in)
   milestone new|status|approve|next|start|land|hold|pr … (a whole Linear milestone as one run: one brief, plans landing on a milestone branch)
 Flags: --json, --note "…", --note-file <path>, --call "what you chose and why" (a how-choice past a check), --not-done "why; tried; proposed fix" (an unmet part of the goal; the PR becomes a draft)`;
 
@@ -249,9 +249,9 @@ function main(argv: string[]): number {
   }
   const json = argv.includes('--json');
   try {
-    // Only an import, a milestone brief and a pass's notes (`new --notes -`) read stdin, and only when something is piped in and no --file is given.
+    // Only an import, a settle's read of the tickets, a milestone brief and a pass's notes (`new --notes -`) read stdin, and only when something is piped in and no --file is given.
     const notesIn = argv[0] === 'new' && argv.some((x, i) => x === '--notes' && argv[i + 1] === '-');
-    const reads = (argv[0] === 'linear' && argv[1] === 'import') || (argv[0] === 'milestone' && argv[1] === 'new') || notesIn;
+    const reads = (argv[0] === 'linear' && (argv[1] === 'import' || (argv[1] === 'settle' && argv.includes('--read')))) || (argv[0] === 'milestone' && argv[1] === 'new') || notesIn;
     const piped = reads && !argv.some((x) => x === '--file' || x.startsWith('--file=')) && !process.stdin.isTTY;
     const r = run(argv, process.cwd(), piped ? readFileSync(0, 'utf8') : undefined);
     // An empty message prints nothing at all (cairn index with no closed plans), not a blank line.

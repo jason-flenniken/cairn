@@ -82,8 +82,15 @@ export function timingText(times: Partial<Record<Stage, number>> | null): string
   return STAGES.filter((st) => times[st] !== undefined).map((st) => `${STAGE_LABEL[st]} ${fmt(times[st]!)}`).join(' · ') || 'n/a';
 }
 
-export function progress(s: State, prOpen = false): string {
-  const stage = `${STAGE_LABEL[s.stage]}${prOpen ? ' · PR open' : ''}`;
+/** How a plan's pull request reads after its stage. `checking`: it merged, and its Linear tickets are not checked yet. */
+export function prLabel(pr: 'open' | 'merged' | 'closed' | undefined, checking = false): string | undefined {
+  if (pr === 'open') return 'PR open';
+  if (pr === 'closed') return 'PR closed, not merged';
+  return pr === 'merged' ? (checking ? 'Merged · checking tickets' : 'Merged') : undefined;
+}
+
+export function progress(s: State, pr?: string): string {
+  const stage = `${STAGE_LABEL[s.stage]}${pr ? ` · ${pr}` : ''}`;
   // After Build the phases are finished: show the stage and its step, not the phase count.
   if (STAGES.indexOf(s.stage) > STAGES.indexOf('execute')) {
     const step = stepText(s);
@@ -115,9 +122,9 @@ const overrideSource = (detail = ''): string => {
 
 const openDrift = (s: State) => s.drift.filter((d) => !d.acked);
 
-export function summary(s: State, prOpen = false): string {
+export function summary(s: State, pr?: string): string {
   const drift = openDrift(s).length;
-  return `${s.title} (${s.slug}): ${progress(s, prOpen)}${s.paused ? ' · PAUSED' : ''}${drift ? ` · ${drift} out-of-scope edit(s)` : ''}`;
+  return `${s.title} (${s.slug}): ${progress(s, pr)}${s.paused ? ' · PAUSED' : ''}${drift ? ` · ${drift} out-of-scope edit(s)` : ''}`;
 }
 
 const taskIcon = (x: Task, done: Set<string>) =>

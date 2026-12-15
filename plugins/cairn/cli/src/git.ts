@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { DOCS_DIR } from './paths.ts';
 import { CliError } from './util.ts';
 
@@ -138,35 +139,124 @@ export function mergeState(cwd: string, branch: string, base: string, planRel: s
   return r.stdout.trim() === '' ? 'merged' : 'open';
 }
 
-const PR_CACHE_TTL_MS = 60_000;
-type PrCache = Record<string, { merged: boolean; at: number }>;
+/** The cached answers from `gh` about pull requests, in the repo's shared git folder. */
+export const prCacheFile = (mainRoot: string): string => join(commonDir(mainRoot), 'cairn-pr-state.json');
 
-/**
- * Whether `gh` says the branch's pull request is merged (a squash or rebase merge shows only here). The answer is
- * cached so the pane's polling never waits on the network; a failed call counts as not merged.
- */
-export function prMerged(cwd: string, branch: string, cacheFile: string): boolean {
-  let cache: PrCache = {};
+/** What GitHub says about a pull request. `unknown`: none was found, or `gh` could not say. */
+export type PrState = 'merged' | 'closed' | 'open' | 'unknown';
+
+/** The pull request to look up: by its URL when one was recorded (it outlives the branch), else by the branch. */
+export interface PrRef {
+  url?: string;
+  branch: string;
+}
+
+const PR_CACHE_TTL_MS = 60_000;
+type PrCache = Record<string, { state?: PrState; /** Written before 0.48. */ merged?: boolean; at: number }>;
+
+/** A pull request URL that is safe to hand to `gh`: plan state is committed, so it is untrusted. */
+const prUrl = (url: string | undefined): string | undefined => (url && /^https:\/\/[^\s/]+\/[^\s/]+\/[^\s/]+\/pull\/\d+$/.test(url) ? url : undefined);
+const prKey = (pr: PrRef): string => prUrl(pr.url) ?? pr.branch;
+
+function readPrCache(file: string): PrCache {
   try {
-    cache = JSON.parse(readFileSync(cacheFile, 'utf8'));
+    const c = JSON.parse(readFileSync(file, 'utf8'));
+    return c && typeof c === 'object' && !Array.isArray(c) ? c : {};
   } catch {
-    // No cache yet.
+    return {};
   }
-  const hit = cache[branch];
-  if (hit && (hit.merged || Date.now() - hit.at < PR_CACHE_TTL_MS)) return hit.merged;
-  if (!safeRef(cwd, branch)) return false;
-  const r = spawnSync('gh', ['pr', 'view', branch, '--json', 'state', '-q', '.state'], { cwd, encoding: 'utf8', timeout: 5000, env: quietEnv() });
-  const merged = r.status === 0 && r.stdout.trim() === 'MERGED';
+}
+
+function writePrCache(file: string, add: PrCache): void {
   try {
-    writeFileSync(cacheFile, JSON.stringify({ ...cache, [branch]: { merged, at: Date.now() } }));
+    writeFileSync(file, JSON.stringify({ ...readPrCache(file), ...add }));
   } catch {
     // An unwritable cache only costs another call.
   }
-  return merged;
 }
 
-/** Merged by local ancestry, else by the pull request's state. Display only: nothing gates on it. */
-export function landedState(cwd: string, branch: string, base: string, planRel: string, cacheFile: string): MergeState {
-  const local = mergeState(cwd, branch, base, planRel);
-  return local === 'open' && prMerged(cwd, branch, cacheFile) ? 'merged' : local;
+const cachedState = (hit: PrCache[string] | undefined): PrState | undefined => hit?.state ?? (hit?.merged ? 'merged' : undefined);
+const recent = (hit: PrCache[string] | undefined): boolean => !!hit && Date.now() - hit.at < PR_CACHE_TTL_MS;
+
+/** The last answer about a pull request, however old, with no network: for hooks. */
+export const cachedPrState = (pr: PrRef, cacheFile: string): PrState | undefined => cachedState(readPrCache(cacheFile)[prKey(pr)]);
+
+/** Record what cairn itself just did to a pull request, so the next read does not see a stale answer. */
+export const rememberPrState = (pr: PrRef, state: PrState, cacheFile: string): void => writePrCache(cacheFile, { [prKey(pr)]: { state, at: Date.now() } });
+
+const toPrState = (s: string): PrState => (s === 'MERGED' ? 'merged' : s === 'CLOSED' ? 'closed' : s === 'OPEN' ? 'open' : 'unknown');
+
+const quietGh = (args: string[], cwd: string, timeout: number) => spawnSync('gh', args, { cwd, encoding: 'utf8', timeout, env: quietEnv() });
+
+/**
+ * What `gh` says about a pull request (a squash merge, and one closed without merging, show only here). The answer is
+ * cached so the pane's polling never waits on the network: merged for good, anything else for a minute, since a closed
+ * pull request can be reopened. `fresh` asks again unless it is already known to be merged.
+ */
+export function prState(cwd: string, pr: PrRef, cacheFile: string, fresh = false): PrState {
+  const hit = readPrCache(cacheFile)[prKey(pr)];
+  const known = cachedState(hit);
+  if (known === 'merged') return known;
+  if (recent(hit) && !fresh) return known ?? 'unknown';
+  const what = prUrl(pr.url) ?? (safeRef(cwd, pr.branch) ? pr.branch : undefined);
+  if (!what) return 'unknown';
+  const r = quietGh(['pr', 'view', what, '--json', 'state', '-q', '.state'], cwd, 5000);
+  const state = r.status === 0 ? toPrState(r.stdout.trim()) : 'unknown';
+  rememberPrState(pr, state, cacheFile);
+  return state;
+}
+
+/** From this many pull requests to look up, one listing is asked for instead of a call each. */
+const PR_LIST_FROM = 4;
+
+/** Fill the cache for many pull requests with one `gh` call. One the listing leaves out is looked up on its own later. */
+export function primePrStates(cwd: string, prs: PrRef[], cacheFile: string, fresh = false): void {
+  const cache = readPrCache(cacheFile);
+  const want = prs.filter((p) => prUrl(p.url) && cachedState(cache[prKey(p)]) !== 'merged' && (fresh || !recent(cache[prKey(p)])));
+  if (want.length < PR_LIST_FROM) return;
+  const r = quietGh(['pr', 'list', '--state', 'all', '--limit', '500', '--json', 'url,state'], cwd, 20_000);
+  const at = Date.now();
+  const add: PrCache = {};
+  // `gh` is down: keep what was known for a minute, rather than waiting on it once per plan.
+  if (r.status !== 0) for (const p of want) add[prKey(p)] = { state: cachedState(cache[prKey(p)]) ?? 'unknown', at };
+  else {
+    try {
+      const listed = new Map((JSON.parse(r.stdout) as { url: string; state: string }[]).map((x) => [x.url, toPrState(x.state)]));
+      for (const p of want) if (listed.has(prKey(p))) add[prKey(p)] = { state: listed.get(prKey(p))!, at };
+    } catch {
+      // Not a listing: each is looked up on its own.
+    }
+  }
+  if (Object.keys(add).length) writePrCache(cacheFile, add);
+}
+
+/**
+ * Where a plan's branch stands: merged by local history, else what its pull request says, else local history's answer.
+ * For labels and ordering only. Tickets move on GitHub's own answer (`commands/settle.ts`).
+ */
+export function landedState(cwd: string, pr: PrRef, base: string, planRel: string, cacheFile: string): MergeState | 'closed' {
+  const local = mergeState(cwd, pr.branch, base, planRel);
+  if (local === 'merged' || (local === 'unknown' && !prUrl(pr.url))) return local;
+  const remote = prState(cwd, pr, cacheFile);
+  return remote === 'unknown' ? local : remote;
+}
+
+/** `origin/develop` and `refs/heads/develop` both name the branch `develop`. */
+export const branchName = (ref: string): string => ref.replace(/^refs\/heads\//, '').replace(/^(?:refs\/remotes\/)?origin\//, '');
+
+const onOrigin = (cwd: string, branch: string): boolean => gitOk(['show-ref', '--verify', '--quiet', `refs/remotes/origin/${branch}`], cwd);
+
+/**
+ * The branch a plan's pull request goes into, given the branch it started from. A workspace branch that was never pushed
+ * (Orca makes one per workspace) is no target, so origin's default branch is used instead. Local refs only, no fetch.
+ * With no origin, or nothing known about its branches, the starting branch stays the target. `preferred` (the config's
+ * `base`) comes before origin's default branch.
+ */
+export function targetBranch(cwd: string, start: string, preferred?: string): string {
+  const here = branchName(start);
+  if (!gitOk(['remote', 'get-url', 'origin'], cwd) || onOrigin(cwd, here)) return here;
+  if (preferred) return branchName(preferred);
+  const head = gitTry(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD'], cwd);
+  if (head.ok && head.out) return branchName(head.out);
+  return ['main', 'master'].find((b) => onOrigin(cwd, b)) ?? here;
 }

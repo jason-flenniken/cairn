@@ -7,6 +7,8 @@ Talk to the user per `references/reporting.md`. `cairn` is on PATH; if not, run 
 ## 1. Check
 The argument is a project name, or an epic key such as `SAV-100` (then the project is the epic's own: read it with `get_issue`). Without one, ask which project with AskUserQuestion, offering the project in `.cairn/config.json`'s `linear` block first when there is one. Read `.cairn/config.json`: with no `linear` block, tell the user to add `"linear": { "team": "<team key>" }` and stop.
 
+Run `cairn linear settle --json`. When `plans` is not empty, follow `procedures/linear-settle.md` first and wait for it this once, so the board shows the tickets as they end up.
+
 **Done when:** you have a project name or epic key and the repo has a `linear` block.
 
 ## 2. Read the project

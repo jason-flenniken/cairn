@@ -7,11 +7,13 @@ Talk to the user per `references/reporting.md`. `cairn` is on PATH; if not, run 
 ## 1. Gather
 Run `cairn status --all --json` when the user asked for everything or the session is not on a plan branch. Otherwise run `cairn status --json` for the current plan. With the argument `all`, always use `--all`.
 
+When the data has `settle`, plans merged or closed and their Linear tickets have not been checked since: follow `procedures/linear-settle.md` (it runs in the background), and go on.
+
 **Done when:** you hold the status data.
 
 ## 2. Present
 Per plan, give these lines, using names rather than ids:
-- **Where:** stage, and the phase when executing; paused or running.
+- **Where:** stage, and the phase when executing; paused or running; how its pull request stands (`prLabel`) once there is one.
 - **Done:** phases and tasks complete, as counts and names.
 - **Next:** the next action (`cairn next --json` for the current plan).
 - **Blocked:** blocked tasks with their note.

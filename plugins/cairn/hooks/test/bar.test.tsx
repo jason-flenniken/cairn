@@ -41,10 +41,10 @@ describe('stage steps (FR-02)', () => {
   })
 
   test('a closed plan with its PR open: every step done, then PR open, wrapped not cut', () => {
-    const lines = stageSteps(CLOSED as CairnPlanState, true)
+    const lines = stageSteps(CLOSED as CairnPlanState, 'PR open')
     expect(lines).toHaveLength(2)
     expect(lines.map(lineText).join('  ')).toBe('✓ Disc  ✓ PRD  ✓ Plan  ✓ Build  ✓ Check  ✓ Review  ✓ Ship  ✓ Learn  PR open')
-    expect(stageSteps(CLOSED as CairnPlanState, false).map(lineText).join('  ')).not.toContain('PR open')
+    expect(stageSteps(CLOSED as CairnPlanState).map(lineText).join('  ')).not.toContain('PR open')
   })
 })
 

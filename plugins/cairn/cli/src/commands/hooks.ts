@@ -12,7 +12,8 @@ import { memoryIndex } from '../memory.ts';
 import { planEntries } from './records.ts';
 import { legacyLayout } from './migrate.ts';
 import { listPlans, warnings } from './status.ts';
-import { awaitsDone, pendingCount } from './linear.ts';
+import { pendingCount } from './linear.ts';
+import { unsettledSafe, unsettledText } from './settle.ts';
 import { workDirIfUsed } from './brief.ts';
 import { contextLine } from './context.ts';
 import { bashVerdict, pathProtected, WHY } from '../../../hooks/mod/guard-rules.ts';
@@ -122,31 +123,19 @@ export function exportPath(envFile = process.env.CLAUDE_ENV_FILE): void {
 }
 
 /**
- * A line for each plan whose branch merged while nobody ran cairn, so its Linear issues are not marked Done: in a plan
- * worktree only that plan (another session's plan is not this session's to act on), on main each one `cairn next` there
- * routes to. Local git only, no `gh`: a hook never waits on the network. Never fails a session.
+ * One line when plans merged or closed and nobody has checked their Linear tickets since: in a plan worktree only that
+ * plan (another session's plan is not this session's to act on), elsewhere all of them. Reads only what is on disk: a
+ * hook never waits on the network. Never fails a session.
  */
-function mergedLines(ctx: ReturnType<typeof context>): string {
-  try {
-    const line = (title: string) => `cairn: ${title}'s pull request is merged; run /cairn:next to mark its Linear issues Done.`;
-    if (ctx.plan) {
-      const dir = ctx.plan.dir;
-      const s = dir && existsSync(join(dir, 'state.json')) ? loadState(dir) : undefined;
-      return s && awaitsDone(ctx, s, true) ? line(s.title) : '';
-    }
-    return listPlans(ctx)
-      .filter((r) => r.worktree && awaitsDone(ctx, r.state, true))
-      .map((r) => line(r.state.title))
-      .join('\n');
-  } catch {
-    return '';
-  }
+function settleLine(ctx: ReturnType<typeof context>): string {
+  const text = unsettledText(unsettledSafe(ctx, 'offline', ctx.plan?.slug));
+  return text ? `cairn: ${text} /cairn:next checks them.` : '';
 }
 
 export function hookSessionStart(input: HookInput): string {
   exportPath();
   const ctx = context(input.cwd ?? process.cwd());
-  const owed = mergedLines(ctx);
+  const owed = settleLine(ctx);
   if (ctx.plan?.dir && existsSync(join(ctx.plan.dir, 'state.json'))) {
     const pc = planCtx(ctx);
     const s = loadState(pc.plan.dir);

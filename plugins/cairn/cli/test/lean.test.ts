@@ -424,10 +424,10 @@ test('linear pending --claim: two senders get disjoint sets, and the queued line
   withOutbox(w, [a, b, { ...c, needsApproval: true }, { ...d, held: { at: new Date().toISOString(), note: 'tool missing' } }]);
   const queued = (msg: string) => msg.match(/(\d+) Linear updates? queued/)?.[1];
   assert.equal(queued(ok(w.wt, 'ready').message), '2', 'held and needs-approval entries are not counted');
-  const first = ok(w.wt, 'linear', 'pending', '--claim', '--json').data!.pending as { id: string }[];
+  const first = ok(w.wt, 'linear', 'pending', '--claim', '--workspace', 'acme', '--json').data!.pending as { id: string }[];
   assert.deepEqual(first.map((x) => x.id), ['l1', 'l2', 'l4'], 'unsent entries (the held one is tried again), not the one that needs approval');
   assert.deepEqual((first as { id: string; retry?: boolean }[]).filter((x) => x.retry).map((x) => x.id), ['l4'], 'only the held entry may already be in Linear');
-  const second = ok(w.wt, 'linear', 'pending', '--claim', '--json').data!.pending as { id: string }[];
+  const second = ok(w.wt, 'linear', 'pending', '--claim', '--workspace', 'acme', '--json').data!.pending as { id: string }[];
   assert.deepEqual(second, [], 'a second sender gets nothing');
   assert.equal(queued(ok(w.wt, 'ready').message), undefined, 'claimed entries leave the queued line');
   assert.ok(w.state().linear!.outbox[0].claimedAt);
@@ -440,7 +440,7 @@ test('linear pending --claim: two senders get disjoint sets, and the queued line
     s.linear!.outbox[1].claimedAt = new Date(Date.now() - 11 * 60 * 1000).toISOString();
   });
   assert.equal(queued(ok(w.wt, 'ready').message), '1');
-  const again = ok(w.wt, 'linear', 'pending', '--claim', '--json');
+  const again = ok(w.wt, 'linear', 'pending', '--claim', '--workspace', 'acme', '--json');
   assert.deepEqual((again.data!.pending as { id: string; retry?: boolean }[]).map((x) => [x.id, x.retry]), [['l2', true]], 'an expired claim comes back as a retry');
   assert.match(again.message, /l2 .*\(retry: check Linear for it first\)/);
   // A held entry that was claimed and sent is no longer held.
@@ -706,7 +706,7 @@ test('cairn next and the session-start line count what a sender can take, not wh
   const [a, b, c] = outboxOf(['l1', 'l2', 'l3']);
   withOutbox(w, [a, b, { ...c, needsApproval: true }]);
   assert.match(ok(w.wt, 'next').message, /Send 3 queued Linear updates first/);
-  ok(w.wt, 'linear', 'pending', '--claim', '--json');
+  ok(w.wt, 'linear', 'pending', '--claim', '--workspace', 'acme', '--json');
   const after = ok(w.wt, 'next');
   assert.match(after.message, /Send 1 queued Linear update first/, 'only the one that needs the user is left for the main thread');
   assert.match(String(hookSessionStart({ cwd: w.wt })), /1 Linear update waiting to be sent/);
@@ -721,12 +721,12 @@ test('linear pending --claim hands out held entries again; sent and a new hold c
   const w = world();
   const [a] = outboxOf(['l1']);
   withOutbox(w, [{ ...a, held: { at: new Date().toISOString(), note: 'no tools' } }]);
-  const got = ok(w.wt, 'linear', 'pending', '--claim', '--json').data!.pending as { id: string }[];
+  const got = ok(w.wt, 'linear', 'pending', '--claim', '--workspace', 'acme', '--json').data!.pending as { id: string }[];
   assert.deepEqual(got.map((x) => x.id), ['l1']);
   ok(w.wt, 'linear', 'hold', 'l1', '--note', 'failed again');
   assert.equal(w.state().linear!.outbox[0].held!.note, 'failed again');
   assert.equal(w.state().linear!.outbox[0].claimedAt, undefined);
-  assert.deepEqual((ok(w.wt, 'linear', 'pending', '--claim', '--json').data!.pending as { id: string }[]).map((x) => x.id), ['l1']);
+  assert.deepEqual((ok(w.wt, 'linear', 'pending', '--claim', '--workspace', 'acme', '--json').data!.pending as { id: string }[]).map((x) => x.id), ['l1']);
 });
 
 test('a red merge belongs to its task: another task is refused before merging, and its fix brief leaves the red run out', () => {

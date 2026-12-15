@@ -4,7 +4,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { CairnLane, CairnLaneSession, CairnMilestoneRun, CairnPlanRow } from '../../types/index.d.ts'
-import { list, stageOf, tasksOf, type Task, type Ui } from './header.tsx'
+import { list, prText, stageOf, tasksOf, type Task, type Ui } from './header.tsx'
 import { act, cells, clean, fit, fmtDuration } from './util.ts'
 
 /** The run's plan the pane shows in full in place of the lanes; null shows the lanes. Docked only. */
@@ -120,7 +120,7 @@ export function ticketStates(r: CairnPlanRow | undefined, issues: readonly strin
 function taskCount(r: CairnPlanRow): string {
   const tasks = tasksOf(r.state)
   const done = tasks.filter(t => t.status === 'done').length
-  return tasks.length > 0 ? `${stageOf(r.state, r.prOpen)} ${done}/${tasks.length}` : stageOf(r.state, r.prOpen)
+  return tasks.length > 0 ? `${stageOf(r.state, prText(r))} ${done}/${tasks.length}` : stageOf(r.state, prText(r))
 }
 
 /** Stage, task count and the step it is on: `Build 3/5 · fixing 2`. */

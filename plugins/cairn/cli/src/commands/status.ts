@@ -1,11 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { configWarning, loadConfig } from '../config.ts';
-import { commonDir, git, landedState } from '../git.ts';
+import { commonDir, git, landedState, prCacheFile } from '../git.ts';
 import { PLAN_PREFIXES, parseBranch, planRef, planRelIn, planRelOf, resolvePlanDir, type Ctx } from '../locate.ts';
 import { OVERVIEW_REL } from '../memory.ts';
 import { modActive } from '../proof.ts';
-import { levelLabel, nextFor, stepText, summary, timingText, type IndexRow } from '../render.ts';
+import { levelLabel, nextFor, prLabel, stepText, summary, timingText, type IndexRow } from '../render.ts';
 import { levelOf, loadState, parseState, saveState, stageTimes } from '../state.ts';
 import { scopesOverlap } from '../glob.ts';
 import type { Phase, State } from '../types.ts';
@@ -18,7 +18,9 @@ import { collectSuggestions, openSuggestionCount, type ListedSuggestion } from '
 import { isFoundational, linearConfig, takenIssues, ticketsOf } from '../linear.ts';
 import { allTasks } from '../ready.ts';
 import { branchReviewerOf, taskReviewOf } from '../builder.ts';
-import { awaitsDone, mergedAwaitingDone, mergedPlansAwaitingDone, pendingCount, queueDone } from './linear.ts';
+import { pendingCount } from './linear.ts';
+import { unsettledSafe, unsettledText } from './settle.ts';
+import { prRefOf, targetOf } from '../target.ts';
 import { knownFailures, mutate, planCtx, planFile, type Opts, type PlanCtx, type Result } from '../shared.ts';
 
 export function listPlans(ctx: Ctx): IndexRow[] {
@@ -96,12 +98,13 @@ export function warnings(pc: PlanCtx, s: State): string[] {
 }
 
 /**
- * A plan at learn or closed whose branch has not landed in its base yet is waiting on its pull request.
+ * Where the pull request of a plan at learn or closed stands; undefined before that, or when nothing can tell.
  * Display only: close never waits on it. Asks `gh` (cached) when local history cannot tell, so only `cairn status` calls this.
  */
-function waitingOnMerge(ctx: Ctx, s: State, cwd: string, planRel: string): boolean {
-  if (s.stage !== 'learn' && s.stage !== 'closed') return false;
-  return landedState(cwd, s.branch, s.base, planRel, join(commonDir(ctx.mainRoot), 'cairn-pr-state.json')) === 'open';
+function prStanding(ctx: Ctx, s: State, cwd: string, planRel: string): 'open' | 'merged' | 'closed' | undefined {
+  if (s.stage !== 'learn' && s.stage !== 'closed') return undefined;
+  const at = landedState(cwd, prRefOf(s), targetOf(s), planRel, prCacheFile(ctx.mainRoot));
+  return at === 'unknown' ? undefined : at;
 }
 
 /**
@@ -170,18 +173,30 @@ export function cmdStatus(ctx: Ctx, opts: Opts): Result {
   if (opts.all || !ctx.plan) {
     const rows = listPlans(ctx);
     const active = rows.filter((r) => r.state.stage !== 'closed');
-    const shown = rows.map((r) => ({ ...r, prOpen: waitingOnMerge(ctx, r.state, r.worktree ?? ctx.top, relative(r.worktree ?? ctx.mainRoot, r.dir)) }));
+    const due = unsettledSafe(ctx);
+    const outcomes = new Map(due.map((u) => [u.plan.slug, u.outcome]));
+    const shown = rows.map((r) => {
+      const pr = prStanding(ctx, r.state, r.worktree ?? ctx.top, relative(r.worktree ?? ctx.mainRoot, r.dir));
+      const outcome = outcomes.get(r.state.slug);
+      const label = prLabel(pr, outcome === 'merged');
+      return { ...r, prOpen: pr === 'open', ...(label ? { prLabel: label } : {}), ...(outcome ? { ticketsDue: outcome } : {}) };
+    });
     const lines = rows.length
-      ? shown.map((r) => `${r.state.stage === 'closed' ? '✓' : r.state.paused ? '⏸' : '•'} ${summary(r.state, r.prOpen)}\n    next: ${nextFor(r.state).text}${r.worktree ? '' : ' (not checked out)'}`)
+      ? shown.map((r) => `${r.state.stage === 'closed' ? '✓' : r.state.paused ? '⏸' : '•'} ${summary(r.state, r.prLabel)}\n    next: ${nextFor(r.state).text}${r.worktree ? '' : ' (not checked out)'}`)
       : ['No plans yet. Start one with /cairn:new.'];
     const openSuggestions = openSuggestionCount(ctx);
-    return { message: `${active.length} active plan(s).\n${lines.join('\n')}`, data: { plans: shown.map((r) => ({ ...r, state: opts.full ? r.state : slimRow(r.state), next: nextFor(r.state), stepText: stepText(r.state), level: levelOf(r.state), levelLabel: levelLabel(r.state), timing: stageTimes(r.state), ...linearRowFields(r.state), mergedAwaitingDone: awaitsDone(ctx, r.state), openSuggestions, ...readyRow(r, ctx) })), modActive: modIsActive(ctx), openSuggestions } };
+    const check = unsettledText(due);
+    return { message: `${active.length} active plan(s).\n${lines.join('\n')}${check ? `\n${check} Follow: ${procedurePath('linear-settle')}` : ''}`, data: { plans: shown.map((r) => ({ ...r, state: opts.full ? r.state : slimRow(r.state), next: nextFor(r.state), stepText: stepText(r.state), level: levelOf(r.state), levelLabel: levelLabel(r.state), timing: stageTimes(r.state), ...linearRowFields(r.state), openSuggestions, ...readyRow(r, ctx) })), modActive: modIsActive(ctx), openSuggestions, ...settleData(due) } };
   }
   const pc = planCtx(ctx);
   const s = loadState(pc.plan.dir);
   const w = warnings(pc, s);
   const next = nextFor(s);
-  const prOpen = waitingOnMerge(ctx, s, pc.plan.worktree, planRelOf(pc.plan));
+  const pr = prStanding(ctx, s, pc.plan.worktree, planRelOf(pc.plan));
+  const prOpen = pr === 'open';
+  const due = unsettledSafe(ctx, 'recent', s.slug);
+  const label = prLabel(pr, due[0]?.outcome === 'merged');
+  const check = unsettledText(due);
   let listed: ListedSuggestion[] = [];
   try {
     listed = collectSuggestions(ctx);
@@ -198,32 +213,32 @@ export function cmdStatus(ctx: Ctx, opts: Opts): Result {
   // Who reviews the branch, and the done tasks that had no task review, which the branch reviewer reads in full.
   const branchReviewer = s.track !== 'feature' ? undefined : { ...branchReviewerOf(s, allTasks(s)), unreviewed: allTasks(s).filter((t) => t.status === 'done' && t.lean && !taskReviewOf(t).review).map((t) => t.id) };
   return {
-    message: [summary(s, prOpen), `Next: ${prOpen ? 'merge the pull request; the plan shows "PR open" until it is merged.' : next.text}`,
+    message: [summary(s, label), `Next: ${prOpen ? `merge the pull request in GitHub, or say "merge" here.${s.linear ? ' Its Linear tickets move to Done when it merges.' : ''}` : check ? `${check} Follow: ${procedurePath('linear-settle')}` : next.text}`,
       ...(s.level ? [`Level: ${levelLabel(s)}`] : []),
       ...(s.stackedOn ? [`Stacked on ${s.stackedOn.slug}: it started on that plan's branch and moves onto main once that plan has merged.`] : []),
       ...(hardeningItems ? [`Hardening items: ${hardeningItems}`] : []),
       ...(usage ? [`Usage: ${formatUsage(usage)}`] : []),
       ...(s.stageHistory ? [`Time per stage: ${timingText(timing)}`] : []), ...w.map((x) => `! ${x}`), ...(ctx.task ? [`(You are in the worktree for task "${ctx.task}".)`] : [])].join('\n'),
-    data: { state: opts.full ? s : slimState(s), ...(usage ? { usage } : {}), ...(branchReviewer ? { branchReviewer } : {}), suggestionCounts: suggestionCounts(s, openSuggestions, Object.values(hardeningByArea).reduce((a, b) => a + b, 0)), next, ...(s.linear ? { foundational: foundationalSafe(s, pc) } : {}), level: levelOf(s), levelLabel: levelLabel(s), timing, prOpen, ready: readyFor(pc), warnings: w, task: ctx.task ?? null, planWorktree: pc.plan.worktree, planDir: pc.plan.dir, modActive: modIsActive(ctx), openSuggestions, hardeningItems, hardeningByArea, knownFailures: knownFailures(s).map((x) => ({ key: `${s.slug}:${x.id}`, command: x.testCmd, text: x.text })) },
+    data: { state: opts.full ? s : slimState(s), ...(usage ? { usage } : {}), ...(branchReviewer ? { branchReviewer } : {}), suggestionCounts: suggestionCounts(s, openSuggestions, Object.values(hardeningByArea).reduce((a, b) => a + b, 0)), next, ...(s.linear ? { foundational: foundationalSafe(s, pc) } : {}), level: levelOf(s), levelLabel: levelLabel(s), timing, prOpen, ...(label ? { prLabel: label } : {}), ...settleData(due), ready: readyFor(pc), warnings: w, task: ctx.task ?? null, planWorktree: pc.plan.worktree, planDir: pc.plan.dir, modActive: modIsActive(ctx), openSuggestions, hardeningItems, hardeningByArea, knownFailures: knownFailures(s).map((x) => ({ key: `${s.slug}:${x.id}`, command: x.testCmd, text: x.text })) },
   };
 }
+
+/** What `next`, `status` and the pane carry when merged or closed plans' tickets are still to be checked. */
+const settleData = (due: ReturnType<typeof unsettledSafe>) => (due.length ? { settle: { plans: due.map((u) => ({ slug: u.plan.slug, outcome: u.outcome })), procedure: procedurePath('linear-settle') } } : {});
 
 export const procedurePath = (name: string) => join(pluginRoot(), 'procedures', `${name}.md`);
 
 export function cmdNext(ctx: Ctx): Result {
   if (!ctx.plan) {
-    // A plan merged since anyone ran cairn in it still owes Linear its Done statuses: send them first, from its worktree.
-    const owed = mergedPlansAwaitingDone(ctx)[0];
-    if (owed)
-      return {
-        message: `Plan ${owed.slug} has merged and its Linear issues are not marked Done yet. Follow linear-sync from its worktree: ${owed.worktree}\nFollow: ${procedurePath('linear-sync')}`,
-        data: { plan: owed.slug, stage: null, procedure: procedurePath('linear-sync'), planWorktree: owed.worktree, summary: `${owed.slug} merged; Linear updates due.`, modActive: modIsActive(ctx) },
-      };
+    // Plans merged or closed since anyone looked: their tickets are checked in the background, beside whatever comes next.
+    const due = unsettledSafe(ctx);
+    const check = unsettledText(due);
+    const also = check ? `${check} Check them in the background: ${procedurePath('linear-settle')}\n` : '';
     const active = listPlans(ctx).filter((r) => r.state.stage !== 'closed');
-    if (!active.length) return { message: 'No active plans. Start one.', data: { plan: null, stage: null, procedure: procedurePath('new'), summary: 'No active plans.', modActive: modIsActive(ctx) } };
+    if (!active.length) return { message: `${also}No active plans. Start one.`, data: { plan: null, stage: null, procedure: procedurePath('new'), summary: 'No active plans.', ...settleData(due), modActive: modIsActive(ctx) } };
     return {
-      message: `Active plans:\n${active.map((r) => `  ${summary(r.state)}`).join('\n')}\nAsk the user which plan to resume (/cairn:resume <slug>) or whether to start a new one (/cairn:new).`,
-      data: { plan: null, stage: null, procedure: procedurePath('status'), plans: active.map((r) => r.state.slug), modActive: modIsActive(ctx) },
+      message: `${also}Active plans:\n${active.map((r) => `  ${summary(r.state)}`).join('\n')}\nAsk the user which plan to resume (/cairn:resume <slug>) or whether to start a new one (/cairn:new).`,
+      data: { plan: null, stage: null, procedure: procedurePath('status'), plans: active.map((r) => r.state.slug), ...settleData(due), modActive: modIsActive(ctx) },
     };
   }
   const pc = planCtx(ctx);
@@ -243,15 +258,16 @@ export function cmdNext(ctx: Ctx): Result {
     }
     s = loadState(pc.plan.dir);
   }
-  // A merged plan's Done statuses are queued here too, so a PR the user merged later still closes its issues.
-  if (mergedAwaitingDone(pc, s)) s = mutate(pc, undefined, (x) => (queueDone(pc, x), x));
   // Queued Linear updates go out before the stage's own work, so none are forgotten.
   const queued = pendingCount(s);
-  const stageNext = nextFor(s);
+  // Once the pull request merged or closed, all that is left of the plan is checking its tickets.
+  const due = unsettledSafe(ctx, 'recent', s.slug);
+  const check = unsettledText(due);
+  const stageNext = check ? { procedure: 'linear-settle', substep: undefined, text: check } : nextFor(s);
   const n = queued ? { procedure: 'linear-sync', text: `Send ${queued} queued Linear update${queued === 1 ? '' : 's'} first. Then: ${stageNext.text}` } : stageNext;
   return {
     message: `${restacked ? `${restacked}\n` : ''}${summary(s)}\nNext: ${n.text}\nFollow: ${procedurePath(n.procedure)}`,
-    data: { plan: s.slug, stage: s.stage, level: levelOf(s), levelLabel: levelLabel(s), substep: n.substep ?? null, procedure: procedurePath(n.procedure), summary: summary(s), text: n.text, warnings: warnings(pc, s), planWorktree: pc.plan.worktree, modActive: modIsActive(ctx), ...(restacked ? { restacked } : {}) },
+    data: { plan: s.slug, stage: s.stage, level: levelOf(s), levelLabel: levelLabel(s), substep: n.substep ?? null, procedure: procedurePath(n.procedure), summary: summary(s), text: n.text, ...settleData(due), warnings: warnings(pc, s), planWorktree: pc.plan.worktree, modActive: modIsActive(ctx), ...(restacked ? { restacked } : {}) },
   };
 }
 

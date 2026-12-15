@@ -13,7 +13,7 @@ import { cairn } from './cli.ts'
 import { closeDoc, docViewer, openDoc, readDoc, scrollToStart } from './doc.tsx'
 import { gitLine, readGit, startGit, trackGit } from './git.ts'
 import { linearRows, stripControl } from './linear.tsx'
-import { handsOffRows, isActive, list, waitingOn, phaseAt, phasesOf, planHeader, STAGE_COLOR, stageOf, statusLine, tasksOf, type Task, type Ui } from './header.tsx'
+import { handsOffRows, isActive, list, waitingOn, phaseAt, phasesOf, planHeader, STAGE_COLOR, stageOf, statusLine, tasksOf, type Task, type Ui, prText } from './header.tsx'
 import { commonDir } from './heartbeat.ts'
 import { act, cells, clean, message, pluginVersion, shownVersion } from './util.ts'
 import { flushWakes, hasWakes, pause, plan, resume, stopNow, turnRunning, wakeChat } from './pause.ts'
@@ -192,27 +192,33 @@ async function showStatus($: EngineInterface, v: CairnView): Promise<void> {
   $.ui.status(text)
 }
 
-// Plans this session already told the chat are merged, so each is told once (also kept in $.store across a reload).
+// Pull requests this session already told the chat about, so each outcome is told once (also kept in $.store across a reload).
 const mergeTold = new Set<string>()
 const MERGE_CHECK_MS = 30_000
 let mergeCheckedAt = 0
 
+const MERGE_NEWS = {
+  merged: 'is merged. Run cairn next in its worktree to check that its Linear tickets are Done.',
+  closed: 'was closed without merging. Run cairn next in its worktree to put its Linear tickets back to Todo.',
+  reopened: 'was reopened. Run cairn next in its worktree to put its Linear tickets back in review.',
+}
+
 /**
- * The session's own plan has landed in its base but its Linear Done statuses are not queued: wake the chat once
- * so it runs the step that marks them. Another session's plan is never announced here.
+ * The pull request of the session's own plan merged, closed or was reopened, and its Linear tickets are not checked
+ * yet: wake the chat once so it runs that check. Another session's plan is never announced here.
  */
 async function wakeMerged($: EngineInterface, v: CairnView): Promise<void> {
   // Only the plan this session itself worked on (stored per session id), closed or not: a plan closes before its pull
   // request merges. Never the fallback guess of the shown plan, which can be another session's.
   const slug = await lastOwnPlan($)
-  const own = slug === undefined ? undefined : v.plans.find(r => r.state.slug === slug && r.mergedAwaitingDone === true)
-  if (own === undefined) return
-  const key = `merged-told:${common ?? ''}:${own.state.slug}`
+  const own = slug === undefined ? undefined : v.plans.find(r => r.state.slug === slug)
+  if (own?.ticketsDue === undefined) return
+  const key = `merged-told:${common ?? ''}:${own.state.slug}:${own.ticketsDue}`
   if (mergeTold.has(key)) return
   mergeTold.add(key)
   if ((await $.store.get(key).catch(() => undefined)) === 'yes') return
   await $.store.set(key, 'yes').catch(() => undefined)
-  wakeChat($, `cairn: ${clean(own.state.title ?? own.state.slug)}'s pull request is merged. Run cairn next in its worktree to mark its Linear issues Done.`)
+  wakeChat($, `cairn: ${clean(own.state.title ?? own.state.slug)}'s pull request ${MERGE_NEWS[own.ticketsDue]}`)
 }
 
 /** Re-reads every plan into the view; false, keeping the last good view, when the read failed. */
@@ -259,7 +265,7 @@ async function poll($: EngineInterface): Promise<void> {
     // session's own plan counts closed too: it closes before its pull request merges.
     const ownSlug = (await lastOwnPlan($)) ?? current?.here
     const own = current?.plans.find(r => r.state.slug === ownSlug)
-    if (own?.prOpen === true && !mergeTold.has(`merged-told:${common ?? ''}:${own.state.slug}`)) {
+    if (own?.prOpen === true) {
       const at = await $.clock.now()
       if (at - mergeCheckedAt >= MERGE_CHECK_MS) {
         mergeCheckedAt = at
@@ -497,7 +503,7 @@ export function install(on: On): void {
     const planSlug = here !== undefined && isActive(here) ? here.state.slug : undefined
     const active = await readActive($)
     const activeMs = planSlug !== undefined && active?.slug === planSlug ? active.ms : undefined
-    const step = here === undefined ? [] : activeStep(here.state, here.prOpen)
+    const step = here === undefined ? [] : activeStep(here.state, prText(here))
     // Inline, the other plans fold into one line, so the budget below counts one row for them.
     const othersRows = isInline && othersCount > 0 ? 1 : 0
     // Set by the plan view when its agents and other-plans lines merge into one row; the other-plans line then is not drawn alone.
@@ -510,7 +516,7 @@ export function install(on: On): void {
       : docked(
           gitLine(gitState, activeMs, e.props.bodyColumns - 2),
           [modelLine(used, e.props.bodyColumns - 2), limitsLine(used, t, e.props.bodyColumns - 2), planLine(used, planTotal, e.props.bodyColumns - 2)],
-          here === undefined ? [] : stageSteps(here.state, here.prOpen, e.props.bodyColumns - 2),
+          here === undefined ? [] : stageSteps(here.state, prText(here), e.props.bodyColumns - 2),
           e.props.bodyColumns - 2,
           isGrid,
           version === undefined ? [] : [[{ text: `cairn ${version}`, dim: true }]],

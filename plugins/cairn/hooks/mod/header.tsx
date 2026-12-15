@@ -97,7 +97,9 @@ export const phasesOf = (s: CairnPlanState) => list<Phase>(s.phases)
 export const tasksOf = (s: CairnPlanState) => phasesOf(s).flatMap(p => list<Task>(p.tasks))
 /** The index of the phase being built: the first not done; -1 once every phase is done. */
 export const phaseAt = (s: CairnPlanState) => phasesOf(s).findIndex(p => p.status !== 'done')
-export const stageOf = (s: CairnPlanState, prOpen?: boolean) => `${STAGE_LABEL[s.stage ?? ''] ?? String(s.stage ?? '?')}${prOpen === true ? ' · PR open' : ''}`
+export const stageOf = (s: CairnPlanState, pr?: string) => `${STAGE_LABEL[s.stage ?? ''] ?? String(s.stage ?? '?')}${pr === undefined ? '' : ` · ${pr}`}`
+/** How the plan's pull request stands, as the CLI worded it; undefined before there is one. */
+export const prText = (r: CairnPlanRow): string | undefined => r.prLabel ?? (r.prOpen === true ? 'PR open' : undefined)
 export const isActive = (r: CairnPlanRow) => r.state.stage !== 'closed'
 /** True while the plan's agent has put a question to the person that only its own session can take. */
 export const isAsking = (r: CairnPlanRow) => r.state.step?.name === 'asking' && r.state.step.stage === r.state.stage
@@ -123,8 +125,8 @@ export async function statusLine($: EngineInterface, v: CairnView): Promise<stri
   const tasks = tasksOf(row.state)
   const working = (await readAgents($)).filter(c => c.status === 'working').length
   const late = LATE_STAGES.includes(row.state.stage ?? '')
-  const parts = late ? [`${stageOf(row.state, row.prOpen)}${lateTail(row, working)}`, row.state.paused && 'paused'] : [
-    tasks.length > 0 ? `${stageOf(row.state, row.prOpen)} ${tasks.filter(x => x.status === 'done').length}/${tasks.length} tasks` : stageOf(row.state, row.prOpen),
+  const parts = late ? [`${stageOf(row.state, prText(row))}${lateTail(row, working)}`, row.state.paused && 'paused'] : [
+    tasks.length > 0 ? `${stageOf(row.state, prText(row))} ${tasks.filter(x => x.status === 'done').length}/${tasks.length} tasks` : stageOf(row.state, prText(row)),
     taskSteps(tasks),
     working > 0 && `${working} running`,
     row.state.paused ? 'paused' : etaText(row, await $.clock.now()),
@@ -150,7 +152,7 @@ export function planHeader(ui: Ui, row: CairnPlanRow, accent: string, bodyColumn
   const filled = tasks.length === 0 ? 0 : Math.round((done / tasks.length) * bar)
   return (
     <Box key="header" flexDirection="column">
-      <Text key="head" bold color={accent} wrap="truncate-end">{`${row.epic === undefined || row.epic === '' ? '' : `${clean(row.epic)} `}${s.title ?? s.slug} · ${stageOf(s, row.prOpen)}${where}${levelTail(row)}`}</Text>
+      <Text key="head" bold color={accent} wrap="truncate-end">{`${row.epic === undefined || row.epic === '' ? '' : `${clean(row.epic)} `}${s.title ?? s.slug} · ${stageOf(s, prText(row))}${where}${levelTail(row)}`}</Text>
       {isInline
         ? handsOffLines(row).length > 0 && <Text key="handsoff" color={accent} wrap="truncate-end">{clean(handsOffLines(row).join(' · '))}</Text>
         : handsOffLines(row).map((l, i) => <Text key={`handsoff:${i}`} color={accent} wrap="truncate-end">{clean(l)}</Text>)}

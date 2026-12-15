@@ -14,6 +14,8 @@ Run `cairn status --json`.
 - On a plan branch (one that holds `docs/cairn/plans/<date>-<slug>/state.json`, such as `feature/<slug>`, `fix/<slug>`, or `task/<slug>/<task>`), tell the user a plan is already active, name it, and stop. Offer `/cairn:next` to continue it.
 - On any other branch, continue.
 
+When `cairn next --json` outside a plan has `settle`, plans merged or closed and their Linear tickets have not been checked since: follow `procedures/linear-settle.md` (it runs in the background), and go on with the new plan.
+
 **Done when:** you know the session is on a non-plan branch (main or similar).
 
 ## 1a. Size the work
@@ -41,7 +43,7 @@ Otherwise ask with AskUserQuestion: "What are we building?" Offer 2-3 short titl
 **Done when:** you have a title and a kebab-case slug of at most 40 characters.
 
 ## 2a. Linear selection (only with `--from-linear`)
-The selection is one of `SAV-100`, `SAV-101,SAV-102`, `milestone:"<name>"`, or `project:"<name>"`. `.cairn/config.json` needs a `linear` block (`{ "team": "SAV" }`; `statuses` is optional). When it has none, read it in step 3 and add the block there before importing.
+The selection is one of `SAV-100`, `SAV-101,SAV-102`, `milestone:"<name>"`, or `project:"<name>"`. `.cairn/config.json` needs a `linear` block (`{ "team": "SAV", "workspace": "acme" }`; `statuses` is optional). When it has none, read it in step 3 and add the block there before importing, with `workspace` taken from an issue's link (`https://linear.app/<workspace>/issue/…`): it keeps updates out of another workspace that uses the same ticket numbers.
 
 Fetch the selection through the Linear MCP (tools by base name; the prefix differs between installs):
 - Issues by key: `get_issue`, with `relations` in its `fields` list (a `fields` list overrides `includeRelations`), which gives the blocked-by links.
@@ -78,7 +80,7 @@ Name the plan. When the selection is exactly one issue, put its key in the slug 
 ## 3. Repo config
 Check for `.cairn/config.json`, then for the legacy `.sdlc/config.json`.
 - Either present: read it and move on; never write a second config. When only `.sdlc/config.json` exists, say once that `cairn migrate` (on main, with no plan in flight) moves the repo to `.cairn/` and `docs/cairn/`.
-- Neither present: detect commands from `package.json` scripts, `Makefile`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `app.json` (Expo), and similar. Fill the shape of `${CLAUDE_PLUGIN_ROOT}/templates/config.json` (`test`, `build`, `start`, `seed`, `appTypes`, `maxParallel`, `autoCommit`). Ask with AskUserQuestion, one question per uncertain field (test command first), recommended detection first, with the proposed JSON as a preview. Write `.cairn/config.json`, then commit it on the current branch: `git add .cairn/config.json && git commit -m "chore: add cairn config"`. Propose `testQuick` only when the test runner can run the tests related to a list of files, passed in `$CAIRN_CHANGED_FILES` (for example `npx vitest related --run $CAIRN_CHANGED_FILES`, `npx jest --findRelatedTests $CAIRN_CHANGED_FILES`); otherwise leave it out, and Standard merges run the full suite.
+- Neither present: detect commands from `package.json` scripts, `Makefile`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `app.json` (Expo), and similar. Fill the shape of `${CLAUDE_PLUGIN_ROOT}/templates/config.json` (`test`, `build`, `start`, `seed`, `appTypes`, `maxParallel`, `autoCommit`). Ask with AskUserQuestion, one question per uncertain field (test command first), recommended detection first, with the proposed JSON as a preview. Write `.cairn/config.json`, then commit it on the current branch: `git add .cairn/config.json && git commit -m "chore: add cairn config"`. Propose `testQuick` only when the test runner can run the tests related to a list of files, passed in `$CAIRN_CHANGED_FILES` (for example `npx vitest related --run $CAIRN_CHANGED_FILES`, `npx jest --findRelatedTests $CAIRN_CHANGED_FILES`); otherwise leave it out, and Standard merges run the full suite. Set `base` when pull requests go into a branch other than the repo's default one (a `develop` the recent merges went into, for example); otherwise leave it out.
 
 **Done when:** `.cairn/config.json` (or the legacy `.sdlc/config.json`) exists and is committed, and its `test` command is non-empty.
 
