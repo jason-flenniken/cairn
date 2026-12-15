@@ -9742,6 +9742,7 @@ function ticketsOf2(s) {
     title: s.title,
     branch: s.branch,
     ...url ? { pr: url } : {},
+    at: s.pullRequest?.at ?? s.updated,
     built: leaves.filter(done).map(ticket),
     unbuilt: leaves.filter((i) => !done(i)).map(ticket),
     // An epic inside another one first: the outer one waits on it.
@@ -9804,7 +9805,7 @@ function unsettled(ctx, look = "recent", slug) {
     else if (state === "closed" && was?.settled?.outcome !== "closed") out.push({ plan: plan2, outcome: "closed" });
     else if (state === "open" && wasClosed) out.push({ plan: plan2, outcome: "reopened" });
   }
-  return out;
+  return out.sort((a, b) => (b.plan.at ?? "").localeCompare(a.plan.at ?? ""));
 }
 function unsettledSafe(ctx, look = "recent", slug) {
   try {
@@ -9830,6 +9831,7 @@ function busyTickets(ctx) {
   }
   return (key2, slug) => holders.find((h) => h.slug !== slug && h.keys.has(key2))?.slug;
 }
+var AT_ONCE = 8;
 var sameTitle = (a, b) => a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
 function judge({ plan: plan2, outcome }, read, missing, cfg, busy, told = []) {
   const v = { moves: [], exceptions: [], unread: [] };
@@ -9892,7 +9894,7 @@ function settle(ctx, arg, opts) {
   const cfg = linearConfig(loadConfig(ctx.plan?.worktree, ctx.top, ctx.mainRoot));
   if (!cfg) return { message: "Linear is not set up for this repo, so there are no tickets to check.", data: { plans: [], read: { issues: [], epics: [] } } };
   const list4 = unsettled(ctx, opts.read ? "recent" : "fresh", slug);
-  if (!opts.read) return listing(list4, slug);
+  if (!opts.read) return listing(opts.all ? list4 : list4.slice(0, AT_ONCE), slug, opts.all ? 0 : Math.max(0, list4.length - AT_ONCE));
   if (!list4.length) return { message: "Nothing left to check.", data: { plans: [], moves: [] } };
   const raw = parseJson(inputText(ctx, opts), "the tickets read from Linear");
   const { missing: gone = [], ...doc } = raw;
@@ -9904,10 +9906,12 @@ function settle(ctx, arg, opts) {
   if (spaces.has(void 0)) throw new Refusal("every ticket read needs its url: it shows which Linear workspace it is in", ['read them with get_issue or list_issues and pass each "url"']);
   const stored = list4.flatMap(({ plan: plan2 }) => [...plan2.built, ...plan2.unbuilt, ...plan2.epics].filter((t) => read.has(t.key)).map((t) => t.url));
   for (const w of spaces) requireWorkspace(cfg, stored, w);
+  const about = list4.filter(({ plan: plan2 }) => [...plan2.built, ...plan2.unbuilt, ...plan2.epics].some((t) => read.has(t.key) || missing.has(t.key)));
+  if (!about.length) return { message: "None of these tickets belongs to a plan that still needs checking.", data: { plans: [], moves: [] } };
   const ledger = readLedger(ctx);
   const busy = busyTickets(ctx);
   const dry = !!opts["dry-run"];
-  const done = list4.map((u) => {
+  const done = about.map((u) => {
     const was = ledger.plans[u.plan.slug];
     const v = judge(u, read, missing, cfg, (k) => busy(k, u.plan.slug), was && was.pr === u.plan.pr ? was.told : []);
     return { ...u, ...v, settled: !v.moves.length && !v.unread.length };
@@ -9949,7 +9953,7 @@ function settle(ctx, arg, opts) {
     data: { plans: done.map((d) => ({ slug: d.plan.slug, title: d.plan.title, outcome: d.outcome, settled: d.settled, exceptions: d.exceptions, unread: d.unread })), moves }
   };
 }
-function listing(list4, slug) {
+function listing(list4, slug, more) {
   if (!list4.length) return { message: slug ? `${slug}: nothing to check. Its pull request is still open, or its tickets were checked already.` : "Every merged or closed plan has had its tickets checked.", data: { plans: [], read: { issues: [], epics: [] } } };
   const epics = [...new Set(list4.flatMap((u) => u.plan.epics.map((e) => e.key)))];
   const issues = [...new Set(list4.flatMap((u) => [...u.plan.built, ...u.plan.unbuilt].map((t) => t.key)))];
@@ -9957,9 +9961,10 @@ function listing(list4, slug) {
     message: [
       `${n(list4.length, "plan")} to check in Linear:`,
       ...list4.map((u) => `  ${u.plan.title} (${u.plan.slug}): ${SAID[u.outcome]}. Tickets: ${keysText([...u.plan.built, ...u.plan.unbuilt]) || "none"}${u.plan.epics.length ? `; epics: ${keysText(u.plan.epics)}` : ""}`),
+      ...more ? [`${n(more, "older plan")} after these: run this again once these are checked.`] : [],
       `Read them from Linear (each epic with all its sub-issues), then pipe them to: cairn linear settle${slug ? ` ${slug}` : ""} --read`
     ].join("\n"),
-    data: { plans: list4.map((u) => ({ slug: u.plan.slug, title: u.plan.title, outcome: u.outcome, pr: u.plan.pr ?? null })), read: { issues, epics } }
+    data: { plans: list4.map((u) => ({ slug: u.plan.slug, title: u.plan.title, outcome: u.outcome, pr: u.plan.pr ?? null })), more, read: { issues, epics } }
   };
 }
 

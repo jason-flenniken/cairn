@@ -281,7 +281,7 @@ test('left alone, said once: a canceled ticket, one called something else, one L
 });
 
 test("GitHub's answer decides: a plan local git calls merged moves nothing while its pull request is open", () => {
-  const { wt } = withPr('wrongbase', 17);
+  const { wt, issues } = withPr('wrongbase', 17);
   g(repo, 'merge', '-q', '--no-ff', '-m', 'm', 'feature/wrongbase');
   prs({ [url(17)]: { state: 'OPEN' } });
   assert.deepEqual(due('wrongbase'), []);
@@ -294,6 +294,7 @@ test("GitHub's answer decides: a plan local git calls merged moves nothing while
   g(repo, 'merge', '-q', '--no-ff', '-m', 'm', 'feature/wrongbase');
   g(repo, 'push', '-q', 'origin', 'main');
   assert.deepEqual(due('wrongbase'), ['wrongbase:merged']);
+  read('wrongbase', inLinear(issues, 'completed'));
 });
 
 test('--dry-run shows the moves and records nothing', () => {
@@ -314,6 +315,15 @@ test('many plans are looked up with one listing', () => {
   assert.equal(due().filter((x) => x.startsWith('many')).length, 5);
   assert.equal(calls().filter((c) => c.startsWith('pr list')).length, 1);
   assert.ok(!calls().some((c) => /pr view .*\/2\d$/.test(c)));
+  // The first run in a repo can find dozens: they are handed out a few at a time, and a read is judged only against its own plans.
+  const more = [25, 26, 27, 28].map((n) => withPr(`many${n}`, n));
+  prs(Object.fromEntries([20, 21, 22, 23, 24, 25, 26, 27, 28].map((n) => [url(n), { state: 'MERGED' }])));
+  const some = run(['linear', 'settle'], repo).data!;
+  assert.deepEqual([(some.plans as unknown[]).length, some.more], [8, 1]);
+  assert.equal((run(['linear', 'settle', '--all'], repo).data!.plans as unknown[]).length, 9);
+  const one = run(['linear', 'settle', '--read'], repo, inLinear(more[0].issues, 'completed')).data!.plans as { slug: string }[];
+  assert.deepEqual(one.map((p) => p.slug), ['many25']);
+  more.slice(1).forEach((m, i) => read(`many2${i + 6}`, inLinear(m.issues, 'completed')));
   made.forEach((m, i) => read(`many2${i}`, inLinear(m.issues, 'completed')));
 });
 

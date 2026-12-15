@@ -11,12 +11,12 @@ Talk to the user per `references/reporting.md`. `cairn` is on PATH; if not, run 
 The Linear tools are named here by their base name (`get_issue`, `list_issues`, `save_issue`, `save_comment`); the prefix differs between installs. With no Linear tools available, say so in one line and stop: nothing is lost, and the next `cairn next` or `cairn status --all` names the same plans again.
 
 ## 1. List what to read
-Run `cd <folder> && cairn linear settle [<slug>] --json`. `read.issues` and `read.epics` are the ticket keys to read. When `plans` is empty there is nothing to check: return that and stop.
+Run `cd <folder> && cairn linear settle [<slug>] --json`. `read.issues` and `read.epics` are the ticket keys to read. When `plans` is empty there is nothing to check: return that and stop. It lists at most 8 plans, newest first; `more` counts the older ones, which the next check takes.
 
 **Done when:** you hold the keys, or there is nothing to check.
 
 ## 2. Read them from Linear
-Read every key in `read.issues` and `read.epics` with `get_issue`, and every sub-issue of each key in `read.epics` with `list_issues` and `parentId`, following `cursor` while `hasNextPage` is true. Build one JSON object:
+Read every key in `read.issues` and `read.epics` with `get_issue`, and every sub-issue of each key in `read.epics` with `list_issues` and `parentId`, following `cursor` while `hasNextPage` is true. Ask for `fields: ["id", "title", "url", "status", "statusType", "parentId"]` only. Build one JSON object:
 
 ```json
 {
