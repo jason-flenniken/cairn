@@ -21,21 +21,34 @@ Build the JSON `cairn linear import` takes (`procedures/new.md` step 2a), with `
 **Done when:** you hold the JSON with every issue of the milestone and its text.
 
 ## 3. Ask once how to build it
-Ask the level question `procedures/new.md` step 4 asks for one plan, once for the whole milestone, with AskUserQuestion: MVP, Standard or Polished. Every plan of the run uses the answer, and the level decides proofs: only Polished proves its end state.
+Ask two questions in one AskUserQuestion:
 
-**Done when:** the user answered.
+1. The level question `procedures/new.md` step 4 asks for one plan, once for the whole milestone: MVP, Standard or Polished. Every plan of the run uses the answer, and the level decides proofs: only Polished proves its end state.
+2. "Do you want a written summary on the brief's page?" The page itself always comes: the plans in order and every ticket. Options:
+   - No: the page with the order and the tickets. First and marked "(Recommended)".
+   - Yes: an agent also writes what each plan changes, in plain words, and draws the flows that are new. A few more minutes before the approval.
+
+**Done when:** the user answered both.
 
 ## 4. Write the brief and get it approved
-Pipe the JSON to `cairn milestone new --level <level>`. It splits the milestone into plans, one per epic, orders them by what waits on what, and prints the brief. It approves nothing.
+Pipe the JSON to `cairn milestone new --level <level>`, with `--summary` when the user wants the written summary. It splits the milestone into plans, one per epic, orders them by what waits on what, draws the brief's page and prints the brief in a line per plan. It approves nothing.
 
 When it refuses because tickets are not specced, or wait on each other in a loop, or two epics wait on each other's parts: tell the user which tickets, say `/cairn:spec milestone:"<name>"` fixes them, and stop.
 
-Show the user the brief exactly as printed: it lists every plan and every requirement the run will build, what is left out and why, and it is the only thing they approve. A plan the brief shows as waiting on open work outside the run cannot start until that work is done: say so. Say plainly that after this approval the run is hands-off: no plan asks for its own approval, and the next thing they are asked is to merge one pull request.
+**The summary, only when the user asked for one.** Send the `visual-writer` (its tier in `references/model-tiers.md`) a brief of paths: the checkout this session runs in, and `tickets` and `summary` from the command's data (the tickets to read, the `summary.yaml` to write). Say it is for a milestone run and name the run's slug. When it comes back with the build refused, send it the refusal once. When that fails too, run `cairn milestone page <slug> --no-summary`, tell the user the page has no summary, and carry on: the summary never holds up the approval.
+
+Show the user the short brief as printed, then:
+- **Needed from you:** what the tickets need that only the user can supply (an account, a key, a device), and which plan needs it. Read the tickets for it; with a summary, use its list. Say "nothing" when there is nothing.
+- **The page:** its full path, and that it holds every ticket in full. The tickets are what they approve. Say that replying "show the full text" prints it all here instead, for when the page does not open.
+
+When they reply "show the full text", run `cairn milestone status <slug> --full`, show everything it prints, and ask again. When `new` says the page could not be drawn, it prints the full text itself: show all of it.
+
+A plan the brief shows as waiting on open work outside the run cannot start until that work is done: say so. Say plainly that after this approval the run is hands-off: no plan asks for its own approval, and the next thing they are asked is to merge one pull request.
 
 Then get the approval. Read `modActive` from `cairn status --json`.
 - True: ask with AskUserQuestion, one question whose text includes `[cairn:approve milestone <slug>]`, with the run's slug from the command's output. The menu answer is what records the approval; you cannot record it yourself. Options:
   - Approve (Recommended)
-  - Revise: ask what to change. A different split or different tickets means changing them in Linear (`/cairn:spec`) and reading the milestone again from step 2; a different level or proofs choice means step 3 again.
+  - Revise: ask what to change. Notes that name a number come from the page: `cairn milestone page <slug>` lists what each number stands for. A different split or different tickets means changing them in Linear (`/cairn:spec`) and reading the milestone again from step 2; a different level or proofs choice means step 3 again. Wording of the summary goes to the `visual-writer`, which changes only that.
   - Not now: end the turn. `/cairn:milestone` with no arguments picks the run up later.
   When the answer comes back as not approved because the dialog closed while the user was away, end the turn; ask again when they reply.
 - False: the mod can't record a menu answer. Give the user the full command the output names, to run in their own terminal (it prints the brief, then waits for Enter), and end the turn.

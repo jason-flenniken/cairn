@@ -49,6 +49,12 @@ export interface MilestoneRecord {
   attempts?: Attempt[];
   /** What each plan's card on Orca's board last said, so it is only sent again when it changes. */
   cards?: Record<string, string>;
+  /** The user asked for a written summary on the brief's page. Not part of what the approval covers: the page only helps read it. */
+  summary?: boolean;
+  /** The brief's page as last drawn: which brief it shows (`briefHash`), and the file's own hash. */
+  page?: { at: string; brief: string; html: string; summary: boolean };
+  /** Where the approved page is on the run's branch. A brief approved again replaces it there. */
+  keptPage?: string;
   /** Choices the milestone session made past a limit (`--call`), each with why. Not part of what the approval covers. */
   calls?: { at: string; what: string; why: string }[];
 }
@@ -157,7 +163,7 @@ export function planChain(plans: MilestonePlan[]): number {
   return Math.max(0, ...depth.values());
 }
 
-const chainLine = (chain: number, total: number): string =>
+export const chainLine = (chain: number, total: number): string =>
   total === 1
     ? 'One plan.'
     : chain === total
@@ -166,16 +172,46 @@ const chainLine = (chain: number, total: number): string =>
         ? `All ${total} plans can run side by side.`
         : `At best ${chain} of ${total} plans go one after another; the rest can run side by side.`;
 
-/** The one page the user approves. `stageOf` adds where each plan stands once the run has started. */
+/** The key a plan is known by: its epic, or its one ticket. */
+export const planKey = (p: MilestonePlan): string => p.epic ?? p.issues[0];
+/** The tickets a plan will build, as the brief lists and counts them. */
+export const planTickets = (r: Pick<MilestoneRecord, 'issues'>, p: MilestonePlan): string[] => p.issues.filter((k) => k !== p.epic && !isDone(r.issues.find((i) => i.key === k)));
+const several = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/** How a run is built and lands, in one sentence each. */
+export const howBuilt = (r: MilestoneRecord): string =>
+  `Each plan builds at the ${r.level} level, ${r.proofs ? 'with' : 'without'} end-state proofs, and lands on ${r.branch}. One pull request then takes ${r.branch} to ${r.base}.`;
+
+/** What a plan starts after, by key, and the open work outside the run it waits on. */
+export function planStart(r: MilestoneRecord, p: MilestonePlan): string {
+  const after = p.after.map((s) => planKey(r.plans.find((x) => x.slug === s)!));
+  return `${after.length ? `starts after ${after.join(', ')}` : 'can start first'}${p.waitsOn.length ? `; waits on open work outside the run: ${p.waitsOn.join(', ')}` : ''}`;
+}
+
+/** The brief in a line per plan, for the chat beside the page that holds every ticket. */
+export function briefShort(r: MilestoneRecord): string {
+  const tickets = r.plans.reduce((n, p) => n + planTickets(r, p).length, 0);
+  return [
+    `${r.milestone}: ${several(tickets, 'ticket')} in ${several(r.plans.length, 'plan')}, not approved yet.`,
+    howBuilt(r),
+    '',
+    ...r.plans.map((p, n) => `${n + 1}. ${planKey(p)} ${p.title} (${several(planTickets(r, p).length, 'ticket')}): ${planStart(r, p)}`),
+    '',
+    ...(r.out.length ? [`Left out: ${r.out.map((o) => `${o.key} (${o.reason})`).join(', ')}.`] : []),
+    chainLine(planChain(r.plans), r.plans.length),
+  ].join('\n');
+}
+
+/** The whole brief as text, with every requirement. `stageOf` adds where each plan stands once the run has started. */
 export function briefText(r: MilestoneRecord, stageOf: (slug: string) => string | undefined = () => undefined): string {
-  const open = (p: MilestonePlan) => p.issues.filter((k) => k !== p.epic && !isDone(r.issues.find((i) => i.key === k))).length;
+  const open = (p: MilestonePlan) => planTickets(r, p).length;
   const tickets = r.plans.reduce((n, p) => n + open(p), 0);
   const approved = r.approval && r.approval.hash === briefHash(r);
   const byKey = new Map(r.issues.map((i) => [i.key, i]));
   const lines = [
     `${r.milestone}: ${approved ? `brief approved ${r.approval!.at.slice(0, 10)}` : 'brief, not approved yet'}.`,
     `In: ${tickets} ticket${tickets === 1 ? '' : 's'} in ${r.plans.length} plan${r.plans.length === 1 ? '' : 's'}.${r.out.length ? ` Out: ${r.out.map((o) => `${o.key} (${o.reason})`).join(', ')}.` : ''}`,
-    `Each plan builds at the ${r.level} level, ${r.proofs ? 'with' : 'without'} end-state proofs, and lands on ${r.branch}. One pull request then takes ${r.branch} to ${r.base}.`,
+    howBuilt(r),
     '',
     'Plans, in order:',
     ...r.plans.flatMap((p, n) => {
@@ -185,11 +221,21 @@ export function briefText(r: MilestoneRecord, stageOf: (slug: string) => string 
         `${n + 1}. ${p.epic ?? p.issues[0]} ${p.title} (${count} ticket${count === 1 ? '' : 's'}): ${p.after.length ? `starts after ${p.after.join(', ')}` : 'can start first'}${stage ? `. Now: ${stage}` : ''}`,
         ...(p.waitsOn.length ? [`   Waits on open work outside the run: ${p.waitsOn.join(', ')}.`] : []),
         // Every requirement the plan will build: nobody reads a plan's PRD before this approval covers it.
-        ...p.issues.filter((k) => k !== p.epic && !isDone(byKey.get(k))).map((k) => `   - ${k} ${requirementText(byKey.get(k)?.title ?? k, r.texts[k])}`),
+        ...planTickets(r, p).map((k) => `   - ${k} ${requirementText(byKey.get(k)?.title ?? k, r.texts[k])}`),
       ];
     }),
     '',
     chainLine(planChain(r.plans), r.plans.length),
   ];
   return lines.join('\n');
+}
+
+/** The brief and then every ticket exactly as it was read, for when its page cannot be opened. */
+export function fullText(r: MilestoneRecord, stageOf?: (slug: string) => string | undefined): string {
+  const titleOf = (k: string) => r.issues.find((i) => i.key === k)?.title ?? k;
+  return [
+    briefText(r, stageOf),
+    'The tickets in full:',
+    ...r.plans.flatMap((p) => [...new Set([planKey(p), ...planTickets(r, p)])].map((k) => `=== ${k} ${titleOf(k)}\n\n${r.texts[k]?.trim() || '(no description)'}`)),
+  ].join('\n\n');
 }

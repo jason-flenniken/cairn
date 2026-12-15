@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DOCS_DIR } from './paths.ts';
 import { CliError } from './util.ts';
@@ -86,6 +87,33 @@ export const branchExists = (name: string, cwd: string): boolean =>
  * are anchored to the path: with an unanchored exclude, git stages nothing at all from a new untracked folder.
  */
 const scratch = (path: string): string[] => [`:(exclude)${path}/.lock`, `:(exclude,glob)${path}/*.tmp`];
+
+/**
+ * Commit one file onto a branch that no worktree has checked out, without touching any worktree or its index. Throws
+ * when git refuses any step; the branch is only moved, from the commit it was read at, once the new commit exists.
+ */
+export function commitOnto(cwd: string, branch: string, path: string, content: string, message: string): void {
+  if (worktrees(cwd).some((w) => w.branch === branch)) throw new CliError(`${branch} is checked out in a worktree`);
+  const dir = mkdtempSync(join(tmpdir(), 'cairn-index-'));
+  const at = (args: string[], input?: string): string => {
+    const r = spawnSync('git', [...NO_AUTO_MAINTENANCE, ...args], { cwd, encoding: 'utf8', env: { ...quietEnv(), GIT_INDEX_FILE: join(dir, 'index') }, ...(input === undefined ? {} : { input }) });
+    if (r.status !== 0) throw new CliError(`git ${args[0]} failed: ${(r.stderr || r.stdout || '').trim()}`);
+    return r.stdout.trim();
+  };
+  try {
+    const head = at(['rev-parse', '--verify', `refs/heads/${branch}`]);
+    at(['read-tree', head]);
+    const blob = at(['hash-object', '-w', '--stdin', '--no-filters'], content);
+    at(['update-index', '--add', '--cacheinfo', `100644,${blob},${path}`]);
+    const tree = at(['write-tree']);
+    if (tree === at(['rev-parse', `${head}^{tree}`])) return;
+    const sign = gitTry(['config', '--bool', 'commit.gpgsign'], cwd).out === 'true' ? ['-S'] : [];
+    const commit = at(['commit-tree', tree, '-p', head, ...sign, '-m', message]);
+    at(['update-ref', `refs/heads/${branch}`, commit, head]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 /** How many times, and how far apart, a commit retries while another git command in the worktree holds its index. */
 export const INDEX_LOCK_TRIES = 5;

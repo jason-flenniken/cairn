@@ -166,14 +166,49 @@ test('milestone new: writes the brief from specced tickets and approves nothing'
   rmSync(join(repo, '.git/cairn/milestones/on-develop.json'));
   writeFileSync(cfgFile, cfg);
   const r = run(['milestone', 'new', '--level', 'mvp', '--no-proofs'], repo, JSON.stringify(DOC));
-  assert.match(r.message, /^M1 Payments: brief, not approved yet\.$/m);
-  assert.match(r.message, /^In: 3 tickets in 2 plans\. Out: SAV-120 \(already done in Linear\)\.$/m);
-  assert.match(r.message, /^1\. SAV-100 Checkout \(2 tickets\): can start first$/m);
-  assert.match(r.message, /^   - SAV-102 One behaviour\. Check: it is seen to work$/m, 'the brief lists every requirement it approves');
-  assert.match(r.message, /^2\. SAV-110 Receipts \(1 ticket\): starts after sav-100-checkout$/m);
-  assert.match(r.message, /^The 2 plans go one after another\.$/m);
+  assert.match(r.message, /^M1 Payments: 3 tickets in 2 plans, not approved yet\.$/m);
+  assert.match(r.message, /^Left out: SAV-120 \(already done in Linear\)\.$/m);
+  assert.match(r.message, /^2\. SAV-110 Receipts \(1 ticket\): starts after SAV-100$/m);
+  assert.doesNotMatch(r.message, /Check: it is seen to work|written summary/, 'the tickets are on the page, not in the chat');
+  const page = join(repo, '.cairn/work/milestone-m1-payments/brief.html');
+  assert.equal(r.data!.page, page);
+  assert.ok(r.message.includes(page));
+  assert.match(readFileSync(page, 'utf8'), /SAV-102 Pay button/);
+  assert.equal(g(repo, 'status', '--porcelain'), '', 'nothing to commit before the approval');
+  // The whole text stays one command away.
+  const full = ok(repo, 'milestone', 'status');
+  assert.equal((full.data as { pagePath: string }).pagePath, page);
+  assert.match(full.message, /^M1 Payments: brief, not approved yet\.$/m);
+  assert.match(full.message, /^In: 3 tickets in 2 plans\. Out: SAV-120 \(already done in Linear\)\.$/m);
+  assert.match(full.message, /^1\. SAV-100 Checkout \(2 tickets\): can start first$/m);
+  assert.match(full.message, /^   - SAV-102 One behaviour\. Check: it is seen to work$/m, 'the brief lists every requirement it approves');
+  assert.match(full.message, /^2\. SAV-110 Receipts \(1 ticket\): starts after sav-100-checkout$/m);
+  assert.match(full.message, /^The 2 plans go one after another\.$/m);
   assert.equal(record().approval, undefined);
   assert.equal(g(repo, 'branch', '--list', 'milestone/*'), '', 'no branch before the approval');
+});
+
+test('milestone page: the summary is checked, its notes can be looked up, and it can be dropped', () => {
+  const dir = join(repo, '.cairn/work/milestone-m1-payments');
+  const before = briefHash(record());
+  assert.match(readFileSync(join(dir, 'tickets.md'), 'utf8'), /# Plan SAV-100: Checkout[\s\S]*<ticket key="SAV-102" title="Pay button">\n\n## What\nOne behaviour\./);
+  refused(repo, /there is no summary\.yaml/, 'milestone', 'page', '--summary');
+  writeFileSync(join(dir, 'summary.yaml'), 'outcome: People can pay\nchanges:\n  - { plan: SAV-100, before: No way to pay, after: A card form }\n');
+  refused(repo, /summary\.yaml has 1 problem/, 'milestone', 'page', '--summary');
+  assert.equal(record().summary, undefined, 'a refused page changes nothing');
+  writeFileSync(join(dir, 'summary.yaml'), 'outcome: People can pay\nchanges:\n  - { plan: SAV-100, before: No way to pay, after: A card form }\n  - { plan: SAV-110, before: No receipt, after: A receipt by email }\n');
+  const r = ok(repo, 'milestone', 'page', '--summary');
+  assert.match(r.message, /with its summary: .*brief\.html\n  1\. A card form \(What changes\)\n  2\. A receipt by email/);
+  assert.match(readFileSync(join(dir, 'brief.html'), 'utf8'), /A receipt by email/);
+  assert.match(ok(repo, 'milestone', 'page').message, /with its summary/, 'the choice is remembered');
+  assert.doesNotMatch(ok(repo, 'milestone', 'page', '--no-summary').message, /A card form/);
+  ok(repo, 'milestone', 'page', '--summary');
+  assert.equal(briefHash(record()), before, 'the approval covers the tickets, not the page');
+  // Reading the milestone again starts from a page without the old summary, and says one was asked for.
+  const again = run(['milestone', 'new', '--level', 'mvp', '--no-proofs', '--summary'], repo, JSON.stringify(DOC));
+  assert.match(again.message, /The user asked for a written summary: have the visual-writer agent write .*summary\.yaml from .*tickets\.md/);
+  assert.doesNotMatch(readFileSync(join(dir, 'brief.html'), 'utf8'), /A receipt by email/);
+  ok(repo, 'milestone', 'page');
 });
 
 test('milestone approve: only with proof from the user; start is refused until then', () => {
@@ -183,14 +218,24 @@ test('milestone approve: only with proof from the user; start is refused until t
   assert.match(r.message, /Brief approved\. milestone\/m1-payments starts from main\. These plans can start now: sav-100-checkout/);
   assert.equal(record().approval!.hash, briefHash(record()));
   assert.notEqual(g(repo, 'branch', '--list', 'milestone/m1-payments'), '');
+  // The page the user read is on the run's branch, one commit ahead of the base, and the checkout did not move.
+  const kept = (r.data as { page: string }).page;
+  assert.match(kept, /^docs\/cairn\/milestones\/\d{4}-\d\d-\d\d-m1-payments\.html$/);
+  assert.equal(g(repo, 'show', `milestone/m1-payments:${kept}`), readFileSync(join(repo, '.cairn/work/milestone-m1-payments/brief.html'), 'utf8').trim());
+  assert.equal(g(repo, 'diff', '--name-only', 'main', 'milestone/m1-payments'), kept, 'and nothing else changed');
+  assert.equal(g(repo, 'rev-list', '--count', 'main..milestone/m1-payments'), '1');
+  assert.equal(g(repo, 'status', '--porcelain'), '');
+  assert.equal(g(repo, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main');
+  assert.equal((ok(repo, 'milestone', 'status').data as { approved: boolean }).approved, true);
+  refused(repo, /is approved, and its page stays as it was then/, 'milestone', 'page');
   const n = ok(repo, 'milestone', 'next').data as { toStart: string[]; waiting: { slug: string; on: string[] }[]; done: boolean; maxPlans: number; budgetUsd: number };
   assert.deepEqual([n.toStart, n.waiting, n.done, n.maxPlans, n.budgetUsd], [['sav-100-checkout'], [{ slug: 'sav-110-receipts', on: ['sav-100-checkout'] }], false, 2, 15]);
   // A record changed after the approval is no longer approved.
   const file = join(repo, '.git/cairn/milestones/m1-payments.json');
-  const kept = readFileSync(file, 'utf8');
+  const saved = readFileSync(file, 'utf8');
   writeFileSync(file, JSON.stringify({ ...record(), level: 'polished' }));
   refused(repo, /brief changed after it was approved/, 'milestone', 'start', 'sav-100-checkout');
-  writeFileSync(file, kept);
+  writeFileSync(file, saved);
 });
 
 let first: string;
@@ -437,4 +482,32 @@ test('milestone launch: a plan not started yet gets its worktree and its session
     }
     rmSync(tools, { recursive: true, force: true });
   }
+});
+
+test('milestone approve: a page that cannot be kept, or that was changed since, never stops the approval', () => {
+  const doc = (n: number) => ({ ...DOC, milestone: `M${n} Extra`, issues: [{ key: `SAV-${n}00`, title: 'Extra', milestone: `M${n} Extra`, labels: spec, description: LEAF_TEXT, blockedBy: [] }] });
+  // Its branch is checked out somewhere: moving it there would leave that worktree behind its own branch.
+  run(['milestone', 'new', '--level', 'mvp', '--no-proofs'], repo, JSON.stringify(doc(3)));
+  const wt = join(realpathSync(mkdtempSync(join(tmpdir(), 'cairn-wt-'))), 'wt');
+  g(repo, 'worktree', 'add', '-q', '-b', 'milestone/m3-extra', wt, 'main');
+  const a = byUser(repo, 'milestone', 'approve', 'm3-extra');
+  assert.match(a.message, /Brief approved\..*The brief's page could not be kept on milestone\/m3-extra: milestone\/m3-extra is checked out in a worktree\./);
+  assert.equal((ok(repo, 'milestone', 'status', 'm3-extra').data as { approved: boolean }).approved, true);
+  g(repo, 'worktree', 'remove', '--force', wt);
+  // A file edited after it was drawn is not what the run was approved from: the page is drawn again.
+  run(['milestone', 'new', '--level', 'mvp', '--no-proofs'], repo, JSON.stringify(doc(4)));
+  writeFileSync(join(repo, '.cairn/work/milestone-m4-extra/brief.html'), 'not the brief');
+  const b = byUser(repo, 'milestone', 'approve', 'm4-extra').data as { page: string };
+  assert.match(g(repo, 'show', `milestone/m4-extra:${b.page}`), /^<!DOCTYPE html>[\s\S]*SAV-400/);
+  // Approved again after a ticket changed: the page is replaced where it was, not added beside it.
+  const changed = doc(4);
+  changed.issues[0].description = `${LEAF_TEXT}\n\n## Notes\nKeep the old address.`;
+  run(['milestone', 'new', '--level', 'mvp', '--no-proofs'], repo, JSON.stringify(changed));
+  assert.match(ok(repo, 'milestone', 'status', 'm4-extra', '--full').message, /=== SAV-400 Extra[\s\S]*Keep the old address\./);
+  const file = join(repo, '.git/cairn/milestones/m4-extra.json');
+  const rec = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...rec, keptPage: b.page.replace(/\d{4}-\d\d-\d\d/, '2026-01-02') }));
+  const c = byUser(repo, 'milestone', 'approve', 'm4-extra').data as { page: string };
+  assert.match(c.page, /2026-01-02-m4-extra/, 'the first name is kept on a later day');
+  assert.match(g(repo, 'show', `milestone/m4-extra:${c.page}`), /Keep the old address/);
 });
