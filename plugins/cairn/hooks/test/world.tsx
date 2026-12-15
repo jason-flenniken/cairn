@@ -77,6 +77,8 @@ export function world(on: On, init: WorldInit = {}) {
     linearBoard: undefined as Record<string, unknown> | undefined,
     /** `cairn milestone status [<slug>] --json` answer; unset, the CLI refuses as it does with no run. */
     milestone: undefined as Record<string, unknown> | undefined,
+    /** Other runs in the repo, each answered when named. */
+    otherMilestones: [] as Record<string, unknown>[],
     mtimes: new Map<string, number>([[STATE, 1]]),
     runs: [] as string[][],
     /** Every `mkdir -p` the mod ran (the folder paths). */
@@ -86,6 +88,8 @@ export function world(on: On, init: WorldInit = {}) {
     toasts: [] as string[],
     statuses: [] as (string | undefined)[],
     opens: [] as string[],
+    /** Whether the pane is open and the one in sight, behind another pane, or closed. */
+    pane: 'closed' as 'shown' | 'behind' | 'closed',
     registered: [] as string[],
     asked: [] as { question: string; options: string[] }[],
     holdAsks: false,
@@ -144,9 +148,10 @@ export function world(on: On, init: WorldInit = {}) {
     }
     if (args[0] === 'milestone' && args[1] === 'status' && args.at(-1) === '--json') {
       const named = args.length === 4 ? args[2] : undefined
-      return w.milestone === undefined || (named !== undefined && named !== w.milestone.slug)
+      const found = [w.milestone, ...w.otherMilestones].find(m => m !== undefined && (named === undefined || named === m.slug))
+      return found === undefined
         ? answer(2, JSON.stringify({ ok: false, refused: 'no milestone run has been set up in this repo' }))
-        : answer(0, JSON.stringify({ ok: true, message: '', ...w.milestone }))
+        : answer(0, JSON.stringify({ ok: true, message: '', ...found }))
     }
     if (args.join(' ') === 'status --json') {
       const here = w.rows.find(r => r.worktree === w.cwd)
@@ -224,6 +229,7 @@ export function world(on: On, init: WorldInit = {}) {
     w.opens.push(e.id)
     return { value: w.placed === true ? { isPlaced: true as const } : { isPlaced: false as const, reason: w.placed } }
   })
+  on('ui.panes', () => ({ value: w.pane === 'closed' ? [] : [{ id: 'cairn', title: 'cairn', isShown: w.pane === 'shown' }] as never }))
   on('command.register', (_$, e) => {
     w.registered.push(e.name)
     return { value: undefined as never }
@@ -290,6 +296,9 @@ export async function drawn(ui: any): Promise<string> {
 }
 
 /** The session runs a cairn command naming the plan's worktree: the plan is then its own by a claim, which a folder alone is not. A Bash handler must be registered (`shellOk`). */
+/** The text drawn with every line of a card in one piece, as it reads on screen: runs of blanks become one space. */
+export const screen = async (ui: any): Promise<string> => (await drawn(ui)).replace(/\s+/g, ' ')
+
 export async function claim($: any): Promise<void> {
   await $.tool.call({ tool: 'Bash', command: `cairn status ${WT}` })
 }

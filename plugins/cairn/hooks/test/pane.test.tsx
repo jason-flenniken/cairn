@@ -3,8 +3,7 @@ import type { On } from 'claude-code'
 import { phrase } from '../mod/activity.ts'
 import { fmtDuration } from '../mod/util.ts'
 import {
-  claim, command, drawn, MAIN, mount, mountAs, plan, ready, row, SURFACES, start, STATE, task, until, withLevel, world, WT, type Row,
-} from './world.tsx'
+  claim, command, drawn, MAIN, mount, mountAs, plan, ready, row, SURFACES, start, STATE, task, until, withLevel, world, WT, type Row, screen } from './world.tsx'
 
 const isCardPress = (key: string) => key === 'approval' || key.startsWith('main') || key.startsWith('agent:') || key.startsWith('task:')
 const isTab = (key: string) => key.startsWith('tab:')
@@ -161,7 +160,7 @@ describe('pane content and buttons (FR-09, FR-12)', () => {
       await ui.unmount()
     })
 
-    test(`two other plans: a line each with title, stage, next step and its own Resume (${surface})`, async ($, on) => {
+    test(`two other plans: one line counts them, and a press shows them on the Plans tab (${surface})`, async ($, on) => {
       world(on, {
         rows: [
           row(plan({ stage: 'discover' }), WT),
@@ -172,11 +171,14 @@ describe('pane content and buttons (FR-09, FR-12)', () => {
       })
       await start($, WT)
       const ui = await mount($, surface)
-      const text = await drawn(ui)
-      expect(text).toMatch(/Alpha Billing · PRD · Draft the PRD\./)
-      expect(text).toMatch(/Beta Search · Review · Review the branch\./)
+      expect(await drawn(ui)).toContain('2 other active plans: see Plans')
+      expect(await drawn(ui)).not.toContain('Alpha Billing')
+      expect(await buttonKeys(ui)).toEqual(['pause', 'status', 'others'])
+      await ui.press({ key: 'others' })
+      const text = await screen(ui)
+      expect(text).toMatch(/Alpha Billing .*● plan .*Draft the PRD\./)
+      expect(text).toMatch(/Beta Search .*● review .*Review the branch\./)
       expect(text).not.toContain('Old Closed')
-      expect(await buttonKeys(ui)).toEqual(['pause', 'status', 'resume:alpha', 'resume:beta'])
       await ui.unmount()
     })
   }
@@ -218,7 +220,7 @@ describe('Waiting on you for other plans', () => {
       const ui = await mount($, surface)
       const text = await drawn(ui)
       expect(text).not.toContain('Waiting on you')
-      expect(text).toMatch(/Alpha Billing · PRD/)
+      expect(text).toContain('1 other active plan: see Plans')
       await ui.unmount()
     })
   }
@@ -510,7 +512,8 @@ describe('only the session\'s own plan is shown as its own', () => {
     expect(w.statuses.at(-1)).toBe('1 active plan')
     const text = await drawn(ui)
     expect(text).toContain('This session is not in a plan.')
-    expect(text).toMatch(/Other active plans\nAcme Storefront · Review/)
+    expect(text).toContain('1 other active plan: see Plans')
+    expect(text).not.toContain('Acme Storefront')
     await ui.unmount()
   })
 
@@ -528,8 +531,8 @@ describe('only the session\'s own plan is shown as its own', () => {
     await clock.advance(2_000)
     const ui = await mount($, 'terminal')
     const text = await drawn(ui)
-    // The other session's plan is only an other-plan line: not this pane's header, approvals or status line.
-    expect(text).toMatch(/Other active plans\nOther · Review/)
+    // The other session's plan is only counted: not this pane's header, approvals or status line.
+    expect(text).toContain('1 other active plan: see Plans')
     expect(text).not.toMatch(/^cairn\nOther · Review/)
     expect(w.statuses.at(-1)).not.toMatch(/Review/)
     await ui.unmount()
@@ -758,6 +761,8 @@ describe('pane buttons (FR-05, FR-12, FR-17)', () => {
     const { w, ran } = world(on, { cwd: MAIN, rows: [row(plan({ slug: 'alpha', title: 'Alpha', stage: 'prd' }), undefined)] })
     await start($, MAIN)
     const ui = await mount($, 'terminal')
+    await ui.press({ key: 'tab:plans' })
+    await ui.press({ key: 'lane:alpha' })
     await ui.press({ key: 'resume:alpha' })
     expect(ran('resume')).toEqual([['resume', 'alpha']])
     expect(w.toasts.join('\n')).toContain('/repo/.claude/worktrees/sdlc-alpha')
@@ -771,10 +776,12 @@ describe('pane buttons (FR-05, FR-12, FR-17)', () => {
     const ui = await mount($, 'terminal')
     const reads = statusReads()
     w.rows = []
+    await ui.press({ key: 'tab:plans' })
+    await ui.press({ key: 'lane:alpha' })
     await ui.press({ key: 'resume:alpha' })
     expect(w.toasts.join('\n')).toMatch(/branch sdlc\/alpha is gone/)
     expect(statusReads()).toBe(reads + 1)
-    expect(await buttonKeys(ui)).toEqual(['status'])
+    expect(await drawn(ui)).toContain('No plan in progress.')
     await ui.unmount()
   })
 })
@@ -987,7 +994,7 @@ describe('tabs and the Now view (FR-01..FR-06, FR-19)', () => {
     world(on, { rows: [row(EXECUTE, WT)] })
     await start($, WT)
     const ui = await mount($, 'terminal')
-    expect((await ui.findAll({ type: 'Button' })).map((b: { key: string }) => b.key).filter(isTab)).toEqual(['tab:now', 'tab:history', 'tab:records', 'tab:changelog'])
+    expect((await ui.findAll({ type: 'Button' })).map((b: { key: string }) => b.key).filter(isTab)).toEqual(['tab:now', 'tab:plans', 'tab:history', 'tab:records', 'tab:changelog'])
     expect(await drawn(ui)).toContain('Main session')
     await ui.press({ key: 'tab:history' })
     expect(await drawn(ui)).not.toContain('History is coming')

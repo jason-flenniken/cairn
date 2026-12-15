@@ -325,8 +325,8 @@ declare module 'claude-code' {
       feed: { at: number; text: string }[]
       /** Ticked while anything is active, so the pane redraws its timers. */
       now: number
-      /** The pane's tab. */
-      tab: 'now' | 'history' | 'records' | 'changelog' | 'linear'
+      /** The pane's tab; null until one is pressed: Now, or Plans in a session that drives a milestone run. */
+      tab: 'now' | 'plans' | 'history' | 'records' | 'changelog' | 'linear' | null
       /** The session's usage as `session.measure` last reported it, and the model in use; null before the first measurement. */
       usage: { cost?: SessionCost; context: SessionContextUsage; rateLimits: SessionRateLimit[]; model?: string } | null
       /** This session's usage ledger: its id, the last cost and 7-day readings, and its totals per plan; null before the session starts it. */
@@ -347,7 +347,7 @@ declare module 'claude-code' {
       records: CairnRecord[] | null
       /** The record whose details the Records tab shows; null while none is open. */
       openRecord: string | null
-      /** The milestone run's plan Now shows in full in place of the lanes, by slug; null shows the lanes. */
+      /** The plan the Plans tab shows in full in place of the list, by slug; null shows the list. */
       focusLane: string | null
       /** The task Now shows in full in place of the task list, by id; null shows the list. */
       focusTask: string | null
@@ -361,6 +361,8 @@ declare module 'claude-code' {
       ownRun: { key: string; slug: string } | null
       /** The run's lanes as last read; null until read or while the session drives no run. */
       run: CairnMilestoneRun | null
+      /** The other milestone runs with a plan under way, as the Plans tab last read them, and when; null before it showed. */
+      otherRuns: { at: number; list: CairnMilestoneRun[] } | null
       /** The cairn version in the plugin's plugin.json, read once; null until read or when unreadable. */
       pluginVersion: string | null
     }

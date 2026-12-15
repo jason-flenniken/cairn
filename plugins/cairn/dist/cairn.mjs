@@ -15595,8 +15595,10 @@ function cmdMilestone(ctx, sub, arg, opts, io) {
       return create(ctx, opts);
     case void 0:
     case "status": {
-      const r = load(ctx, arg);
-      return { message: briefText(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: void 0, ...statusView(ctx, r) } };
+      return readingOnce(() => {
+        const r = load(ctx, arg);
+        return { message: briefText(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: void 0, ...statusView(ctx, r) } };
+      });
     }
     case "approve":
       return approve(ctx, arg, opts, io);
@@ -15796,6 +15798,8 @@ function lanesOf(r, rows2, sessions = /* @__PURE__ */ new Map()) {
   const landedBy = new Map(r.landed.map((l) => [l.slug, l]));
   const heldBy = new Map((r.held ?? []).map((h) => [h.slug, h.why]));
   const last = latest(r);
+  const parents = parentKeys(r.issues ?? []);
+  const closed = new Set((r.issues ?? []).filter(isDone).map((i) => i.key));
   return r.plans.map((p) => {
     const key2 = p.epic ?? (p.issues.length === 1 ? p.issues[0] : void 0);
     const mine = (r.attempts ?? []).filter((a) => a.plan === p.slug);
@@ -15805,7 +15809,7 @@ function lanesOf(r, rows2, sessions = /* @__PURE__ */ new Map()) {
       ...mine.length ? { usd: Math.round(usd2 * 100) / 100, startedAt: mine[0].startedAt } : {},
       ...blocks.length ? { blocks } : {}
     };
-    const base3 = { slug: p.slug, title: p.title, ...key2 ? { key: key2 } : {}, issues: p.issues.filter((k) => k !== p.epic), ...told };
+    const base3 = { slug: p.slug, title: p.title, ...key2 ? { key: key2 } : {}, issues: p.issues.filter((k) => k !== p.epic && !parents.has(k) && !closed.has(k)), ...told };
     const done = landedBy.get(p.slug);
     const row = rows2.find((x) => x.state.slug === p.slug);
     if (done) return { ...base3, where: "landed", ...done.url ? { url: done.url } : {}, ...row?.worktree ? { worktree: row.worktree } : {} };

@@ -47,7 +47,7 @@ export function prRange(row: CairnPlanRow, times: Times, nowMs: number): string 
 const STAGE_DOING: Record<string, string> = { plan: 'planning', execute: 'building', verify: 'checking', review: 'in review', ship: 'shipping' }
 
 /** `27m building`: the time in the current stage, which goes on counting from when the CLI gave it. */
-function stageTime(row: CairnPlanRow, times: Times, nowMs: number): string | undefined {
+export function stageTime(row: CairnPlanRow, times: Times, nowMs: number): string | undefined {
   const stage = row.state.stage ?? ''
   const ms = row.timing?.[stage]
   if (typeof ms !== 'number' || stage === 'closed') return undefined
@@ -159,17 +159,18 @@ export function planHeader(ui: Ui, row: CairnPlanRow, accent: string, bodyColumn
   const rest = row.ready?.kind !== undefined ? 'Waiting on you' : row.next?.text
   const range = prRange(row, times, nowMs)
   const isBuild = s.stage === 'execute'
-  const label = [
+  // A control character in any text makes the engine refuse the whole pane, so what plans wrote is cleaned here.
+  const label = clean([
     tasks.length > 0 && (isBuild ? `${done} of ${tasks.length} tasks merged` : `${done}/${tasks.length} tasks`),
     (!isBuild || tasks.length === 0) && rest,
     isInline && range !== undefined && `PR in ~${range}`,
-  ].filter(Boolean).join(' · ')
+  ].filter(Boolean).join(' · '))
   const time = isInline ? '' : [stageTime(row, times, nowMs), range !== undefined && `PR in roughly ${range}`].filter(Boolean).join(' · ')
   const bar = Math.min(20, Math.max(6, bodyColumns - 2 - label.length - 1))
   const filled = tasks.length === 0 ? 0 : Math.round((done / tasks.length) * bar)
   return (
     <Box key="header" flexDirection="column">
-      <Text key="head" bold color={accent} wrap="truncate-end">{`${row.epic === undefined || row.epic === '' ? '' : `${clean(row.epic)} `}${s.title ?? s.slug} · ${stageOf(s, prText(row))}${where}${row.levelLabel ? ` · ${row.levelLabel}` : ''}`}</Text>
+      <Text key="head" bold color={accent} wrap="truncate-end">{clean(`${row.epic === undefined || row.epic === '' ? '' : `${row.epic} `}${s.title ?? s.slug} · ${stageOf(s, prText(row))}${where}${row.levelLabel ? ` · ${row.levelLabel}` : ''}`)}</Text>
       {isInline
         ? handsOffLines(row).length > 0 && <Text key="handsoff" color={accent} wrap="truncate-end">{clean(handsOffLines(row).join(' · '))}</Text>
         : handsOffLines(row).map((l, i) => <Text key={`handsoff:${i}`} color={accent} wrap="truncate-end">{clean(l)}</Text>)}

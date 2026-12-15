@@ -4,7 +4,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { loadConfig } from '../config.ts';
-import { commonDir, git, gitOk, gitTry, prCacheFile, rememberPrState } from '../git.ts';
+import { commonDir, git, gitOk, gitTry, prCacheFile, readingOnce, rememberPrState } from '../git.ts';
 import { isDone, linearConfig, outsideBlockers, parentKeys, parseJson, readPlanImport } from '../linear.ts';
 import { context, type Ctx } from '../locate.ts';
 import { briefHash, briefText, splitMilestone, type MilestonePlan, type MilestoneRecord } from '../milestone.ts';
@@ -105,8 +105,11 @@ export function cmdMilestone(ctx: Ctx, sub: string | undefined, arg: string | un
       return create(ctx, opts);
     case undefined:
     case 'status': {
-      const r = load(ctx, arg);
-      return { message: briefText(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: undefined, ...statusView(ctx, r) } };
+      // It only reads, and lists every plan of the repo twice: each git question is asked once.
+      return readingOnce(() => {
+        const r = load(ctx, arg);
+        return { message: briefText(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: undefined, ...statusView(ctx, r) } };
+      });
     }
     case 'approve':
       return approve(ctx, arg, opts, io);
@@ -352,6 +355,9 @@ export function lanesOf(r: MilestoneRecord, rows: ReturnType<typeof listPlans>, 
   const landedBy = new Map(r.landed.map((l) => [l.slug, l]));
   const heldBy = new Map((r.held ?? []).map((h) => [h.slug, h.why]));
   const last = latest(r);
+  // As the brief counts them: an epic or other parent holds tickets and is none, and one closed before the run is not built.
+  const parents = parentKeys(r.issues ?? []);
+  const closed = new Set((r.issues ?? []).filter(isDone).map((i) => i.key));
   return r.plans.map((p): Lane => {
     const key = p.epic ?? (p.issues.length === 1 ? p.issues[0] : undefined);
     const mine = (r.attempts ?? []).filter((a) => a.plan === p.slug);
@@ -361,8 +367,8 @@ export function lanesOf(r: MilestoneRecord, rows: ReturnType<typeof listPlans>, 
       ...(mine.length ? { usd: Math.round(usd * 100) / 100, startedAt: mine[0]!.startedAt } : {}),
       ...(blocks.length ? { blocks } : {}),
     };
-    // The tickets the plan builds: an epic's own key is the lane's key, not one of them.
-    const base = { slug: p.slug, title: p.title, ...(key ? { key } : {}), issues: p.issues.filter((k) => k !== p.epic), ...told };
+    // The tickets the plan builds.
+    const base = { slug: p.slug, title: p.title, ...(key ? { key } : {}), issues: p.issues.filter((k) => k !== p.epic && !parents.has(k) && !closed.has(k)), ...told };
     const done = landedBy.get(p.slug);
     const row = rows.find((x) => x.state.slug === p.slug);
     if (done) return { ...base, where: 'landed', ...(done.url ? { url: done.url } : {}), ...(row?.worktree ? { worktree: row.worktree } : {}) };

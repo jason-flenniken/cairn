@@ -146,6 +146,13 @@ test('milestone lanes: each carries its cost over every session, when it first l
   assert.equal(lanes.find((l) => l.slug === 'd')!.blocks, undefined);
 });
 
+test('milestone lanes: a plan\'s tickets are the ones it builds, as the brief counts them', () => {
+  const plans = [{ slug: 'a', title: 'A', epic: 'S-1', issues: ['S-1', 'S-2', 'S-3', 'S-4', 'S-5', 'S-6'], after: [], waitsOn: [] }];
+  const under = (key: string, extra: Partial<LinearIssue> = {}) => issue(key, { parent: 'S-1', ...extra });
+  const issues = [issue('S-1'), under('S-2', { stateType: 'completed' }), under('S-3', { stateType: 'canceled' }), under('S-4'), under('S-5'), issue('S-6', { parent: 'S-5' })];
+  assert.deepEqual(lanesOf({ plans, landed: [], issues } as unknown as MilestoneRecord, [])[0]!.issues, ['S-4', 'S-6']);
+});
+
 test('milestone new: writes the brief from specced tickets and approves nothing', () => {
   refused(repo, /no milestone run has been set up/, 'milestone', 'status');
   assert.throws(() => run(['milestone', 'new'], repo, JSON.stringify(DOC)), (e: unknown) => e instanceof Refusal && /asked how much rigor/.test(e.message));
