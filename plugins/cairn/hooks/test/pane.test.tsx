@@ -3,7 +3,7 @@ import type { On } from 'claude-code'
 import { etaMs, phrase } from '../mod/activity.ts'
 import { fmtDuration } from '../mod/util.ts'
 import {
-  command, drawn, MAIN, mount, mountAs, plan, ready, row, SURFACES, start, STATE, task, until, withLevel, world, WT, type Row,
+  claim, command, drawn, MAIN, mount, mountAs, plan, ready, row, SURFACES, start, STATE, task, until, withLevel, world, WT, type Row,
 } from './world.tsx'
 
 const isCardPress = (key: string) => key === 'approval' || key.startsWith('main') || key.startsWith('agent:')
@@ -478,6 +478,42 @@ describe('polling (FR-10, NFR-01)', () => {
     w.mtimes.set('/repo/.git/refs/heads/feature', 2)
     await clock.advance(2_000)
     expect(w.statuses.at(-1)).toBe('2 active plans')
+  })
+})
+
+describe('only the session\'s own plan is shown as its own', () => {
+  const OTHER = '/repo/.claude/worktrees/sdlc-other'
+
+  test('from the repo root, the only open plan is not taken as the session\'s own', async ($, on) => {
+    const { w } = world(on, { cwd: MAIN, rows: [row(plan({ stage: 'review' }), WT)] })
+    await start($, MAIN)
+    const ui = await mount($, 'terminal')
+    expect(w.statuses.at(-1)).toBe('1 active plan')
+    const text = await drawn(ui)
+    expect(text).toContain('This session is not in a plan.')
+    expect(text).toMatch(/Other active plans\nAcme Storefront · Review/)
+    await ui.unmount()
+  })
+
+  test('a session whose plan closed does not take the one plan left open in the repo', async ($, on) => {
+    const { w, clock } = world(on, { cwd: MAIN, rows: [row(EXECUTE, WT)] })
+    await start($, MAIN)
+    // A cairn command naming the plan's worktree links the plan to this session.
+    await claim($)
+    w.mtimes.set(STATE, 2)
+    await clock.advance(2_000)
+    expect(w.statuses.at(-1)).toMatch(/^cairn · Build/)
+    // The plan ships and closes; another session's plan is now the only one open.
+    w.rows = [row(plan({ stage: 'closed' }), WT), row(plan({ slug: 'other', title: 'Other', stage: 'review' }), OTHER)]
+    w.mtimes.set(STATE, 3)
+    await clock.advance(2_000)
+    const ui = await mount($, 'terminal')
+    const text = await drawn(ui)
+    // The other session's plan is only an other-plan line: not this pane's header, approvals or status line.
+    expect(text).toMatch(/Other active plans\nOther · Review/)
+    expect(text).not.toMatch(/^cairn\nOther · Review/)
+    expect(w.statuses.at(-1)).not.toMatch(/Review/)
+    await ui.unmount()
   })
 })
 

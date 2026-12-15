@@ -141,7 +141,9 @@ const isOpen = (r: OwnRow | undefined) => r !== undefined && r.state?.stage !== 
 
 /**
  * The session's plan: the stored one while it is listed and not closed; else the one whose worktree the session's
- * folder is in (which then becomes the stored one); else the only plan not closed. Never a guess among several.
+ * folder is in (which then becomes the stored one); else the stored one though closed, so a session whose plan has
+ * shipped keeps it as its own. Never a plan the session has no link to: not even the only one open in the repo, which
+ * is another session's (its pane, approvals and pause stay with that session).
  * A stored plan wins over the folder, so a session that changes folder into another plan's worktree keeps its own.
  */
 export async function ownPlan($: EngineInterface, rows: readonly OwnRow[]): Promise<string | undefined> {
@@ -154,8 +156,7 @@ export async function ownPlan($: EngineInterface, rows: readonly OwnRow[]): Prom
     await store($, here, true)
     return here
   }
-  const open = rows.filter(r => r.worktree !== undefined && isOpen(r))
-  return open.length === 1 ? open[0]?.state?.slug : undefined
+  return stored !== undefined && rows.some(r => r.state?.slug === stored) ? stored : undefined
 }
 
 /**
