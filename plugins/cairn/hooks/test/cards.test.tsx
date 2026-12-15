@@ -178,7 +178,7 @@ describe('agent card tokens and cost (FR-12)', () => {
     await clock.advance(1_000)
     expect(await drawn(ui)).toContain('84k tokens ~$0.30')
     await $.turn.complete({ turnId: 't1', agentId: 'agent-1', reason: 'answer', answer: 'done', durationMs: 60_000, usage: { model: 'claude-sonnet-5-5', input_tokens: 80_000, output_tokens: 4_000 } } as never)
-    expect(await rowsOf(ui, 'status')).toContainEqual(expect.stringMatching(/✓ completed 1:00 │$/))
+    expect(await rowsOf(ui, 'status')).toContainEqual(expect.stringMatching(/✓ agent done 1:00 │$/))
     expect(await drawn(ui)).toContain('84k tokens ~$0.30')
     await ui.unmount()
   })
@@ -328,7 +328,7 @@ describe('the card frame (FR-01, FR-03, FR-08, FR-11, FR-13, FR-14)', () => {
     await ui.unmount()
   })
 
-  test('done is green with completed and the total time; failed is red; every line stays 46 cells', async ($, on) => {
+  test('done is green with agent done and the total time; failed is red; every line stays 46 cells', async ($, on) => {
     const { clock } = world(on, { rows: [row(EXECUTE, WT)] })
     let n = 0
     on('agent.spawn', () => ({ model: 'sonnet', agentId: `agent-${++n}` }))
@@ -339,7 +339,7 @@ describe('the card frame (FR-01, FR-03, FR-08, FR-11, FR-13, FR-14)', () => {
     await $.turn.complete({ turnId: 't1', agentId: 'agent-1', reason: 'answer', answer: 'x', durationMs: 372_000 } as never)
     await $.turn.complete({ turnId: 't2', agentId: 'agent-2', reason: 'error', answer: 'x', durationMs: 5_000 } as never)
     await clock.advance(1_000)
-    for (const [id, word, color] of [['agent-1', '✓ completed 6:12', 'green'], ['agent-2', '✗ failed 0:05', 'red']] as const) {
+    for (const [id, word, color] of [['agent-1', '✓ agent done 6:12', 'green'], ['agent-2', '✗ failed 0:05', 'red']] as const) {
       const lines = await cardOf(ui, `agent:${id}`)
       expect(lines).toHaveLength(5)
       for (const l of lines) expect([...label(l)].length).toBe(46)
@@ -528,7 +528,7 @@ describe('a no-role agent keeps the step label "working" (FR-03)', () => {
     expect((await rowsOf(ui, 'status')).some(l => /^│ working +● running 0:01 │$/.test(l))).toBe(true)
     await $.turn.complete({ turnId: 't', agentId: 'agent-1', reason: 'answer', answer: 'x', durationMs: 372_000 } as never)
     await clock.advance(1_000)
-    expect((await rowsOf(ui, 'status')).some(l => /^│ working +✓ completed 6:12 │$/.test(l))).toBe(true)
+    expect((await rowsOf(ui, 'status')).some(l => /^│ working +✓ agent done 6:12 │$/.test(l))).toBe(true)
     await ui.unmount()
   })
 })

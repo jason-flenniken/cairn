@@ -64,7 +64,7 @@ describe('pane content and buttons (FR-09, FR-12)', () => {
       const text = await drawn(ui)
       expect(text).toContain('Build')
       expect(text).toContain('phase 1 of 2')
-      expect(text).toContain('1/4 tasks · ~18m left')
+      expect(text).toContain('1/4 tasks · 1 fixing · ~18m left')
       expect(text).toContain('Main session')
       expect(text).toMatch(/UP NEXT .*Payments \(waits\)/)
       for (const gone of ['◐ 1 Core', '○ 2 Polish', '✓ Auth', 'suggestion', 'fix attempt']) expect(text).not.toContain(gone)
@@ -312,7 +312,27 @@ describe('status line (FR-11)', () => {
   test('in a plan worktree it shows the plan summary', async ($, on) => {
     const { w } = world(on, { rows: [row(EXECUTE, WT)] })
     await start($, WT)
-    expect(w.statuses.at(-1)).toBe('cairn · Build 1/4 tasks · ~18m left')
+    expect(w.statuses.at(-1)).toBe('cairn · Build 1/4 tasks · 1 fixing · ~18m left')
+  })
+
+  test('tasks under way show where they are, so 0 done with work moving does not read as stuck', async ($, on) => {
+    const busy = plan({
+      phases: [{
+        id: 'p1', name: 'Core', status: 'in_progress',
+        tasks: [
+          task('cart', 'Cart', { status: 'in_progress', substep: 'fixing' }),
+          task('pay', 'Payments', { status: 'in_progress', substep: 'reviewing' }),
+          task('auth', 'Auth', { status: 'in_progress', substep: 'reviewing' }),
+          task('docs', 'Docs'),
+        ],
+      }],
+    })
+    const { w } = world(on, { rows: [row(busy, WT)] })
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    expect(await drawn(ui)).toContain('0/4 tasks · 1 fixing · 2 in review')
+    expect(w.statuses.at(-1)).toMatch(/^cairn · Build 0\/4 tasks · 1 fixing · 2 in review/)
+    await ui.unmount()
   })
 
   test('in a task worktree it shows its plan summary too', async ($, on) => {
@@ -841,7 +861,7 @@ describe('agent cards', () => {
     await $.turn.complete({ turnId: 't1', agentId: 'agent-1', reason: 'answer', answer: 'done', durationMs: 372_000, usage: { input_tokens: 40_000, output_tokens: 2_000 } } as never)
     text = await drawn(ui)
     const lines = (await ui.findAll({ type: 'Button' })).map((b: { text: string }) => b.text)
-    expect(lines.some((l: string) => l.endsWith('✓ completed 6:12 │'))).toBe(true)
+    expect(lines.some((l: string) => l.endsWith('✓ agent done 6:12 │'))).toBe(true)
     expect(text).toContain('42k tokens')
     await clock.advance(61_000)
     expect(await drawn(ui)).not.toContain(' completed ')
@@ -854,7 +874,7 @@ describe('agent cards', () => {
     await start($, WT)
     await $.agent.spawn({ prompt: 'p', description: 'Build · Cart', subagentType: 'cairn:implementer' })
     await clock.advance(2_000)
-    expect(w.statuses.at(-1)).toBe('cairn · Build 1/4 tasks · 1 running · ~18m left')
+    expect(w.statuses.at(-1)).toBe('cairn · Build 1/4 tasks · 1 fixing · 1 running · ~18m left')
   })
 
   test('a closed plan still opens the pane, showing no plan in progress', async ($, on) => {
