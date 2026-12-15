@@ -166,6 +166,19 @@ function splitCode(text: string): string[] {
   return parts.map((p) => p.join('\n'));
 }
 
+/** Text as its paragraphs: a list item, a table row and a heading each start one, and a heading is one by itself. */
+function paragraphs(text: string): string[] {
+  const out: string[] = [];
+  let open = false;
+  for (const line of text.split('\n').map((l) => l.trim())) {
+    const heading = /^#{1,6}\s/.test(line);
+    if (line && open && !heading && !/^(?:(?:[-*]|\d+[.)])(?:\s|$)|\|)/.test(line)) out[out.length - 1] += `\n${line}`;
+    else if (line) out.push(line);
+    open = line !== '' && !heading;
+  }
+  return out;
+}
+
 /**
  * Markdown from a PRD or a ticket as folded text: headings, list items, table rows, paragraphs and code, each on its
  * own. A PRD's comments are the template's notes and are dropped; a ticket's are part of what is approved, so `comments`
@@ -176,7 +189,7 @@ export const block = (text: string, comments = false): string =>
     .map((x, i) =>
       i % 2
         ? `<pre>${esc(x.trimEnd())}</pre>`
-        : x.split(/\n\s*\n|\n(?=\s*(?:(?:[-*]|\d+[.)]|#{1,6})\s|\|))|(?<=^#{1,6}\s[^\n]*)\n/m).map((y) => y.trim()).filter(Boolean)
+        : paragraphs(x)
             .map((y) => {
               if (/^#{1,6}\s/.test(y)) return `<p class="hd"><b>${inline(y.replace(/^#{1,6}\s+/, ''))}</b></p>`;
               const one = inline(y.replace(/^[-*]\s+/, '').replace(/\s+/g, ' '));

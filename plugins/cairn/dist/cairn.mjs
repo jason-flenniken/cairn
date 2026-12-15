@@ -10121,27 +10121,27 @@ function renderSpecPrd(title, l, texts, decisionsMd) {
   const blockers = keyedDecisions(decisionsMd, "Outside blocker");
   const trust = perEpic("trust boundaries", keepText);
   const sources = all.map((i) => ({ i, body: sec(i.key).get("source") ?? "" })).filter((x) => x.body.trim()).map((x) => `- ${x.i.key}: ${quiet(oneLine(x.body))}`);
-  const paragraphs = (xs) => xs.join("\n\n");
+  const paragraphs2 = (xs) => xs.join("\n\n");
   return [
     `# PRD: ${title}`,
     "",
     `> Built from the specced Linear tickets${l.epic ? ` under ${l.epic}` : ""} by \`cairn linear prd\`. The tickets are the source: change them in Linear and rebuild, or edit here before approval.`,
     "",
     "## Problem",
-    paragraphs(problem) || `The tickets ${keysOf(leaves)} describe the work.`,
+    paragraphs2(problem) || `The tickets ${keysOf(leaves)} describe the work.`,
     "",
     "## Solution",
-    paragraphs(solution) || leaves.map((i) => `- ${i.title}`).join("\n"),
+    paragraphs2(solution) || leaves.map((i) => `- ${i.title}`).join("\n"),
     "",
     "## Requirements",
     ...reqs,
     "",
     "## Non-goals",
-    paragraphs(nonGoals) || "- Anything the tickets do not describe, because the tickets set the scope",
+    paragraphs2(nonGoals) || "- Anything the tickets do not describe, because the tickets set the scope",
     "",
     "## Open questions",
     "- [x] Do the tickets settle the requirements? (answer: yes, they were specced with /cairn:spec and chosen as the spec at plan start)",
-    ...trust.length ? ["", "## Security", paragraphs(trust)] : [],
+    ...trust.length ? ["", "## Security", paragraphs2(trust)] : [],
     ...notTakenLines.length ? ["", "## Issues not taken", ...notTakenLines] : [],
     ...blockers.size ? ["", "## Outside blockers", ...[...blockers].map(([k, v]) => `- ${k}: ${v}`)] : [],
     ...sources.length ? ["", "## Sources", ...sources] : [],
@@ -12472,8 +12472,20 @@ function splitCode(text) {
   });
   return parts.map((p) => p.join("\n"));
 }
+function paragraphs(text) {
+  const out = [];
+  let open = false;
+  for (const line of text.split("\n").map((l) => l.trim())) {
+    const heading = /^#{1,6}\s/.test(line);
+    if (line && open && !heading && !/^(?:(?:[-*]|\d+[.)])(?:\s|$)|\|)/.test(line)) out[out.length - 1] += `
+${line}`;
+    else if (line) out.push(line);
+    open = line !== "" && !heading;
+  }
+  return out;
+}
 var block = (text, comments = false) => splitCode(comments ? text : text.replace(/<!--[\s\S]*?-->/g, "")).map(
-  (x, i) => i % 2 ? `<pre>${esc(x.trimEnd())}</pre>` : x.split(/\n\s*\n|\n(?=\s*(?:(?:[-*]|\d+[.)]|#{1,6})\s|\|))|(?<=^#{1,6}\s[^\n]*)\n/m).map((y) => y.trim()).filter(Boolean).map((y) => {
+  (x, i) => i % 2 ? `<pre>${esc(x.trimEnd())}</pre>` : paragraphs(x).map((y) => {
     if (/^#{1,6}\s/.test(y)) return `<p class="hd"><b>${inline(y.replace(/^#{1,6}\s+/, ""))}</b></p>`;
     const one = inline(y.replace(/^[-*]\s+/, "").replace(/\s+/g, " "));
     return /^[-*]\s/.test(y) ? `<p class="li">${one}</p>` : `<p>${one}</p>`;
