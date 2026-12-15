@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 import { run } from '../src/main.ts';
 import { readingOnce, git } from '../src/git.ts';
 import { loadState, saveState } from '../src/state.ts';
@@ -102,4 +102,28 @@ test('readingOnce asks git each question once, and only while it runs', () => {
     assert.equal(head(), first, 'the answer already given');
   });
   assert.notEqual(head(), first, 'nothing is remembered afterwards');
+});
+
+test('status --all: closed plans carry only what the list shows, so a long history stays far under what the pane can read', () => {
+  const line = { at: '2026-11-01T09:00:00.000Z', event: 'task report', detail: 'x'.repeat(1000) };
+  for (let i = 0; i < 5; i++) {
+    const { worktree } = (run(['status', '--all'], repo).data!.plans as { state: { slug: string }; worktree: string }[]).find((p) => p.state.slug === `done-${i}`)!;
+    const s = loadState(pd(worktree, `done-${i}`));
+    s.log = Array(1000).fill(line);
+    saveState(pd(worktree, `done-${i}`), s);
+  }
+  const closed = (all = status()) => all.plans.filter((p) => p.state.slug.startsWith('done-')).map((p) => p.state as unknown as { log?: unknown[]; phases: { tasks: unknown[] }[] });
+  assert.equal(closed()[0]!.log!.length, 1000, 'a plan closed today keeps its history');
+  mock.timers.enable({ apis: ['Date'], now: Date.now() + 48 * 60 * MIN });
+  try {
+    assert.ok(JSON.stringify(run(['status', '--all', '--full'], repo).data).length > 4 * 1024 * 1024, 'the fixture is past the limit');
+    const all = status();
+    assert.ok(JSON.stringify(all).length < 50_000);
+    assert.ok(closed(all).every((s) => s.log === undefined));
+    assert.deepEqual(closed(all)[0]!.phases[0]!.tasks[0], { id: 'a', name: 'a', status: 'done' });
+    assert.ok((all.plans.find((p) => p.state.slug === 'open-plan')!.state as unknown as { log?: unknown }).log, 'an open plan keeps its log');
+    assert.ok(all.history, 'the times still come from the full plans');
+  } finally {
+    mock.timers.reset();
+  }
 });

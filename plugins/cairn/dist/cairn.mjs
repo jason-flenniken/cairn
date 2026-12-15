@@ -14072,6 +14072,30 @@ var slimState = (s, keepLog = false) => {
 };
 var suggestionCounts = (s, open, hardening) => ({ logged: (s.suggestions ?? []).length, open, hardening });
 var slimRow = (s) => slimState(s, true);
+var CLOSED_LOG_MS = 24 * 60 * 6e4;
+var closedRow = (s, keepLog) => ({
+  schema: s.schema,
+  slug: s.slug,
+  title: s.title,
+  track: s.track,
+  level: s.level,
+  cairnVersion: s.cairnVersion,
+  branch: s.branch,
+  base: s.base,
+  target: s.target,
+  created: s.created,
+  updated: s.updated,
+  stage: s.stage,
+  paused: s.paused,
+  approvals: s.approvals,
+  milestone: s.milestone,
+  pullRequest: s.pullRequest,
+  notDone: s.notDone,
+  step: s.step,
+  phases: s.phases.map((p) => ({ id: p.id, name: p.name, status: p.status, tasks: p.tasks.map((t) => ({ id: t.id, name: t.name, status: t.status })) })),
+  ...keepLog ? { log: s.log } : {}
+});
+var rowState = (s, prOpen) => s.stage === "closed" ? closedRow(s, prOpen || Date.now() - Date.parse(s.updated) < CLOSED_LOG_MS) : slimRow(s);
 var cmdStatus = (ctx, opts) => readingOnce(() => statusOf(ctx, opts));
 function statusOf(ctx, opts) {
   if (opts.all || !ctx.plan) {
@@ -14092,7 +14116,7 @@ function statusOf(ctx, opts) {
     const history = historyByLevel(rows2, ctx);
     return { message: `${active.length} active plan(s).
 ${lines.join("\n")}${check2 ? `
-${check2} Follow: ${procedurePath("linear-settle")}` : ""}`, data: { plans: shown.map((r) => ({ ...r, state: opts.full ? r.state : slimRow(r.state), next: nextFor(r.state), stepText: stepText(r.state), level: levelOf(r.state), levelLabel: levelLabel(r.state), timing: stageTimes(r.state), ...linearRowFields(r.state), openSuggestions: openSuggestions2, ...r.state.stage === "closed" ? {} : { reviewed: reviewedTasks(r.state) }, ...readyRow(r, ctx) })), ...history ? { history } : {}, modActive: modIsActive(ctx), openSuggestions: openSuggestions2, ...settleData(due3) } };
+${check2} Follow: ${procedurePath("linear-settle")}` : ""}`, data: { plans: shown.map((r) => ({ ...r, state: opts.full ? r.state : rowState(r.state, r.prOpen), next: nextFor(r.state), stepText: stepText(r.state), level: levelOf(r.state), levelLabel: levelLabel(r.state), timing: stageTimes(r.state), ...linearRowFields(r.state), openSuggestions: openSuggestions2, ...r.state.stage === "closed" ? {} : { reviewed: reviewedTasks(r.state) }, ...readyRow(r, ctx) })), ...history ? { history } : {}, modActive: modIsActive(ctx), openSuggestions: openSuggestions2, ...settleData(due3) } };
   }
   const pc = planCtx(ctx);
   const s = loadState(pc.plan.dir);

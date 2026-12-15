@@ -7,8 +7,8 @@ export async function cairn(
   args: string[],
   opts: { cwd?: string; env?: Record<string, string> } = {},
 ): Promise<CairnRun> {
-  const { exitCode, stdout, stderr } = await $.process.run([`${$.plugin.root}/cli/bin/cairn`, ...args], opts)
-  return { exitCode, stdout, stderr, json: parseJson(stdout) }
+  const { exitCode, stdout, stderr, isStdoutTruncated } = await $.process.run([`${$.plugin.root}/cli/bin/cairn`, ...args], opts)
+  return { exitCode, stdout, stderr, json: parseJson(stdout), ...(isStdoutTruncated ? { isCut: true } : {}) }
 }
 
 function parseJson(text: string): unknown {

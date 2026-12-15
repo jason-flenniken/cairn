@@ -69,6 +69,8 @@ export function world(on: On, init: WorldInit = {}) {
     answer: 'answer' in init ? init.answer : 'Approve',
     branchGone: init.branchGone ?? false,
     raw: undefined as string | undefined,
+    /** The plans' list is past what the engine hands back: its stdout comes cut. */
+    isCut: false,
     /** What finished plans say about times, as `status --all --json` carries it; unset, there are too few. */
     history: undefined as Record<string, unknown> | undefined,
     records: undefined as unknown[] | undefined,
@@ -137,6 +139,7 @@ export function world(on: On, init: WorldInit = {}) {
     }
     w.runs.push(args)
     if (args.join(' ') === 'status --all --json') {
+      if (w.isCut) return { value: { ...RAN, exitCode: 0, stdout: '{"ok": true, "plans": [{"sta', isStdoutTruncated: true } }
       return answer(0, w.raw ?? JSON.stringify({ ok: true, message: '', plans: w.rows, ...(w.history === undefined ? {} : { history: w.history }), modActive: true }))
     }
     if (args.join(' ') === 'records --json' && w.recordsFail) return answer(1, JSON.stringify({ ok: false, error: 'boom' }))

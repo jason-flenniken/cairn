@@ -11,6 +11,10 @@
 
 A hot reload drops the old timer. `session.start` fires again for a changed module, so the beat restarts.
 
+## Output limit
+
+`$.process.run` hands back at most 4 MiB (4,194,304 characters) of stdout and sets `isStdoutTruncated`; the exit code stays 0. `cairn()` in `mod/cli.ts` passes that on as `isCut`. A repo with 38 plans went past it (2026-12-15) and the pane stood still for hours, so the CLI cuts closed plans' rows down. After two failed reads in a row the pane says `Out of date: …` under its tabs and a toast says it once (the `readNote` atom); a good read clears it. The milestone run is read even when the plans fail.
+
 ## Guards (FR-03, FR-04, NFR-02)
 
 - Both guards are `tool.call` hooks with a fail-closed `.catch`.

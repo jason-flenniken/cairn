@@ -7,6 +7,8 @@ export type CairnRun = {
   stderr: string
   /** stdout parsed as JSON, when it parses. */
   json?: any
+  /** True when Claude Code cut stdout at its 4 MiB limit, so `json` is absent. */
+  isCut?: boolean
 }
 
 /** A plan's state.json as the pane reads it: the fields it draws, each possibly absent in an old plan. */
@@ -364,6 +366,8 @@ declare module 'claude-code' {
       run: CairnMilestoneRun | null
       /** The other milestone runs with a plan under way, as the Plans tab last read them, and when; null before it showed. */
       otherRuns: { at: number; list: CairnMilestoneRun[] } | null
+      /** Why the plans could not be read again, while what the pane shows is an older read; null after a good read. */
+      readNote: string | null
       /** The cairn version in the plugin's plugin.json, read once; null until read or when unreadable. */
       pluginVersion: string | null
     }
