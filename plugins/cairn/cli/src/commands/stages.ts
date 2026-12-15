@@ -94,6 +94,8 @@ export interface Ready {
   summary: string;
   /** The visual brief's page, while it shows this prd.md. */
   page?: string;
+  /** The page's private copy on claude.ai, when the repo keeps one. */
+  copy?: string;
 }
 
 const firstSentence = (text = '') => (text.replace(/\s+/g, ' ').trim().match(/^.*?[.!?](?=\s|$)/)?.[0] ?? text.trim());
@@ -165,7 +167,7 @@ export function readyCheck(pc: PlanCtx): { ready?: Ready; error?: string } {
     if (s.stage === 'prd' && !s.approvals.prd) {
       const md = readText(file('prd.md'));
       const page = visualPage(pc, s);
-      return ready(md && !prdApprovalProblems(pc, s, md).length ? { kind: 'prd', file: file('prd.md'), summary: prdSummary(md), ...(page ? { page } : {}) } : undefined);
+      return ready(md && !prdApprovalProblems(pc, s, md).length ? { kind: 'prd', file: file('prd.md'), summary: prdSummary(md), ...(page ? { page } : {}), ...(page && s.visual?.copy ? { copy: s.visual.copy.url } : {}) } : undefined);
     }
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };

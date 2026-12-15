@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { sections } from './sections.ts';
 import { BOX_H, LABEL_CHARS, layout, room, wrapLabel, type Box, type Graph, type Mark, type Visual } from './visual.ts';
+import type { Built, Outcome } from './visual-built.ts';
 
 /**
  * Draws a checked visual brief as one page with no outside files. Every drawing and every word is in the HTML, because
@@ -14,6 +15,8 @@ export interface Item {
   where: string;
   title: string;
   covers: string[];
+  /** Something the plan set out to do: after the build, it is judged (visual-built.ts). */
+  expect?: true;
 }
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
@@ -46,6 +49,26 @@ export function requirementParts(body: string): { before: string; parts: { id: s
 }
 
 const MARK_LABEL: Record<Mark, string> = { new: 'New', changed: 'Changed' };
+const OUTCOME_LABEL = { built: 'Built as planned', changed: 'Built differently', missing: 'Not built' } as const;
+/** For what the plan takes away, "not built" would read backwards. */
+const GONE_LABEL = { built: 'Removed as planned', changed: 'Removed differently', missing: 'Still there' } as const;
+const REMOVED = 'Removed: ';
+const outcomeLabel = (o: Outcome, title: string): string => (title.startsWith(REMOVED) ? GONE_LABEL : OUTCOME_LABEL)[o.as];
+/** What happened to an item, in a sentence. */
+const outcomeText = (o: Outcome, title: string): string => [`${outcomeLabel(o, title)}${o.now ? `: ${o.now}` : ''}`, o.why ?? ''].filter(Boolean).map((x) => x.replace(/[.!?]?$/, '.')).join(' ');
+
+/** The page after the build. `calls` and `notDone` come from what cairn recorded, never from the agent. */
+export interface AsBuilt {
+  built: Built;
+  approvedAt?: string;
+  at: string;
+  calls: string[];
+  notDone: string[];
+  /** Requirements approved after this page was: it never showed them. */
+  added: string[];
+  /** prd.md has changed since the approval: which of its texts this page shows. */
+  edited?: 'approved' | 'current';
+}
 export const KIND_INTRO = { flow: 'Follow the arrows from the top.', states: 'Each box is a state, each arrow a way to move between them.', system: 'The parts involved, and what talks to what.' } as const;
 
 const STYLE = `
@@ -89,7 +112,9 @@ details p{padding:0 18px 10px;font-size:14.5px;max-width:78ch}details p.li{paddi
 .plainb{border:1px solid var(--line);background:none;border-radius:5px;padding:5px 12px;font-size:14px;cursor:pointer;justify-self:start}.plainb:hover{border-color:var(--ink)}.opts .plainb{margin-top:10px}
 .chosen{margin:6px 0 12px;font-size:17px;line-height:1.4}.rej{margin:0;padding:0;list-style:none;display:grid;gap:7px;font-size:14.5px}
 .rej li{display:grid;grid-template-columns:minmax(130px,220px) 1fr;gap:14px;border-top:1px solid var(--line);padding-top:7px}.rej s{text-decoration-color:var(--gone)}.rej span{color:var(--soft)}
-.list{list-style:none;margin:0;padding:0}.list li{display:grid;grid-template-columns:28px 1fr;gap:8px;padding:11px 18px;border-top:1px solid var(--line)}.list li:first-child{border-top:0}
+.list{list-style:none;margin:0;padding:0}.list li{display:grid;grid-template-columns:28px 1fr;gap:8px;padding:11px 18px;border-top:1px solid var(--line)}.list li:first-child{border-top:0}.list.in-sheet{border-top:1px solid var(--line)}
+.st{display:block;margin-top:5px;font-size:14px;font-weight:650;color:var(--new)}.st.changed{color:var(--chg)}.st.missing{color:var(--gone)}.st small{display:block;font-size:14px;font-weight:400;color:var(--soft)}.chosen+.st{margin:0 0 12px}
+svg .w{font-size:10px;font-weight:650;fill:var(--new)}.was-changed .w{fill:var(--chg)}.was-missing .w{fill:var(--gone)}.was-missing .box{fill:none;stroke:var(--gone);stroke-dasharray:3 4}
 .list small,.ba small{color:var(--soft);font-size:14px;display:block}pre{margin:0 18px 16px;overflow-x:auto;font:13px/1.5 var(--mono)}details details{margin:0 18px 14px;border:1px solid var(--line);border-radius:5px}.in{border-top:1px solid var(--line);margin:12px -18px -16px}
 aside{position:sticky;top:24px;display:grid;gap:14px;max-height:calc(100vh - 48px);overflow:auto}.panel{padding:16px 18px;display:grid;gap:10px}
 .panel h3{font-size:18px;line-height:1.25}.panel p,.kind{font-size:14px}.kind{color:var(--soft)}
@@ -141,7 +166,7 @@ all('[data-option]',function(o){
   o.appendChild(b)});
 var groups={};all('[data-option]',function(o){groups[o.dataset.option]=1});Object.keys(groups).forEach(function(g){choose(g,null)});
 $('copy').onclick=function(){
-  var text='revise: notes from the visual brief\\n'+notes.map(function(n){var c=n.el.dataset.covers;return'- '+n.el.dataset.where+', '+where(n.el)+(c?' ('+c+')':'')+': '+n.text}).join('\\n');
+  var text=d.body.dataset.reply+': notes from the visual brief\\n'+notes.map(function(n){var c=n.el.dataset.covers;return'- '+n.el.dataset.where+', '+where(n.el)+(c?' ('+c+')':'')+': '+n.text}).join('\\n');
   var out=$('out'),b=$('copy');out.value=text;out.hidden=false;
   function manual(){out.select();b.textContent='Select and copy below'}
   try{navigator.clipboard.writeText(text).then(function(){b.textContent='Copied'},manual)}catch(e){manual()}
@@ -202,25 +227,34 @@ export const block = (text: string, comments = false): string =>
 export interface Parts {
   items: Item[];
   /** Gives the next number, and the attributes the script reads. */
-  item: (where: string, title: string, covers?: string[], detail?: string, mark?: Mark) => { n: number; attrs: string };
+  item: (where: string, title: string, covers?: string[], detail?: string, mark?: Mark, expect?: boolean) => { n: number; attrs: string };
+  /** After the build: what happened to the item with this number, as a line under it. Empty before it. */
+  outcome: (n: number) => string;
   /** `about` false leaves out the list of what each box does, for a drawing the page explains elsewhere. */
-  drawing: (g: Graph, title: string, about?: boolean) => string;
+  drawing: (g: Graph, title: string, about?: boolean, expect?: boolean) => string;
   key: (g: Graph) => string;
   part: (title: string, sub: string, body: string) => string;
   listed: (title: string, sub: string, entries: { title: string; rest?: string }[]) => string;
 }
 
-export function pageParts(): Parts {
+export function pageParts(by?: Map<number, Outcome>): Parts {
   const items: Item[] = [];
   let drawn = 0;
-  const item = (where: string, title: string, covers: string[] = [], detail = '', mark?: Mark): { n: number; attrs: string } => {
+  const item = (where: string, title: string, covers: string[] = [], detail = '', mark?: Mark, expect = false): { n: number; attrs: string } => {
     const n = items.length + 1;
-    items.push({ n, where, title, covers });
+    items.push({ n, where, title, covers, ...(expect ? { expect: true as const } : {}) });
+    const was = by?.get(n);
+    if (was) detail = [outcomeText(was, title), detail].filter(Boolean).join(' ');
     const data: Record<string, string> = { n: String(n), where, title, covers: covers.join(', '), detail, mark: mark ? MARK_LABEL[mark] : '' };
     return { n, attrs: Object.entries(data).filter(([, x]) => x).map(([k, x]) => `data-${k}="${esc(x)}"`).join(' ') };
   };
 
-  const drawing = (g: Graph, title: string, explain = true): string => {
+  const outcome = (n: number) => {
+    const o = by?.get(n);
+    return o ? `<span class="st ${o.as}">${outcomeLabel(o, items[n - 1].title)}${o.now ? `: ${esc(o.now)}` : ''}${o.why ? `<small>${esc(o.why)}</small>` : ''}</span>` : '';
+  };
+
+  const drawing = (g: Graph, title: string, explain = true, expect = true): string => {
     const id = `d${++drawn}`;
     const at = layout(g);
     const marker = (name: string, color: string) => `<marker id="${id}-${name}" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--${color})"/></marker>`;
@@ -228,7 +262,11 @@ export function pageParts(): Parts {
     const labels = at.lines.filter((l) => l.label).map((l) => `<text class="el${l.arrow.removed ? ' gone' : ''}" x="${l.label![0]}" y="${l.label![1]}" text-anchor="middle">${esc(l.arrow.label!)}</text>`).join('');
     const about: { n: number; box: Box }[] = [];
     const boxes = g.boxes.map((b) => {
-      const it = item(title, b.label, b.covers, [b.note, b.detail].filter(Boolean).join('. '), b.mark);
+      const it = item(title, b.label, b.covers, [b.note, b.detail].filter(Boolean).join('. '), b.mark, expect && (!!b.mark || b.covers.length > 0));
+      // What was there already and still is needs no word about it.
+      const told = by?.get(it.n);
+      const was = told?.as === 'built' && !items[it.n - 1].expect ? undefined : told;
+      const said = was ? { built: 'built', changed: 'built differently', missing: 'not built' }[was.as] : '';
       about.push({ n: it.n, box: b });
       const [x, y, w] = [at.x(b), at.y(b), at.w(b)];
       const shape = b.question
@@ -239,13 +277,20 @@ export function pageParts(): Parts {
       const top = y + (BOX_H - height) / 2 + 13;
       const text = rows.map((r, i) => `<text class="t" x="${x + w / 2}" y="${top + i * 17}" text-anchor="middle">${esc(r)}</text>`).join('');
       const note = b.note ? `<text class="s" x="${x + w / 2}" y="${top + rows.length * 17 - 1}" text-anchor="middle">${esc(b.note)}</text>` : '';
-      return `<g class="press${b.mark ? ` ${b.mark}` : ''}" aria-label="${esc([`${it.n}`, b.label, b.note, b.mark ? MARK_LABEL[b.mark] : ''].filter(Boolean).join(', '))}" ${it.attrs}>${shape}<text class="i" x="${x + (b.question ? 20 : 6)}" y="${y + 12}">${it.n}</text>${text}${note}</g>`;
+      return `<g class="press${b.mark ? ` ${b.mark}` : ''}${was ? ` was-${was.as}` : ''}" aria-label="${esc([`${it.n}`, b.label, b.note, b.mark ? MARK_LABEL[b.mark] : '', said].filter(Boolean).join(', '))}" ${it.attrs}>${shape}<text class="i" x="${x + (b.question ? 20 : 6)}" y="${y + 12}">${it.n}</text>${said ? `<text class="w" x="${x + w - (b.question ? 20 : 6)}" y="${y + 12}" text-anchor="end">${said}</text>` : ''}${text}${note}</g>`;
     }).join('');
     const said = explain ? about.filter(({ box }) => box.detail) : [];
     const list = said.length ? `<details><summary>What each box does</summary><dl class="about">${said.map(({ n, box }) => `<div><dt class="num">${n}</dt><dd><b>${esc(box.label)}.</b> ${esc(box.detail!)}</dd></div>`).join('')}</dl></details>` : '';
+    // What the drawing takes away has no box, so it is named below it: after the build it is judged like the rest.
+    const name = (id: string) => g.boxes.find((b) => b.id === id)?.label ?? id;
+    const gone = g.arrows.filter((a) => a.removed).map((a) => {
+      const it = item(title, `${REMOVED}${name(a.from)} to ${name(a.to)}${a.label ? `, ${a.label}` : ''}`, [], '', undefined, expect);
+      return `<li><span class="num">${it.n}</span><span><span class="press" ${it.attrs}>${esc(items[it.n - 1].title)}</span>${outcome(it.n)}</span></li>`;
+    });
+    const goneList = gone.length ? `<ul class="list in-sheet">${gone.join('')}</ul>` : '';
     const width = Math.round(at.width);
     // Shrinks with the page down to a readable size, then scrolls sideways inside its own frame.
-    return `<figure><svg viewBox="0 0 ${width} ${Math.round(at.height)}" style="width:100%;max-width:${width}px;min-width:${Math.round(Math.min(width, Math.max(300, width * 0.78)))}px" role="group" aria-label="${esc(title)}"><defs>${marker('a', 'soft')}${marker('gone', 'gone')}</defs>${lines}${labels}${boxes}</svg></figure>${list}`;
+    return `<figure><svg viewBox="0 0 ${width} ${Math.round(at.height)}" style="width:100%;max-width:${width}px;min-width:${Math.round(Math.min(width, Math.max(300, width * 0.78)))}px" role="group" aria-label="${esc(title)}"><defs>${marker('a', 'soft')}${marker('gone', 'gone')}</defs>${lines}${labels}${boxes}</svg></figure>${goneList}${list}`;
   };
   const key = (g: Graph) => {
     const parts = [
@@ -265,24 +310,30 @@ export function pageParts(): Parts {
           })
           .join('')}</ul>`)
       : '';
-  return { items, item, drawing, key, part, listed };
+  return { items, item, outcome, drawing, key, part, listed };
 }
 
-/** The page, and everything on it that has a number. Call only with a visual that `parseVisual` found no problems in. */
-export function renderVisual(v: Visual, prdMd: string): { html: string; items: Item[] } {
-  const { items, item, drawing, key, part, listed } = pageParts();
+/**
+ * The page, and everything on it that has a number. Call only with a visual that `parseVisual` found no problems in.
+ * With `after`, the same page says what was built of it: every number stays what it was when the user approved it.
+ */
+export function renderVisual(v: Visual, prdMd: string, after?: AsBuilt): { html: string; items: Item[] } {
+  const { items, item, outcome, drawing, key, part, listed } = pageParts(after?.built.by);
 
   const changes = part('What changes', 'What is there today, and what it becomes.', `<div class="sheet ba"><div>Today</div><div>After this plan</div>${v.changes
     .map((c) => {
-      const it = item('What changes', c.after, c.covers, `Today: ${c.before}`);
-      return `<div>${esc(c.before)}</div><div><span class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(c.after)}</span></div>`;
+      const it = item('What changes', c.after, c.covers, `Today: ${c.before}`, undefined, true);
+      return `<div>${esc(c.before)}</div><div><span class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(c.after)}</span>${outcome(it.n)}</div>`;
     })
     .join('')}</div>`);
 
-  const open = v.open.map((o, i) => part(`To decide: ${o.question}`, o.intro ?? 'The recommended option is what gets built unless you pick another.', `<div class="opts">${o.options
+  const asked = after ? 'Decided' : 'To decide';
+  const open = v.open.map((o, i) => part(`${asked}: ${o.question}`, o.intro ?? (after ? 'Your approval settled it.' : 'The recommended option is what gets built unless you pick another.'), `<div class="opts">${o.options
     .map((x) => {
-      const it = item(`To decide: ${o.question}`, x.label, o.covers, x.why);
-      return `<section class="sheet" data-option="${i}"${x.recommended ? ' data-rec="1"' : ''}>${x.recommended ? '<span class="rec">Recommended</span>' : ''}<h3 class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(x.label)}</h3><p class="why">${esc(x.why)}</p>${x.drawing ? `<div class="drawn">${drawing(x.drawing, x.label)}</div>` : ''}</section>`;
+      const it = item(`${asked}: ${o.question}`, x.label, o.covers, x.why, undefined, x.recommended);
+      // The recommended option is the one the approval accepted; after the build there is nothing left to pick.
+      const pick = after ? '' : ` data-option="${i}"${x.recommended ? ' data-rec="1"' : ''}`;
+      return `<section class="sheet"${pick}>${x.recommended ? `<span class="rec">${after ? 'Approved' : 'Recommended'}</span>` : ''}<h3 class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(x.label)}</h3><p class="why">${esc(x.why)}</p>${outcome(it.n)}${x.drawing ? `<div class="drawn">${drawing(x.drawing, x.label, true, false)}</div>` : ''}</section>`;
     })
     .join('')}</div>`)).join('');
 
@@ -291,9 +342,9 @@ export function renderVisual(v: Visual, prdMd: string): { html: string; items: I
   const choices = v.choices.length
     ? part('The choices behind it', 'What was picked, and what lost.', `<div class="dec">${v.choices
         .map((c) => {
-          const it = item('The choices behind it', c.question, c.covers, c.picked);
+          const it = item('The choices behind it', c.question, c.covers, c.picked, undefined, true);
           const lost = c.lost.length ? `<ul class="rej">${c.lost.map((l) => `<li><s>${esc(l.option)}</s><span>${esc(l.because)}</span></li>`).join('')}</ul>` : '';
-          return `<div class="sheet"><h3 class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(c.question)}</h3><p class="chosen">${esc(c.picked)}</p>${lost}</div>`;
+          return `<div class="sheet"><h3 class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(c.question)}</h3><p class="chosen">${esc(c.picked)}</p>${outcome(it.n)}${lost}</div>`;
         })
         .join('')}</div>`)
     : '';
@@ -316,12 +367,31 @@ export function renderVisual(v: Visual, prdMd: string): { html: string; items: I
     }),
   ].join('');
 
-  const body = [changes, open, drawings, choices, assumed, out, part('The full text', 'Word for word from the PRD, which stays the source of truth.', `<div class="sheet">${full}</div>`)];
-  return { html: pageShell(v.title, v.outcome, body), items };
+  // Numbered after everything the user approved, and shown first.
+  const result = after
+    ? [
+        part('What was built', after.built.summary, (() => {
+          const off = items.filter((i) => ['changed', 'missing'].includes(after.built.by.get(i.n)?.as ?? ''));
+          return off.length
+            ? `<ul class="sheet list">${off.map((i) => `<li><span class="num">${i.n}</span><span>${esc(i.title)}${outcome(i.n)}</span></li>`).join('')}</ul>`
+            : '<p>Everything numbered below that this plan set out to do was built as planned.</p>';
+        })()),
+        listed('Not done', 'What cairn recorded as unfinished.', after.notDone.map((title) => ({ title }))),
+        listed('Added after you approved this page', 'In the PRD now, and not drawn below.', after.added.map((title) => ({ title }))),
+        listed('Calls made for you', 'Choices the run made alone, with why.', after.calls.map((title) => ({ title }))),
+        `<p class="sub">${esc(`${after.approvedAt ? `Approved ${after.approvedAt}. ` : ''}Updated once after the build, ${after.at}. Below is the page you approved, with what became of each part.${after.edited === 'approved' ? ' prd.md was edited later: it has the current text.' : after.edited ? ' prd.md was edited later, and the text below is the edited one.' : ''}`)}</p>`,
+      ]
+    : [];
+
+  const body = [...result, changes, open, drawings, choices, assumed, out, part('The full text', 'Word for word from the PRD, which stays the source of truth.', `<div class="sheet">${full}</div>`)];
+  return { html: pageShell(v.title, v.outcome, body, after ? 'send back' : 'revise'), items };
 }
 
-/** The whole file around a page's sections: styles, the notes panel, and a policy that allows only this script. */
-export function pageShell(title: string, lead: string, body: string[]): string {
+/**
+ * The whole file around a page's sections: styles, the notes panel, and a policy that allows only this script. `reply`
+ * starts the message made from the notes: the word cairn reads it by.
+ */
+export function pageShell(title: string, lead: string, body: string[], reply: 'revise' | 'send back' = 'revise'): string {
   const csp = `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash}'; base-uri 'none'; form-action 'none'`;
   return `<!DOCTYPE html>
 <html lang="en">
@@ -330,9 +400,10 @@ export function pageShell(title: string, lead: string, body: string[]): string {
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
+<meta name="claude:search" content="A plan for software work drawn as one page: what changes, how it flows, the choices made and the full requirements. Every part has a number, so a reader can comment on it.">
 <style>${STYLE}</style>
 </head>
-<body>
+<body data-reply="${reply}">
 <div class="wrap">
 <main>
 <header><h1>${esc(title)}</h1><p class="lead">${esc(lead)}</p></header>

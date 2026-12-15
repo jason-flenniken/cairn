@@ -55,6 +55,8 @@ export interface MilestoneRecord {
   page?: { at: string; brief: string; html: string; summary: boolean };
   /** Where the approved page is on the run's branch. A brief approved again replaces it there. */
   keptPage?: string;
+  /** The page's private copy on claude.ai, and the hash of the file it was made from. */
+  copy?: { url: string; html: string };
   /** Choices the milestone session made past a limit (`--call`), each with why. Not part of what the approval covers. */
   calls?: { at: string; what: string; why: string }[];
 }

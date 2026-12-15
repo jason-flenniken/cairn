@@ -72,6 +72,7 @@ export async function approvalCard($: EngineInterface, ui: Ui, slug: string, rea
         ? <Text bold color="yellow">{`Waiting on you: ${ready.kind} approval`}</Text>
         : <Button key="approval" plain onPress={() => act($, () => viewPress($))}><Text bold color="yellow">{`Waiting on you: ${ready.kind} approval`}</Text></Button>}
       {!isInline && ready.page !== undefined && <Text key="page" wrap="wrap">{`Visual brief, to open in a browser: ${clean(ready.page)}`}</Text>}
+      {!isInline && ready.copy !== undefined && <Text key="copy" wrap="wrap">{`Private copy: ${clean(ready.copy)}`}</Text>}
       {!isInline && <Markdown key="summary" text={ready.summary} />}
       <Box key="approval:buttons" flexDirection="row" gap={1}>
         {!isInline && (

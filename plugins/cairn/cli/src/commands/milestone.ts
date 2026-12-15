@@ -21,12 +21,13 @@ import { cmdDecide, cmdNew } from './plans.ts';
 import { readSession, toolPhrase, type Attempt, type SessionView } from '../sessions.ts';
 import { hostFor, hostNamed, sh, type Card } from '../host.ts';
 import { workDir } from './brief.ts';
+import { copyStanding, copyUrl } from './visual.ts';
 import { currentPage, drawPage, dropPage, keepPage, summaryFile, ticketsFile, writeTickets } from './milestone-page.ts';
 import { approvePrdByBrief, cmdAdvance } from './stages.ts';
 import { listPlans } from './status.ts';
 
 const USAGE = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished [--proofs | --no-proofs] [--summary] [--slug <slug>]
-  | page [<slug>] [--summary | --no-summary]
+  | page [<slug>] [--summary | --no-summary | --link <url>]
   | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | launch <plan> [--run <slug>] [--call "…"] | wait [<slug>] [--timeout <sec>] | land <plan> [--run <slug>]
   | open <plan> [--run <slug>] | feed <log file> (stdin)
   | hold <plan> --why "…" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
@@ -110,7 +111,7 @@ export function cmdMilestone(ctx: Ctx, sub: string | undefined, arg: string | un
       // It only reads, and lists every plan of the repo twice: each git question is asked once.
       return readingOnce(() => {
         const r = load(ctx, arg);
-        return { message: (opts.full ? fullText : briefText)(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: undefined, pagePath: currentPage(ctx, r) ?? null, ...statusView(ctx, r) } };
+        return { message: (opts.full ? fullText : briefText)(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: undefined, pagePath: currentPage(ctx, r) ?? null, ...copyOf(ctx, r), ...statusView(ctx, r) } };
       });
     }
     case 'page':
@@ -158,12 +159,14 @@ function create(ctx: Ctx, opts: Opts): Result {
 
   const prev = readText(fileOf(ctx, slug));
   let keptPage: string | undefined;
+  let copy: MilestoneRecord['copy'];
   if (prev !== undefined) {
     const old = JSON.parse(prev) as MilestoneRecord;
     const seen = stageOf(ctx, old);
     const started = old.plans.filter((p) => seen(p.slug)).map((p) => p.slug);
     if (started.length) throw new Refusal(`the ${old.milestone} run has plans under way: ${started.join(', ')}`, ['finish the run (cairn milestone status), or pass --slug <another slug> for a new one']);
     keptPage = old.keptPage;
+    copy = old.copy;
   }
 
   // Work an open plan already holds stays that plan's.
@@ -196,6 +199,7 @@ function create(ctx: Ctx, opts: Opts): Result {
     landed: [],
     ...(opts.summary ? { summary: true } : {}),
     ...(keptPage ? { keptPage } : {}),
+    ...(copy ? { copy } : {}),
   };
   const drawn = firstPage(ctx, r);
   save(ctx, r);
@@ -207,12 +211,12 @@ function create(ctx: Ctx, opts: Opts): Result {
           '',
           `Page, with every ticket in full: ${drawn.page}`,
           `The same as text: cairn milestone status ${slug} --full`,
-          ...(r.summary ? [`The user asked for a written summary: have the visual-writer agent write ${summaryFile(ctx, slug)} from ${ticketsFile(ctx, slug)}, then run cairn milestone page ${slug}.`] : []),
+          ...(r.summary ? [`The user asked for a written summary: have the visual-writer agent write ${summaryFile(ctx, slug)} from ${ticketsFile(ctx, slug)}, then run cairn milestone page ${slug}.`] : copyLine(ctx, r)),
           '',
           `Show the user this and the page. It is the one approval of the run. ${human}`,
         ].join('\n')
       : `${fullText(r)}\n\nThe page could not be drawn (${drawn.problem}), so this text is what the user approves from: show them all of it. It is the one approval of the run. ${human}`,
-    data: { slug, branch: r.branch, base, plans, out, page: 'page' in drawn ? drawn.page : null, ...(r.summary ? { summary: summaryFile(ctx, slug), tickets: ticketsFile(ctx, slug) } : {}) },
+    data: { slug, branch: r.branch, base, plans, out, page: 'page' in drawn ? drawn.page : null, ...copyOf(ctx, r), ...(r.summary ? { summary: summaryFile(ctx, slug), tickets: ticketsFile(ctx, slug) } : {}) },
   };
 }
 
@@ -228,9 +232,28 @@ function firstPage(ctx: Ctx, r: MilestoneRecord): { page: string } | { problem: 
   }
 }
 
+/** The page's private copy, when the repo keeps one: where it is, and whether it is missing or older than the page. */
+const copyOf = (ctx: Ctx, r: MilestoneRecord) => {
+  const privateCopy = copyStanding(loadConfig(ctx.top, ctx.mainRoot), currentPage(ctx, r), r.copy);
+  return privateCopy ? { privateCopy } : {};
+};
+const copyLine = (ctx: Ctx, r: MilestoneRecord): string[] => {
+  const c = copyOf(ctx, r).privateCopy;
+  return c?.due ? [`This repo keeps a private copy on claude.ai: follow ${c.guide}, then run cairn milestone page ${r.slug} --link <url>.`] : [];
+};
+
 /** Draws the brief's page again, with the agent's summary when the user asked for one, and lists what each number on it stands for. */
 function page(ctx: Ctx, arg: string | undefined, opts: Opts): Result {
   const r = load(ctx, arg);
+  if (opts.link !== undefined) {
+    const url = copyUrl(typeof opts.link === 'string' ? opts.link : undefined, loadConfig(ctx.top, ctx.mainRoot));
+    const html = r.page?.html;
+    if (!currentPage(ctx, r) || !html) throw new Refusal('the page does not show this brief, so it has no copy', [`cairn milestone page ${r.slug}`]);
+    change(ctx, r.slug, (fresh) => {
+      fresh.copy = { url, html };
+    });
+    return { message: `Recorded the private copy: ${url}`, data: { slug: r.slug, url } };
+  }
   if (opts.summary && opts['no-summary']) throw new CliError('use --summary or --no-summary, not both');
   if (approved(r)) throw new Refusal(`the ${r.milestone} brief is approved, and its page stays as it was then`, [r.keptPage ? `it is on ${r.branch}: ${r.keptPage}` : `its text: cairn milestone status ${r.slug} --full`]);
   if (opts.summary) r.summary = true;
@@ -245,7 +268,7 @@ function page(ctx: Ctx, arg: string | undefined, opts: Opts): Result {
   });
   const path = currentPage(ctx, r)!;
   const lines = items.map((i) => `  ${i.n}. ${i.title} (${i.where})`);
-  return { message: [`Drew the ${r.milestone} brief${summary ? ' with its summary' : ''}: ${path}`, ...lines].join('\n'), data: { slug: r.slug, page: path, summary: !!summary, items } };
+  return { message: [`Drew the ${r.milestone} brief${summary ? ' with its summary' : ''}: ${path}`, ...lines, ...copyLine(ctx, r)].join('\n'), data: { slug: r.slug, page: path, summary: !!summary, items, ...copyOf(ctx, r) } };
 }
 
 /** The one approval of a run. It takes the proof a PRD approval takes, and makes the milestone branch. */
@@ -838,6 +861,7 @@ function pullRequest(ctx: Ctx, arg: string | undefined): Result {
     // No closing word: each plan's own pull request closes its tickets, and Linear keeps a ticket open while any pull
     // request that says it closes it is still open.
     ...(keys.length ? [`Tickets in the landed plans: ${keys.join(', ')}`] : []),
+    ...(r.keptPage ? ['', `The brief as approved: \`${r.keptPage}\` (open it in a browser)`] : []),
   ].join('\n');
   const title = `${r.milestone}${held.length ? ` (${r.landed.length} of ${r.plans.length} plans)` : ''}`;
   const draft = held.length > 0;

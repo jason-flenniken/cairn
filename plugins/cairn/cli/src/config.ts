@@ -16,8 +16,8 @@ export function configWarning(root: string): string | undefined {
 
 /**
  * Config from the first of the given roots that has one (plan worktree, then main); `.cairn` before legacy `.sdlc`
- * within a root. `base` and `linear.workspace` say where the repo's work goes, not how a plan is built, so a plan
- * started before they were set takes them from the next root that has them.
+ * within a root. `base`, `linear.workspace` and `visual` say where the repo's work goes, not how a plan is built,
+ * so a plan started before they were set takes them from the next root that has them.
  */
 export function loadConfig(...roots: (string | undefined)[]): Config {
   let cfg: Config | undefined;
@@ -35,6 +35,7 @@ export function loadConfig(...roots: (string | undefined)[]): Config {
       // It only fills in what the first one leaves out: a broken one here stops nothing.
     }
     if (cfg.base === undefined && more?.base !== undefined) cfg.base = more.base;
+    if (cfg.visual === undefined && more?.visual !== undefined) cfg.visual = more.visual;
     if (cfg.linear && typeof cfg.linear === 'object' && cfg.linear.workspace === undefined && more?.linear?.workspace !== undefined) cfg.linear = { ...cfg.linear, workspace: more.linear.workspace };
   }
   return cfg ?? { ...DEFAULTS };

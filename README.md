@@ -268,7 +268,17 @@ Everything on the page has a number, so you can answer in the chat ("12: this sh
 
 The drawings come from a short data file, and the `cairn` CLI does the drawing. It refuses a page that leaves out a requirement, names one the PRD doesn't have, or no longer matches the PRD. The page works offline, loads nothing, and shows everything even where scripts are blocked. It stays in the plan folder with the PRD.
 
-**Cost and limits.** One more Sonnet agent, plus a codebase researcher on a plan built from tickets, so a few more minutes before the approval. The CLI can check that each requirement is on the page, not that a drawing is right: the PRD stays the source of truth. Plans in a milestone run don't have one of their own: the run has [a page for its brief](#a-whole-milestone-at-once).
+**After the build,** the page is updated once to show what was really built. Each part you approved is marked as built as planned, built differently (and why) or not built. The calls cairn made for you and anything not done are listed at the top, from cairn's own records. The updated page is in the pull request with the rest of the plan folder, and the record and the changelog link to it.
+
+**Reading it on another device.** The page is a file on the machine cairn runs on. To also get a private copy on claude.ai, add this to `.cairn/config.json`:
+
+```json
+"visual": { "publish": "claude" }
+```
+
+cairn then gives you a link at the approval, and updates the same page when the plan changes and once after the build. Milestone pages get one too. It's off by default because it sends what the plan says to claude.ai. Only you can open the copy, signed in to the same Claude account Claude Code uses, and cairn never shares it. You may be asked to allow the publishing tool the first time. A plan keeps the setting it started with, so to stop it for a plan that is already running, take it out of the config in that plan's worktree too.
+
+**Cost and limits.** One more Sonnet agent before the approval and one after the build, plus a codebase researcher on a plan built from tickets, so a few more minutes before the approval. The CLI can check that each requirement is on the page, not that a drawing is right: the PRD stays the source of truth. Plans in a milestone run don't have one of their own: the run has [a page for its brief](#a-whole-milestone-at-once).
 
 ## Proofs
 
@@ -701,6 +711,7 @@ Each repo has `.cairn/config.json`, which cairn creates the first time:
 | `maxParallel` | How many tasks run at once (default 3). A task in review does not count, and a fix round after review is never held back, so the cap can briefly be exceeded by the tasks returning from review. |
 | `defaultLevel` | The level `/cairn:new` picks first: `mvp`, `standard` or `polished` (default standard). |
 | `resumeFreshAfterMinutes` | How long a pause counts as recent before resume suggests a fresh session (default 60). |
+| `visual` | `{ "publish": "claude" }` keeps a private copy of each [visual brief](#the-visual-brief) and milestone page on claude.ai. Off unless set. |
 | `milestone` | For milestone runs: `{ "maxPlans": 2, "budgetUsd": 15 }`. `maxPlans` is how many plans build at once (default 2); `budgetUsd` is the spending cap of each plan's background session (default 15). |
 | `fixMaxFiles` | How many files a bug fix may touch before cairn suggests a full plan (default 8). |
 | `reproTimeoutMinutes` | How long a bug repro may run (default 10). |

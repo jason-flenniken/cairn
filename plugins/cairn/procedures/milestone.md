@@ -39,7 +39,7 @@ When it refuses because tickets are not specced, or wait on each other in a loop
 
 Show the user the short brief as printed, then:
 - **Needed from you:** what the tickets need that only the user can supply (an account, a key, a device), and which plan needs it. Read the tickets for it; with a summary, use its list. Say "nothing" when there is nothing.
-- **The page:** its full path, and that it holds every ticket in full. The tickets are what they approve. Say that replying "show the full text" prints it all here instead, for when the page does not open.
+- **The page:** its full path, its private copy's link when the repo keeps one (when a command says the copy is missing or out of date, follow `references/visual-copy.md` before you show the brief), and that it holds every ticket in full. The tickets are what they approve. Say that replying "show the full text" prints it all here instead, for when the page does not open.
 
 When they reply "show the full text", run `cairn milestone status <slug> --full`, show everything it prints, and ask again. When `new` says the page could not be drawn, it prints the full text itself: show all of it.
 

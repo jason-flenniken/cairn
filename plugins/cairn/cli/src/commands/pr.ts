@@ -14,6 +14,7 @@ import { changesSince } from './merge.ts';
 import { proofProblems } from './prove.ts';
 import { trackPlan } from './settle.ts';
 import { prdEditedSinceApproval } from './stages.ts';
+import { approvedPage, copyStanding, refreshAfter, VISUAL_PAGE } from './visual.ts';
 
 /**
  * What the pull request says about a hands-off run. The CLI works it out from what it recorded (test runs, proofs,
@@ -120,6 +121,7 @@ export function prBody(pc: PlanCtx, s: State): { title: string; body: string; re
     ...(after.length ? [`**Merge after:** ${after.join('; ')}`, ''] : []),
     r.draft ? 'This is a draft because something above is not done. Merge it as it is, or send it back with notes.' : 'Everything the PRD asked for is done and green. Merging is your sign-off.',
     '',
+    ...(approvedPage(pc, s) ? [`Visual brief${s.visual?.built ? ', updated to what was built' : ', as approved'}: \`${VISUAL_PAGE}\` in the plan folder (open it in a browser)${s.visual?.copy ? ` · private copy, for the person who ran this: ${s.visual.copy.url}` : ''}`, ''] : []),
     `Plan: \`${s.slug}\` · record: \`RECORD.md\` in the plan folder`,
     ...(closes.length ? ['', ...closes] : []),
   ].join('\n');
@@ -170,6 +172,7 @@ export function cmdPr(ctx: Ctx, action: string | undefined, opts: Opts, what?: s
   if (!['ship', 'learn', 'closed'].includes(s0.stage)) throw new Refusal(`the pull request opens at ship; the plan is in ${s0.stage}`, ['cairn next']);
   const record = fastLane(s0) ? [] : recordProblems(pc);
   if (record.length) throw new Refusal(record.join('; '), ['write RECORD.md from templates/record.md']);
+  refreshAfter(pc);
   const pushed = gitTry(['push', '-u', 'origin', s0.branch], wt);
   if (!pushed.ok) throw new Refusal(`could not push ${s0.branch}: ${pushed.out}`, ['check the remote and credentials, then run cairn pr open again']);
   const head = git(['rev-parse', 'HEAD'], wt);
@@ -203,9 +206,10 @@ export function cmdPr(ctx: Ctx, action: string | undefined, opts: Opts, what?: s
     trackPlan(ctx, s);
     log(s, s0.pullRequest ? 'pull request updated' : 'pull request opened', `${report.draft ? 'draft' : 'ready'}: ${url}`);
     const state = report.draft ? `a draft: ${report.notDone.length} not done` : 'ready to merge';
+    const copy = s.stage === 'ship' ? undefined : copyStanding(pc.cfg, approvedPage(pc, s), s.visual?.copy);
     return {
-      message: `Pull request ${s0.pullRequest ? 'updated' : 'opened'} (${state}): ${url}\nThe user merging it is the sign-off.${s.stage === 'ship' ? ' Next: cairn advance, then finish the record and close (procedures/learn.md).' : ' End the turn with the link.'}`,
-      data: { url, head, ...report },
+      message: `Pull request ${s0.pullRequest ? 'updated' : 'opened'} (${state}): ${url}\nThe user merging it is the sign-off.${s.stage === 'ship' ? ' Next: cairn advance, then finish the record and close (procedures/learn.md).' : `${copy?.due ? ` The visual brief's private copy is out of date: follow ${copy.guide}.` : ''} End the turn with the link.`}`,
+      data: { url, head, ...report, ...(copy ? { copy } : {}) },
     };
   });
 }

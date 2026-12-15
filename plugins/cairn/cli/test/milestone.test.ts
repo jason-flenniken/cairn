@@ -211,6 +211,24 @@ test('milestone page: the summary is checked, its notes can be looked up, and it
   ok(repo, 'milestone', 'page');
 });
 
+test('milestone page: the private copy is asked for only where the repo keeps one, and never touches the approval', () => {
+  const cfg = join(repo, '.cairn/config.json');
+  const was = readFileSync(cfg, 'utf8');
+  const hash = briefHash(record());
+  refused(repo, /does not keep copies/, 'milestone', 'page', '--link', 'https://claude.ai/artifact/abc');
+  writeFileSync(cfg, JSON.stringify({ ...JSON.parse(was), visual: { publish: 'claude' } }));
+  try {
+    assert.match(ok(repo, 'milestone', 'page').message, /keeps a private copy on claude\.ai: follow .*visual-copy\.md, then run cairn milestone page m1-payments --link <url>/);
+    ok(repo, 'milestone', 'page', '--link', 'https://claude.ai/artifact/abc');
+    const copy = (ok(repo, 'milestone', 'status').data as { privateCopy: { url: string; due: boolean } }).privateCopy;
+    assert.deepEqual([copy.url, copy.due], ['https://claude.ai/artifact/abc', false]);
+    assert.doesNotMatch(ok(repo, 'milestone', 'page').message, /keeps a private copy/, 'the page did not change');
+    assert.equal(briefHash(record()), hash);
+  } finally {
+    writeFileSync(cfg, was);
+  }
+});
+
 test('milestone approve: only with proof from the user; start is refused until then', () => {
   refused(repo, /brief is not approved yet/, 'milestone', 'start', 'sav-100-checkout');
   refused(repo, /no proof that one did/, 'milestone', 'approve');

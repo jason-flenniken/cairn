@@ -7261,7 +7261,7 @@ var require_public_api = __commonJS({
       }
       return doc;
     }
-    function parse8(src, reviver, options) {
+    function parse9(src, reviver, options) {
       let _reviver = void 0;
       if (typeof reviver === "function") {
         _reviver = reviver;
@@ -7302,7 +7302,7 @@ var require_public_api = __commonJS({
         return value.toString(options);
       return new Document.Document(value, _replacer, options).toString(options);
     }
-    exports.parse = parse8;
+    exports.parse = parse9;
     exports.parseAllDocuments = parseAllDocuments;
     exports.parseDocument = parseDocument;
     exports.stringify = stringify;
@@ -7427,6 +7427,11 @@ function writeAtomic(p, s) {
     throw e;
   }
 }
+var localDay = (iso) => {
+  const d = new Date(iso);
+  const p = (n2) => String(n2).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
 var hashText = (s) => createHash("sha256").update(s).digest("hex").slice(0, 16);
 var SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 function pluginRoot() {
@@ -7564,6 +7569,13 @@ function gitIndexed(args, cwd) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, INDEX_LOCK_PAUSE_MS);
     }
   }
+}
+function fileVersions(cwd, path) {
+  const shas = gitTry(["log", "--format=%H", "--", path], cwd);
+  return (shas.ok ? shas.out.split("\n").filter(Boolean) : []).flatMap((sha) => {
+    const r = run(["show", `${sha}:${path}`], cwd);
+    return r.status === 0 ? [r.stdout] : [];
+  });
 }
 function commitPath(cwd, path, message) {
   gitIndexed(["add", "-A", "--", path, ...scratch(path)], cwd);
@@ -7819,6 +7831,7 @@ function loadConfig(...roots) {
     } catch {
     }
     if (cfg.base === void 0 && more?.base !== void 0) cfg.base = more.base;
+    if (cfg.visual === void 0 && more?.visual !== void 0) cfg.visual = more.visual;
     if (cfg.linear && typeof cfg.linear === "object" && cfg.linear.workspace === void 0 && more?.linear?.workspace !== void 0) cfg.linear = { ...cfg.linear, workspace: more.linear.workspace };
   }
   return cfg ?? { ...DEFAULTS };
@@ -8693,22 +8706,22 @@ function template(name) {
 
 // plugins/cairn/cli/src/commands/plans.ts
 import { existsSync as existsSync16, readFileSync as readFileSync9 } from "node:fs";
-import { join as join22, resolve as resolve2 } from "node:path";
+import { join as join23, resolve as resolve2 } from "node:path";
 
 // plugins/cairn/cli/src/commands/memory.ts
-import { join as join21 } from "node:path";
+import { join as join22 } from "node:path";
 
 // plugins/cairn/cli/src/memory.ts
 import { existsSync as existsSync14 } from "node:fs";
-import { basename as basename5, join as join20, posix as posix2 } from "node:path";
+import { basename as basename5, join as join21, posix as posix2 } from "node:path";
 
 // plugins/cairn/cli/src/commands/records.ts
 import { existsSync as existsSync13, readdirSync as readdirSync7 } from "node:fs";
-import { basename as basename4, dirname as dirname4, join as join19 } from "node:path";
+import { basename as basename4, dirname as dirname4, join as join20 } from "node:path";
 
 // plugins/cairn/cli/src/commands/status.ts
 import { existsSync as existsSync12, readFileSync as readFileSync8 } from "node:fs";
-import { join as join18, relative as relative3 } from "node:path";
+import { join as join19, relative as relative3 } from "node:path";
 
 // plugins/cairn/cli/src/usage.ts
 import { existsSync as existsSync3, mkdirSync as mkdirSync3, readdirSync as readdirSync2, readFileSync as readFileSync5, renameSync as renameSync3 } from "node:fs";
@@ -10499,20 +10512,20 @@ function coveredParents(l, cfg, taken, shipped) {
 function pending(ctx, opts = {}) {
   const pc = planCtx(ctx);
   const pre = loadState(pc.plan.dir);
-  const link = linkOf(pre);
+  const link2 = linkOf(pre);
   const stale = (w) => w.kind === "status" && !w.sentAt && !w.dropped && !claimedNow(w);
-  const s = link.outbox.some(stale) && finishedOnGitHub(ctx, pre) ? mutate(pc, void 0, (x) => {
+  const s = link2.outbox.some(stale) && finishedOnGitHub(ctx, pre) ? mutate(pc, void 0, (x) => {
     for (const w of linkOf(x).outbox) if (stale(w)) w.dropped = { at: now(), note: "the pull request is merged or closed: cairn linear settle sets the status" };
     return x;
   }) : pre;
-  const probe = [...link.issues, ...link.known][0]?.key;
+  const probe = [...link2.issues, ...link2.known][0]?.key;
   if (opts.claim && unsent(linkOf(s)).some((w) => !w.needsApproval && !claimedNow(w))) {
     if (typeof opts.workspace !== "string")
       throw new Refusal("say which Linear workspace the tools are signed in to, so updates never go to the wrong one", [
-        `read ${probe ?? `any issue of team ${link.team}`} with get_issue and take the workspace from its link (https://linear.app/<workspace>/\u2026)`,
+        `read ${probe ?? `any issue of team ${link2.team}`} with get_issue and take the workspace from its link (https://linear.app/<workspace>/\u2026)`,
         "then run cairn linear pending --claim --workspace <workspace>"
       ]);
-    requireWorkspace(linearConfig(pc.cfg), [...link.issues, ...link.known].map((i) => i.url), opts.workspace);
+    requireWorkspace(linearConfig(pc.cfg), [...link2.issues, ...link2.known].map((i) => i.url), opts.workspace);
   }
   const list4 = opts.claim ? mutate(pc, void 0, (x) => {
     const at = Date.now();
@@ -11932,10 +11945,11 @@ function cmdTrace(ctx, spec, opts) {
 
 // plugins/cairn/cli/src/commands/stages.ts
 import { existsSync as existsSync11 } from "node:fs";
-import { join as join17 } from "node:path";
+import { join as join18 } from "node:path";
 
 // plugins/cairn/cli/src/commands/visual.ts
-import { existsSync as existsSync8 } from "node:fs";
+import { existsSync as existsSync10 } from "node:fs";
+import { join as join17 } from "node:path";
 
 // plugins/cairn/cli/src/visual.ts
 var import_yaml2 = __toESM(require_dist(), 1);
@@ -12101,14 +12115,19 @@ function requirementIds(prdMd) {
 }
 function parseVisual(yaml, prdMd) {
   const r = new Reader();
+  const drift = [];
+  const differs = (problem) => {
+    drift.push(problem);
+    r.problems.push(problem);
+  };
   const empty2 = { title: "", outcome: "", changes: [], drawings: [], choices: [], open: [] };
   let doc;
   try {
     doc = (0, import_yaml2.parse)(yaml);
   } catch (e) {
-    return { visual: empty2, problems: [`visual.yaml does not parse: ${e.message.split("\n")[0]}`] };
+    return { visual: empty2, drift, problems: [`visual.yaml does not parse: ${e.message.split("\n")[0]}`] };
   }
-  if (!isRaw(doc)) return { visual: empty2, problems: ["visual.yaml must hold title, outcome, changes and drawings"] };
+  if (!isRaw(doc)) return { visual: empty2, drift, problems: ["visual.yaml must hold title, outcome, changes and drawings"] };
   r.keys(doc, ["title", "outcome", "changes", "drawings", "choices", "open"], "visual.yaml");
   const visual = {
     title: r.text(doc, "title", "visual.yaml", 80),
@@ -12145,7 +12164,7 @@ function parseVisual(yaml, prdMd) {
       const picked = options.filter((x) => x.recommended);
       if (picked.length !== 1) r.problems.push(`${at}: mark exactly one option \`recommended: true\`: it is what gets built unless the user picks another`);
       else if (!loose(prdMd).includes(loose(picked[0].label)))
-        r.problems.push(`${at}: prd.md does not say "${picked[0].label}", so approving it would not settle the question. Add \`- Assumed: ${question} -> ${picked[0].label}. <why it is easy to undo>\` under ## Assumptions, or use the PRD's words for the option`);
+        differs(`${at}: prd.md does not say "${picked[0].label}", so approving it would not settle the question. Add \`- Assumed: ${question} -> ${picked[0].label}. <why it is easy to undo>\` under ## Assumptions, or use the PRD's words for the option`);
       return { question, intro: r.maybe(c, "intro", at, 200), covers: r.covers(c, at), options };
     })
   };
@@ -12153,10 +12172,10 @@ function parseVisual(yaml, prdMd) {
   if (!visual.drawings.length) r.problems.push("`drawings` is empty: draw at least how it fits the system");
   const known = requirementIds(prdMd);
   const missing = known.filter((id) => !r.used.has(id));
-  if (missing.length) r.problems.push(`${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} in prd.md and nowhere on the page: add ${missing.length === 1 ? "it" : "them"} to the \`covers\` of a change, a box or a choice that shows ${missing.length === 1 ? "it" : "them"}`);
+  if (missing.length) differs(`${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} in prd.md and nowhere on the page: add ${missing.length === 1 ? "it" : "them"} to the \`covers\` of a change, a box or a choice that shows ${missing.length === 1 ? "it" : "them"}`);
   const unknown = [...r.used].filter((id) => !known.includes(id));
-  if (unknown.length) r.problems.push(`${unknown.join(", ")} ${unknown.length === 1 ? "is" : "are"} on the page and not in prd.md's Requirements: \`covers\` takes only those ids (FR-, not NFR-)`);
-  return { visual, problems: r.problems };
+  if (unknown.length) differs(`${unknown.join(", ")} ${unknown.length === 1 ? "is" : "are"} on the page and not in prd.md's Requirements: \`covers\` takes only those ids (FR-, not NFR-)`);
+  return { visual, problems: r.problems, drift };
 }
 var MAX_PER_PLAN = 3;
 var MAX_FLOWS = 3;
@@ -12333,6 +12352,46 @@ function placeLabels(lines, boxes, size) {
   }
 }
 
+// plugins/cairn/cli/src/visual-built.ts
+var import_yaml3 = __toESM(require_dist(), 1);
+function parseBuilt(yaml, items, undone) {
+  const r = new Reader();
+  const built = { summary: "", by: /* @__PURE__ */ new Map() };
+  const file = "visual-built.yaml";
+  let doc;
+  try {
+    doc = (0, import_yaml3.parse)(yaml);
+  } catch (e) {
+    return { built, problems: [`${file} does not parse: ${e.message.split("\n")[0]}`] };
+  }
+  if (!isRaw(doc)) return { built, problems: [`${file} must hold summary, and built, changed or missing`] };
+  r.keys(doc, ["summary", "built", "changed", "missing"], file);
+  built.summary = r.text(doc, "summary", file, 260);
+  const judge2 = (n2, where, outcome) => {
+    const it = typeof n2 === "number" ? items.find((x) => x.n === n2) : void 0;
+    if (!it) r.problems.push(`${where}: there is no number ${String(n2)} on the page (cairn visual lists them)`);
+    else if (built.by.has(it.n)) r.problems.push(`${it.n} (${it.title}) is judged twice`);
+    else built.by.set(it.n, outcome);
+  };
+  const list4 = doc.built ?? [];
+  if (!Array.isArray(list4)) r.problems.push(`${file}: \`built\` must be a list of numbers, like [1, 2, 5]`);
+  else list4.forEach((n2) => judge2(n2, "`built`", { as: "built" }));
+  r.list(doc, "changed", file).forEach((c, i) => {
+    const at = `changed #${i + 1}`;
+    r.keys(c, ["n", "now", "why"], at);
+    judge2(c.n, at, { as: "changed", now: r.text(c, "now", at, 240), why: r.text(c, "why", at, 240) });
+  });
+  r.list(doc, "missing", file).forEach((c, i) => {
+    const at = `missing #${i + 1}`;
+    r.keys(c, ["n", "why"], at);
+    judge2(c.n, at, { as: "missing", why: r.text(c, "why", at, 240) });
+  });
+  const left = items.filter((x) => x.expect && !built.by.has(x.n));
+  if (left.length) r.problems.push(`not judged: ${left.map((x) => `${x.n} (${x.title})`).join(", ")}. Put each under \`built\`, \`changed\` or \`missing\``);
+  for (const x of items) if (built.by.get(x.n)?.as === "built" && x.covers.length && x.covers.every((id) => undone.includes(id))) r.problems.push(`${x.n} (${x.title}) is listed as built, and no finished task built ${x.covers.join(", ")}`);
+  return { built, problems: r.problems };
+}
+
 // plugins/cairn/cli/src/visual-page.ts
 import { createHash as createHash4 } from "node:crypto";
 var esc = (s) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -12359,6 +12418,11 @@ function requirementParts(body) {
   return { before: before.replace(/<!--[\s\S]*?-->/g, "").trim(), parts: cut.map((x) => ({ id: x.match(/FR-\d+/)[0], text: x.replace(/^[-*]\s+\*\*(FR-\d+)\*\*:?\s*/, "").replace(/^[-*]\s+/, "") })) };
 }
 var MARK_LABEL = { new: "New", changed: "Changed" };
+var OUTCOME_LABEL = { built: "Built as planned", changed: "Built differently", missing: "Not built" };
+var GONE_LABEL = { built: "Removed as planned", changed: "Removed differently", missing: "Still there" };
+var REMOVED = "Removed: ";
+var outcomeLabel = (o, title) => (title.startsWith(REMOVED) ? GONE_LABEL : OUTCOME_LABEL)[o.as];
+var outcomeText = (o, title) => [`${outcomeLabel(o, title)}${o.now ? `: ${o.now}` : ""}`, o.why ?? ""].filter(Boolean).map((x) => x.replace(/[.!?]?$/, ".")).join(" ");
 var KIND_INTRO = { flow: "Follow the arrows from the top.", states: "Each box is a state, each arrow a way to move between them.", system: "The parts involved, and what talks to what." };
 var STYLE = `
 :root{--ground:#eef1f2;--sheet:#fbfcfc;--ink:#18262d;--soft:#56676f;--line:#c9d2d5;--new:#0b6e6e;--new-bg:#d3ebe8;--chg:#96590a;--chg-bg:#f8e8cb;--gone:#b3362c;--on:#fbfcfc;
@@ -12401,7 +12465,9 @@ details p{padding:0 18px 10px;font-size:14.5px;max-width:78ch}details p.li{paddi
 .plainb{border:1px solid var(--line);background:none;border-radius:5px;padding:5px 12px;font-size:14px;cursor:pointer;justify-self:start}.plainb:hover{border-color:var(--ink)}.opts .plainb{margin-top:10px}
 .chosen{margin:6px 0 12px;font-size:17px;line-height:1.4}.rej{margin:0;padding:0;list-style:none;display:grid;gap:7px;font-size:14.5px}
 .rej li{display:grid;grid-template-columns:minmax(130px,220px) 1fr;gap:14px;border-top:1px solid var(--line);padding-top:7px}.rej s{text-decoration-color:var(--gone)}.rej span{color:var(--soft)}
-.list{list-style:none;margin:0;padding:0}.list li{display:grid;grid-template-columns:28px 1fr;gap:8px;padding:11px 18px;border-top:1px solid var(--line)}.list li:first-child{border-top:0}
+.list{list-style:none;margin:0;padding:0}.list li{display:grid;grid-template-columns:28px 1fr;gap:8px;padding:11px 18px;border-top:1px solid var(--line)}.list li:first-child{border-top:0}.list.in-sheet{border-top:1px solid var(--line)}
+.st{display:block;margin-top:5px;font-size:14px;font-weight:650;color:var(--new)}.st.changed{color:var(--chg)}.st.missing{color:var(--gone)}.st small{display:block;font-size:14px;font-weight:400;color:var(--soft)}.chosen+.st{margin:0 0 12px}
+svg .w{font-size:10px;font-weight:650;fill:var(--new)}.was-changed .w{fill:var(--chg)}.was-missing .w{fill:var(--gone)}.was-missing .box{fill:none;stroke:var(--gone);stroke-dasharray:3 4}
 .list small,.ba small{color:var(--soft);font-size:14px;display:block}pre{margin:0 18px 16px;overflow-x:auto;font:13px/1.5 var(--mono)}details details{margin:0 18px 14px;border:1px solid var(--line);border-radius:5px}.in{border-top:1px solid var(--line);margin:12px -18px -16px}
 aside{position:sticky;top:24px;display:grid;gap:14px;max-height:calc(100vh - 48px);overflow:auto}.panel{padding:16px 18px;display:grid;gap:10px}
 .panel h3{font-size:18px;line-height:1.25}.panel p,.kind{font-size:14px}.kind{color:var(--soft)}
@@ -12451,7 +12517,7 @@ all('[data-option]',function(o){
   o.appendChild(b)});
 var groups={};all('[data-option]',function(o){groups[o.dataset.option]=1});Object.keys(groups).forEach(function(g){choose(g,null)});
 $('copy').onclick=function(){
-  var text='revise: notes from the visual brief\\n'+notes.map(function(n){var c=n.el.dataset.covers;return'- '+n.el.dataset.where+', '+where(n.el)+(c?' ('+c+')':'')+': '+n.text}).join('\\n');
+  var text=d.body.dataset.reply+': notes from the visual brief\\n'+notes.map(function(n){var c=n.el.dataset.covers;return'- '+n.el.dataset.where+', '+where(n.el)+(c?' ('+c+')':'')+': '+n.text}).join('\\n');
   var out=$('out'),b=$('copy');out.value=text;out.hidden=false;
   function manual(){out.select();b.textContent='Select and copy below'}
   try{navigator.clipboard.writeText(text).then(function(){b.textContent='Copied'},manual)}catch(e){manual()}
@@ -12491,24 +12557,33 @@ var block = (text, comments = false) => splitCode(comments ? text : text.replace
     return /^[-*]\s/.test(y) ? `<p class="li">${one}</p>` : `<p>${one}</p>`;
   }).join("")
 ).join("");
-function pageParts() {
+function pageParts(by) {
   const items = [];
   let drawn = 0;
-  const item = (where, title, covers = [], detail = "", mark) => {
+  const item = (where, title, covers = [], detail = "", mark, expect = false) => {
     const n2 = items.length + 1;
-    items.push({ n: n2, where, title, covers });
+    items.push({ n: n2, where, title, covers, ...expect ? { expect: true } : {} });
+    const was = by?.get(n2);
+    if (was) detail = [outcomeText(was, title), detail].filter(Boolean).join(" ");
     const data = { n: String(n2), where, title, covers: covers.join(", "), detail, mark: mark ? MARK_LABEL[mark] : "" };
     return { n: n2, attrs: Object.entries(data).filter(([, x]) => x).map(([k, x]) => `data-${k}="${esc(x)}"`).join(" ") };
   };
-  const drawing = (g, title, explain = true) => {
+  const outcome = (n2) => {
+    const o = by?.get(n2);
+    return o ? `<span class="st ${o.as}">${outcomeLabel(o, items[n2 - 1].title)}${o.now ? `: ${esc(o.now)}` : ""}${o.why ? `<small>${esc(o.why)}</small>` : ""}</span>` : "";
+  };
+  const drawing = (g, title, explain = true, expect = true) => {
     const id = `d${++drawn}`;
     const at = layout(g);
-    const marker = (name, color) => `<marker id="${id}-${name}" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--${color})"/></marker>`;
+    const marker = (name2, color) => `<marker id="${id}-${name2}" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--${color})"/></marker>`;
     const lines = at.lines.map((l) => `<path class="e${l.arrow.removed ? " gone" : ""}" marker-end="url(#${id}-${l.arrow.removed ? "gone" : "a"})" d="M${l.points.map((p) => p.join(" ")).join("L")}"/>`).join("");
     const labels = at.lines.filter((l) => l.label).map((l) => `<text class="el${l.arrow.removed ? " gone" : ""}" x="${l.label[0]}" y="${l.label[1]}" text-anchor="middle">${esc(l.arrow.label)}</text>`).join("");
     const about = [];
     const boxes = g.boxes.map((b) => {
-      const it = item(title, b.label, b.covers, [b.note, b.detail].filter(Boolean).join(". "), b.mark);
+      const it = item(title, b.label, b.covers, [b.note, b.detail].filter(Boolean).join(". "), b.mark, expect && (!!b.mark || b.covers.length > 0));
+      const told = by?.get(it.n);
+      const was = told?.as === "built" && !items[it.n - 1].expect ? void 0 : told;
+      const said2 = was ? { built: "built", changed: "built differently", missing: "not built" }[was.as] : "";
       about.push({ n: it.n, box: b });
       const [x, y, w] = [at.x(b), at.y(b), at.w(b)];
       const shape2 = b.question ? `<polygon class="box" points="${x + 18},${y} ${x + w - 18},${y} ${x + w},${y + BOX_H / 2} ${x + w - 18},${y + BOX_H} ${x + 18},${y + BOX_H} ${x},${y + BOX_H / 2}"/>` : `<rect class="box" x="${x}" y="${y}" width="${w}" height="${BOX_H}" rx="5"/>`;
@@ -12517,12 +12592,18 @@ function pageParts() {
       const top = y + (BOX_H - height) / 2 + 13;
       const text = rows2.map((r, i) => `<text class="t" x="${x + w / 2}" y="${top + i * 17}" text-anchor="middle">${esc(r)}</text>`).join("");
       const note = b.note ? `<text class="s" x="${x + w / 2}" y="${top + rows2.length * 17 - 1}" text-anchor="middle">${esc(b.note)}</text>` : "";
-      return `<g class="press${b.mark ? ` ${b.mark}` : ""}" aria-label="${esc([`${it.n}`, b.label, b.note, b.mark ? MARK_LABEL[b.mark] : ""].filter(Boolean).join(", "))}" ${it.attrs}>${shape2}<text class="i" x="${x + (b.question ? 20 : 6)}" y="${y + 12}">${it.n}</text>${text}${note}</g>`;
+      return `<g class="press${b.mark ? ` ${b.mark}` : ""}${was ? ` was-${was.as}` : ""}" aria-label="${esc([`${it.n}`, b.label, b.note, b.mark ? MARK_LABEL[b.mark] : "", said2].filter(Boolean).join(", "))}" ${it.attrs}>${shape2}<text class="i" x="${x + (b.question ? 20 : 6)}" y="${y + 12}">${it.n}</text>${said2 ? `<text class="w" x="${x + w - (b.question ? 20 : 6)}" y="${y + 12}" text-anchor="end">${said2}</text>` : ""}${text}${note}</g>`;
     }).join("");
     const said = explain ? about.filter(({ box }) => box.detail) : [];
     const list4 = said.length ? `<details><summary>What each box does</summary><dl class="about">${said.map(({ n: n2, box }) => `<div><dt class="num">${n2}</dt><dd><b>${esc(box.label)}.</b> ${esc(box.detail)}</dd></div>`).join("")}</dl></details>` : "";
+    const name = (id2) => g.boxes.find((b) => b.id === id2)?.label ?? id2;
+    const gone = g.arrows.filter((a) => a.removed).map((a) => {
+      const it = item(title, `${REMOVED}${name(a.from)} to ${name(a.to)}${a.label ? `, ${a.label}` : ""}`, [], "", void 0, expect);
+      return `<li><span class="num">${it.n}</span><span><span class="press" ${it.attrs}>${esc(items[it.n - 1].title)}</span>${outcome(it.n)}</span></li>`;
+    });
+    const goneList = gone.length ? `<ul class="list in-sheet">${gone.join("")}</ul>` : "";
     const width = Math.round(at.width);
-    return `<figure><svg viewBox="0 0 ${width} ${Math.round(at.height)}" style="width:100%;max-width:${width}px;min-width:${Math.round(Math.min(width, Math.max(300, width * 0.78)))}px" role="group" aria-label="${esc(title)}"><defs>${marker("a", "soft")}${marker("gone", "gone")}</defs>${lines}${labels}${boxes}</svg></figure>${list4}`;
+    return `<figure><svg viewBox="0 0 ${width} ${Math.round(at.height)}" style="width:100%;max-width:${width}px;min-width:${Math.round(Math.min(width, Math.max(300, width * 0.78)))}px" role="group" aria-label="${esc(title)}"><defs>${marker("a", "soft")}${marker("gone", "gone")}</defs>${lines}${labels}${boxes}</svg></figure>${goneList}${list4}`;
   };
   const key2 = (g) => {
     const parts = [
@@ -12537,23 +12618,25 @@ function pageParts() {
     const it = item(title, plain(e.title), [], plain(e.rest ?? ""));
     return `<li><span class="num">${it.n}</span><span class="press" ${it.attrs}>${inline(e.title)}${e.rest ? `<small>${inline(e.rest)}</small>` : ""}</span></li>`;
   }).join("")}</ul>`) : "";
-  return { items, item, drawing, key: key2, part, listed: listed2 };
+  return { items, item, outcome, drawing, key: key2, part, listed: listed2 };
 }
-function renderVisual(v, prdMd) {
-  const { items, item, drawing, key: key2, part, listed: listed2 } = pageParts();
+function renderVisual(v, prdMd, after2) {
+  const { items, item, outcome, drawing, key: key2, part, listed: listed2 } = pageParts(after2?.built.by);
   const changes = part("What changes", "What is there today, and what it becomes.", `<div class="sheet ba"><div>Today</div><div>After this plan</div>${v.changes.map((c) => {
-    const it = item("What changes", c.after, c.covers, `Today: ${c.before}`);
-    return `<div>${esc(c.before)}</div><div><span class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(c.after)}</span></div>`;
+    const it = item("What changes", c.after, c.covers, `Today: ${c.before}`, void 0, true);
+    return `<div>${esc(c.before)}</div><div><span class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(c.after)}</span>${outcome(it.n)}</div>`;
   }).join("")}</div>`);
-  const open = v.open.map((o, i) => part(`To decide: ${o.question}`, o.intro ?? "The recommended option is what gets built unless you pick another.", `<div class="opts">${o.options.map((x) => {
-    const it = item(`To decide: ${o.question}`, x.label, o.covers, x.why);
-    return `<section class="sheet" data-option="${i}"${x.recommended ? ' data-rec="1"' : ""}>${x.recommended ? '<span class="rec">Recommended</span>' : ""}<h3 class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(x.label)}</h3><p class="why">${esc(x.why)}</p>${x.drawing ? `<div class="drawn">${drawing(x.drawing, x.label)}</div>` : ""}</section>`;
+  const asked = after2 ? "Decided" : "To decide";
+  const open = v.open.map((o, i) => part(`${asked}: ${o.question}`, o.intro ?? (after2 ? "Your approval settled it." : "The recommended option is what gets built unless you pick another."), `<div class="opts">${o.options.map((x) => {
+    const it = item(`${asked}: ${o.question}`, x.label, o.covers, x.why, void 0, x.recommended);
+    const pick = after2 ? "" : ` data-option="${i}"${x.recommended ? ' data-rec="1"' : ""}`;
+    return `<section class="sheet"${pick}>${x.recommended ? `<span class="rec">${after2 ? "Approved" : "Recommended"}</span>` : ""}<h3 class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(x.label)}</h3><p class="why">${esc(x.why)}</p>${outcome(it.n)}${x.drawing ? `<div class="drawn">${drawing(x.drawing, x.label, true, false)}</div>` : ""}</section>`;
   }).join("")}</div>`)).join("");
   const drawings = v.drawings.map((g) => part(g.title, g.intro ?? KIND_INTRO[g.kind], `${key2(g)}<div class="sheet">${drawing(g, g.title)}</div>`)).join("");
   const choices = v.choices.length ? part("The choices behind it", "What was picked, and what lost.", `<div class="dec">${v.choices.map((c) => {
-    const it = item("The choices behind it", c.question, c.covers, c.picked);
+    const it = item("The choices behind it", c.question, c.covers, c.picked, void 0, true);
     const lost = c.lost.length ? `<ul class="rej">${c.lost.map((l) => `<li><s>${esc(l.option)}</s><span>${esc(l.because)}</span></li>`).join("")}</ul>` : "";
-    return `<div class="sheet"><h3 class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(c.question)}</h3><p class="chosen">${esc(c.picked)}</p>${lost}</div>`;
+    return `<div class="sheet"><h3 class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(c.question)}</h3><p class="chosen">${esc(c.picked)}</p>${outcome(it.n)}${lost}</div>`;
   }).join("")}</div>`) : "";
   const sec = sections(prdMd);
   const assumed = listed2("Assumed for you", "Nobody asked you these. Say so if one is wrong.", entries(sec.get("assumptions")).map((b) => {
@@ -12571,10 +12654,20 @@ function renderVisual(v, prdMd) {
       return `<details><summary><span class="num">${esc(r.id)}</span> ${esc(short2.length > 110 ? `${short2.slice(0, 107)}...` : short2)}</summary>${block(r.text)}</details>`;
     })
   ].join("");
-  const body = [changes, open, drawings, choices, assumed, out, part("The full text", "Word for word from the PRD, which stays the source of truth.", `<div class="sheet">${full}</div>`)];
-  return { html: pageShell(v.title, v.outcome, body), items };
+  const result = after2 ? [
+    part("What was built", after2.built.summary, (() => {
+      const off = items.filter((i) => ["changed", "missing"].includes(after2.built.by.get(i.n)?.as ?? ""));
+      return off.length ? `<ul class="sheet list">${off.map((i) => `<li><span class="num">${i.n}</span><span>${esc(i.title)}${outcome(i.n)}</span></li>`).join("")}</ul>` : "<p>Everything numbered below that this plan set out to do was built as planned.</p>";
+    })()),
+    listed2("Not done", "What cairn recorded as unfinished.", after2.notDone.map((title) => ({ title }))),
+    listed2("Added after you approved this page", "In the PRD now, and not drawn below.", after2.added.map((title) => ({ title }))),
+    listed2("Calls made for you", "Choices the run made alone, with why.", after2.calls.map((title) => ({ title }))),
+    `<p class="sub">${esc(`${after2.approvedAt ? `Approved ${after2.approvedAt}. ` : ""}Updated once after the build, ${after2.at}. Below is the page you approved, with what became of each part.${after2.edited === "approved" ? " prd.md was edited later: it has the current text." : after2.edited ? " prd.md was edited later, and the text below is the edited one." : ""}`)}</p>`
+  ] : [];
+  const body = [...result, changes, open, drawings, choices, assumed, out, part("The full text", "Word for word from the PRD, which stays the source of truth.", `<div class="sheet">${full}</div>`)];
+  return { html: pageShell(v.title, v.outcome, body, after2 ? "send back" : "revise"), items };
 }
-function pageShell(title, lead, body) {
+function pageShell(title, lead, body, reply = "revise") {
   const csp = `default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash}'; base-uri 'none'; form-action 'none'`;
   return `<!DOCTYPE html>
 <html lang="en">
@@ -12583,9 +12676,10 @@ function pageShell(title, lead, body) {
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
+<meta name="claude:search" content="A plan for software work drawn as one page: what changes, how it flows, the choices made and the full requirements. Every part has a number, so a reader can comment on it.">
 <style>${STYLE}</style>
 </head>
-<body>
+<body data-reply="${reply}">
 <div class="wrap">
 <main>
 <header><h1>${esc(title)}</h1><p class="lead">${esc(lead)}</p></header>
@@ -12605,86 +12699,107 @@ ${body.filter(Boolean).join("\n")}
 `;
 }
 
-// plugins/cairn/cli/src/commands/visual.ts
-var VISUAL_DATA = "visual.yaml";
-var VISUAL_PAGE = "visual.html";
-var USAGE3 = 'usage: cairn visual [on | off [--note "<why>"] | build]';
-var approachMissing = (md) => !md || missingSections(md, ["Approach"]).length > 0 || emptySections(md, ["Approach"]).length > 0;
-function pageCurrent(pc, s) {
-  const v = s.visual?.page;
-  if (!v || !existsSync8(planFile(pc, VISUAL_PAGE))) return false;
-  return v.prd === hashText(readText(planFile(pc, "prd.md")) ?? "") && v.data === hashText(readText(planFile(pc, VISUAL_DATA)) ?? "");
-}
-var visualPage = (pc, s) => s.visual?.on && pageCurrent(pc, s) ? planFile(pc, VISUAL_PAGE) : void 0;
-function visualProblems(pc, s, md) {
-  if (!s.visual?.on || s.approvals.prd) return [];
-  if (approachMissing(md)) return ["prd.md has no ## Approach, which a plan with a visual brief settles before the approval"];
-  return pageCurrent(pc, s) ? [] : [s.visual.page ? `${VISUAL_PAGE} was drawn from an older prd.md or ${VISUAL_DATA}` : `${VISUAL_PAGE} has not been built`];
-}
-var VISUAL_FIX = 'have the visual-writer agent write visual.yaml, then run cairn visual build (or cairn visual off --note "<why>")';
-function cmdVisual(ctx, action, opts) {
-  if (action !== void 0 && !["on", "off", "build"].includes(action)) throw new CliError(USAGE3);
-  const pc = planCtx(ctx);
-  if (action === void 0) return show(pc);
-  if (action === "build") return build(pc);
-  return mutate(pc, `visual brief ${action}`, (s) => {
-    if (action === "off") {
-      const why = typeof opts.note === "string" ? opts.note.trim() : "";
-      s.visual = { ...s.visual, on: false };
-      log(s, "visual off", why || void 0);
-      return { message: "Visual brief off: the PRD is approved from its text.", data: { visual: false } };
+// plugins/cairn/cli/src/commands/pr.ts
+import { spawnSync as spawnSync6 } from "node:child_process";
+
+// plugins/cairn/cli/src/commands/fix.ts
+import { spawnSync as spawnSync4 } from "node:child_process";
+import { existsSync as existsSync8, mkdtempSync as mkdtempSync2, rmSync as rmSync4 } from "node:fs";
+import { tmpdir as tmpdir2 } from "node:os";
+import { join as join15 } from "node:path";
+var DEFAULT_REPRO_TIMEOUT_MINUTES = 10;
+var fastLane = (s) => s.track === "quick" || s.track === "fix" && (s.stage === "repro" || !!s.repro);
+var LANE_TASKS = ["fix", "change"];
+var TEST_PATH = /(^|\/)(tests?|__tests__|specs?|e2e|fixtures)\/|\.(test|spec)\.[a-z]+$|_test\.[a-z]+$/;
+var changedLines = (cwd, slug, base3, head) => git(["diff", "--numstat", "-M", base3, head, "--", ".", `:!${planRelIn(slug, cwd)}`], cwd).split("\n").filter(Boolean).map((l) => l.split("	")).filter(([, , path]) => !TEST_PATH.test(path ?? "")).reduce((n2, [add, del]) => n2 + (Number(add) || 0) + (Number(del) || 0), 0);
+var changedFiles = (cwd, slug, base3, head) => git(["diff", "--name-only", "-z", "-M", base3, head, "--", ".", `:!${planRelIn(slug, cwd)}`], cwd).split("\0").filter(Boolean);
+var GROUP_WRAPPER = 'if command -v setsid >/dev/null 2>&1; then setsid sh -c "$1" & else set -m; sh -c "$1" & set +m; fi; echo $! > "$2"; wait $!';
+var SETPGID_FAILURE = /child setpgid \(.*\): Operation not permitted/;
+function runRepro(cmd, cwd, cfg) {
+  const minutes = cfg.reproTimeoutMinutes ?? DEFAULT_REPRO_TIMEOUT_MINUTES;
+  const tmp = mkdtempSync2(join15(tmpdir2(), "cairn-repro-"));
+  const pidFile = join15(tmp, "pgid");
+  const r = spawnSync4("sh", ["-c", GROUP_WRAPPER, "sh", cmd, pidFile], { cwd, encoding: "utf8", env: childEnv(), timeout: minutes * 6e4, maxBuffer: 64 * 1024 * 1024 });
+  const timedOut = r.error?.code === "ETIMEDOUT";
+  const pgid = Number(readText(pidFile));
+  if (timedOut && pgid > 0) {
+    try {
+      process.kill(-pgid, "SIGKILL");
+    } catch {
     }
-    if (s.track !== "feature") throw new Refusal(`a ${s.track} plan has no PRD to draw`);
-    if (s.milestone) throw new Refusal("a plan of a milestone run is approved with the milestone brief, so it has no visual brief");
-    if (s.approvals.prd) throw new Refusal("the PRD is already approved; the visual brief is for approving it");
-    s.visual = { ...s.visual, on: true };
-    log(s, "visual on");
-    return { message: `Visual brief on. Before the approval: prd.md needs ## Approach, then ${VISUAL_FIX}.`, data: { visual: true } };
+  }
+  rmSync4(tmp, { recursive: true, force: true });
+  const lines = `${r.stdout ?? ""}
+${r.stderr ?? ""}`.split("\n").map((l) => l.trim()).filter((l) => l && !SETPGID_FAILURE.test(l));
+  const last = lines.slice(-1)[0] ?? `exit ${r.status}`;
+  if (timedOut) return { outcome: "timeout", detail: `timed out after ${Math.round(minutes * 60)}s` };
+  if (r.error) return { outcome: "nostart", detail: r.error.message };
+  if (r.status === 126 || r.status === 127) return { outcome: "nostart", detail: last };
+  return { outcome: r.status === 0 ? "passes" : "fails", detail: last };
+}
+function cmdRepro(ctx, cmd, opts) {
+  if (!cmd) throw new CliError('usage: cairn repro "<command>"');
+  const pc = planCtx(ctx);
+  const pre = loadState(pc.plan.dir);
+  if (pre.track !== "fix") throw new Refusal("cairn repro is for fix plans", ["start one with cairn new <slug> --track fix"]);
+  gate(pre.stage === "repro", pre, "repro", opts, `the plan is in ${pre.stage}, not repro`);
+  const ran = runRepro(cmd, pc.plan.worktree, pc.cfg);
+  return mutate(pc, "repro recorded", (s) => {
+    gate(s.stage === "repro", s, "repro", opts, `the plan is in ${s.stage}, not repro`);
+    if (ran.outcome === "timeout" || ran.outcome === "nostart")
+      throw new Refusal(`the repro command ${ran.outcome === "timeout" ? "did not finish" : "could not start"}: ${ran.detail}`, ["write a repro command that runs and finishes"]);
+    if (ran.outcome === "passes") throw new Refusal("the command exits 0: this does not reproduce the bug", ["write a command that fails while the bug is present"]);
+    s.repro = { cmd, tail: ran.detail, at: now() };
+    log(s, "repro recorded", `${cmd} \u2192 ${ran.detail}`);
+    return { message: `Repro recorded: \`${cmd}\` fails (${ran.detail}). Next: \`cairn advance\` to the fix.`, data: { repro: s.repro } };
   });
 }
-function build(pc) {
-  const before = loadState(pc.plan.dir);
-  if (!before.visual?.on) throw new Refusal("the visual brief is off for this plan", ["turn it on first: cairn visual on"]);
-  const md = readText(planFile(pc, "prd.md"));
-  const data = readText(planFile(pc, VISUAL_DATA));
-  if (!md) throw new Refusal("there is no prd.md to draw yet", ["write prd.md first"]);
-  if (approachMissing(md)) throw new Refusal("prd.md has no ## Approach", ["the prd-writer adds it: the components, how data flows, and each choice with what lost"]);
-  if (data === void 0) throw new Refusal(`there is no ${VISUAL_DATA} in the plan folder`, ["the visual-writer agent writes it (agents/visual-writer.md has the format)"]);
-  const { visual, problems } = parseVisual(data, md);
-  if (problems.length) throw new Refusal(`${VISUAL_DATA} has ${problems.length} problem${problems.length === 1 ? "" : "s"}`, problems);
-  const { html, items } = renderVisual(visual, md);
-  return mutate(pc, "visual brief", (s) => {
-    writeText(planFile(pc, VISUAL_PAGE), html);
-    s.visual = { on: true, page: { at: now(), prd: hashText(md), data: hashText(data) } };
-    log(s, "visual brief built", `${items.length} items`);
-    return { message: `Built ${planRelOf(pc.plan)}/${VISUAL_PAGE}: ${visual.drawings.length} drawing${visual.drawings.length === 1 ? "" : "s"}, ${items.length} numbered items.`, data: { page: planFile(pc, VISUAL_PAGE), items } };
+function cmdEscalate(ctx, opts) {
+  const pc = planCtx(ctx);
+  const pre = loadState(pc.plan.dir);
+  if (pre.track === "feature") throw new Refusal("only a fix or quick plan can be escalated; this is a feature plan");
+  if (pre.stage === "closed") throw new Refusal("the plan is closed");
+  const changed = /* @__PURE__ */ new Map();
+  const own = planRelOf(pc.plan) + "/";
+  for (const sl of allTasks(pre)) {
+    const head = sl.branch && branchExists(sl.branch, pc.plan.worktree) ? sl.branch : sl.tip;
+    if (!sl.base || !head) continue;
+    const files = changedFiles(pc.plan.worktree, pre.slug, sl.base, head);
+    if (sl.status === "in_progress" && sl.worktree && existsSync8(sl.worktree))
+      for (const args of [["diff", "--name-only", "-z", "HEAD"], ["ls-files", "--others", "--exclude-standard", "-z"]])
+        files.push(...git(args, sl.worktree).split("\0").filter((f) => f && !f.startsWith(own)));
+    changed.set(sl.id, [...new Set(files.map((f) => f.replace(/[*?]/g, "?")))].sort());
+  }
+  return mutate(pc, "escalated to a feature plan", (s) => {
+    for (const sl of allTasks(s)) sl.scope = changed.get(sl.id) ?? [];
+    const repro = s.repro ? `\`${s.repro.cmd}\` (failed with: ${s.repro.tail})` : "none recorded";
+    const from = s.track;
+    const kept = allTasks(s).find((t) => LANE_TASKS.includes(t.id))?.id ?? (from === "quick" ? "change" : "fix");
+    if (from === "quick") appendDecision(pc, "Escalate the quick change to a feature plan", `"${s.title}" is bigger than a quick change. Intent: ${s.intent?.text ?? "none recorded"}. The task and its work are kept; the plan must keep the task id "${kept}".`, typeof opts.note === "string" ? opts.note : void 0);
+    else appendDecision(pc, "Escalate the fix to a feature plan", `The bug "${s.title}" is bigger than a fix. Repro: ${repro}. The fix task and its work are kept; the plan must keep the task id "fix".`, typeof opts.note === "string" ? opts.note : void 0);
+    s.track = "feature";
+    setStage(s, "prd");
+    delete s.evidence.review;
+    delete s.approvals.ship;
+    delete s.pullRequest;
+    log(s, "escalated", `${from} \u2192 feature plan at prd`);
+    return { message: `"${s.title}" is now a feature plan at the PRD stage. The ${kept} task keeps its work, with its scope narrowed to the files it changed. Next: write the PRD.` };
   });
-}
-function show(pc) {
-  const s = loadState(pc.plan.dir);
-  const on = !!s.visual?.on;
-  const current2 = pageCurrent(pc, s);
-  if (!on || !current2) return { message: on ? `Visual brief on; ${s.visual?.page ? "the page is older than prd.md or visual.yaml: run cairn visual build" : "no page yet"}.` : "Visual brief off.", data: { visual: on, current: current2, page: null, items: [] } };
-  const md = readText(planFile(pc, "prd.md")) ?? "";
-  const { visual, problems } = parseVisual(readText(planFile(pc, VISUAL_DATA)) ?? "", md);
-  const items = problems.length ? [] : renderVisual(visual, md).items;
-  const lines = items.map((i) => `  ${i.n}. ${i.title} (${i.where}${i.covers.length ? `; ${i.covers.join(", ")}` : ""})`);
-  return { message: [`Visual brief: ${planFile(pc, VISUAL_PAGE)}`, ...lines].join("\n"), data: { visual: on, current: current2, page: planFile(pc, VISUAL_PAGE), items } };
 }
 
 // plugins/cairn/cli/src/commands/prove.ts
 import { createHash as createHash5 } from "node:crypto";
-import { existsSync as existsSync9, mkdirSync as mkdirSync6, readFileSync as readFileSync7, rmSync as rmSync4, writeFileSync as writeFileSync5 } from "node:fs";
-import { basename as basename3, join as join15 } from "node:path";
+import { existsSync as existsSync9, mkdirSync as mkdirSync6, readFileSync as readFileSync7, rmSync as rmSync5, writeFileSync as writeFileSync5 } from "node:fs";
+import { basename as basename3, join as join16 } from "node:path";
 
 // plugins/cairn/cli/src/proofenv.ts
-import { spawn, spawnSync as spawnSync4 } from "node:child_process";
+import { spawn, spawnSync as spawnSync5 } from "node:child_process";
 import { closeSync as closeSync3, openSync as openSync3, realpathSync, writeFileSync as writeFileSync4 } from "node:fs";
 var SERVER_WAIT_MINUTES = 5;
 var tailOf = (text, n2 = 15) => text.trim().split("\n").slice(-n2).join("\n");
-var listeners = (port) => (spawnSync4("lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"], { encoding: "utf8" }).stdout ?? "").split("\n").map((x) => Number(x.trim())).filter((n2) => Number.isInteger(n2) && n2 > 0 && n2 !== process.pid);
+var listeners = (port) => (spawnSync5("lsof", ["-nP", "-t", `-iTCP:${port}`, "-sTCP:LISTEN"], { encoding: "utf8" }).stdout ?? "").split("\n").map((x) => Number(x.trim())).filter((n2) => Number.isInteger(n2) && n2 > 0 && n2 !== process.pid);
 function cwdOf(pid) {
-  const line = (spawnSync4("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], { encoding: "utf8" }).stdout ?? "").split("\n").find((l) => l.startsWith("n"));
+  const line = (spawnSync5("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], { encoding: "utf8" }).stdout ?? "").split("\n").find((l) => l.startsWith("n"));
   if (!line) return void 0;
   try {
     return realpathSync(line.slice(1));
@@ -12717,7 +12832,7 @@ function freePort(port, root) {
 }
 function waitForPort(port, ms) {
   const probe = `const net=require('net');const end=Date.now()+${ms};(function t(){const s=net.connect(${port},'localhost');s.on('connect',()=>{s.destroy();process.exit(0)});s.on('error',()=>{s.destroy();if(Date.now()>end)process.exit(1);setTimeout(t,300)})})()`;
-  return spawnSync4(process.execPath, ["-e", probe], { timeout: ms + 5e3 }).status === 0;
+  return spawnSync5(process.execPath, ["-e", probe], { timeout: ms + 5e3 }).status === 0;
 }
 function waitClosed(port, ms) {
   const end = Date.now() + ms;
@@ -12727,7 +12842,7 @@ function waitClosed(port, ms) {
   }
 }
 function runSetup2(cmd, cwd, env, log2, minutes) {
-  const r = spawnSync4("sh", ["-c", cmd], { cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: minutes * 6e4, killSignal: "SIGKILL" });
+  const r = spawnSync5("sh", ["-c", cmd], { cwd, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: minutes * 6e4, killSignal: "SIGKILL" });
   const output = `${r.stdout ?? ""}
 ${r.stderr ?? ""}`;
   writeFileSync4(log2, output);
@@ -12765,8 +12880,8 @@ function stopServer(pid, port, root) {
 }
 
 // plugins/cairn/cli/src/commands/prove.ts
-var USAGE4 = 'usage: cairn prove [<id>...] [--task <id>] [--here] [--unproven] [--failed] | prove load | prove list [--json] | prove judge <id> pass|fail [--note "\u2026"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "\u2026"] [--corrects <wrong-id>] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
-var runDir = (pc, id, here) => join15(workDir(pc), "proofs", here ? `here-${basename3(here)}-${id}` : id);
+var USAGE3 = 'usage: cairn prove [<id>...] [--task <id>] [--here] [--unproven] [--failed] | prove load | prove list [--json] | prove judge <id> pass|fail [--note "\u2026"] | prove add <id> --covers FR-01[,FR-02] --run "<cmd>" --files a[,b] [--shots x,y --look "\u2026"] [--corrects <wrong-id>] [--note "why"] | prove retire <id> --replaced-by <new-id> --override "<reason>"';
+var runDir = (pc, id, here) => join16(workDir(pc), "proofs", here ? `here-${basename3(here)}-${id}` : id);
 var DEFAULT_PROOF_TIMEOUT_MINUTES = 10;
 var PROOF_LOCK_WAIT_MS = 90 * 6e4;
 var proofPort = (cwd) => 41e3 + parseInt(createHash5("sha256").update(cwd).digest("hex").slice(0, 8), 16) % 8e3;
@@ -12837,7 +12952,7 @@ function hashShots(dir, names) {
   if (!names.length) return void 0;
   const h = createHash5("sha256");
   for (const n2 of names) {
-    const f = join15(dir, `${n2}.png`);
+    const f = join16(dir, `${n2}.png`);
     h.update(existsSync9(f) ? readFileSync7(f) : "<missing>");
   }
   return h.digest("hex").slice(0, 16);
@@ -12846,12 +12961,12 @@ function runOne(pc, s, p, cwd, here, extraEnv) {
   const dir = runDir(pc, p.id, here ? cwd : void 0);
   const minutes = p.timeout ?? pc.cfg.proofTimeoutMinutes ?? DEFAULT_PROOF_TIMEOUT_MINUTES;
   const env = { ...extraEnv, CAIRN_SHOTS: dir, CAIRN_PROOF: p.id, CAIRN_PORT: String(proofPort(cwd)), ...redCheck(s, p) ? { CAIRN_PROOF_RED: "1" } : {} };
-  rmSync4(dir, { recursive: true, force: true });
+  rmSync5(dir, { recursive: true, force: true });
   mkdirSync6(dir, { recursive: true });
   const r = runSuite(p.run, pc.cfg, cwd, env, minutes);
-  const logPath = join15(dir, "run.log");
+  const logPath = join16(dir, "run.log");
   writeFileSync5(logPath, r.output ?? "");
-  const missing = (p.shots ?? []).filter((n2) => !existsSync9(join15(dir, `${n2}.png`)));
+  const missing = (p.shots ?? []).filter((n2) => !existsSync9(join16(dir, `${n2}.png`)));
   const ok = r.ok && r.ran && !missing.length;
   const tail = r.timedOut ? `timed out after ${minutes} min; the run was stopped (a proof sets its own limit with \`timeout: <minutes>\` in proofs.md)` : missing.length && r.ok ? `missing screenshots in $CAIRN_SHOTS: ${missing.map((n2) => `${n2}.png`).join(", ")}` : r.tail;
   return {
@@ -12866,7 +12981,7 @@ function runOne(pc, s, p, cwd, here, extraEnv) {
 }
 var took = (ms) => ms < 6e4 ? `${Math.round(ms / 1e3)}s` : `${(ms / 6e4).toFixed(1)} min`;
 function runBatch(pc, s, pick, cwd, here, onDone) {
-  const proofs = join15(workDir(pc), "proofs");
+  const proofs = join16(workDir(pc), "proofs");
   mkdirSync6(proofs, { recursive: true });
   return withLock(
     proofs,
@@ -12883,7 +12998,7 @@ function runBatch(pc, s, pick, cwd, here, onDone) {
       if (proofSetup) {
         const t0 = Date.now();
         progress2(`setup: ${proofSetup}`);
-        runSetup2(proofSetup, cwd, base3, join15(proofs, `${tag}setup.log`), pc.cfg.proofTimeoutMinutes ?? DEFAULT_PROOF_TIMEOUT_MINUTES);
+        runSetup2(proofSetup, cwd, base3, join16(proofs, `${tag}setup.log`), pc.cfg.proofTimeoutMinutes ?? DEFAULT_PROOF_TIMEOUT_MINUTES);
         notes.push(`Setup ran once (${took(Date.now() - t0)}).`);
       }
       let server;
@@ -12892,7 +13007,7 @@ function runBatch(pc, s, pick, cwd, here, onDone) {
         else if (proofServer) {
           const t0 = Date.now();
           progress2(`server: starting on port ${port}`);
-          server = startServer(proofServer, cwd, base3, port, join15(proofs, `${tag}server.log`));
+          server = startServer(proofServer, cwd, base3, port, join16(proofs, `${tag}server.log`));
           notes.push(`One app server on port ${port} for every proof (up in ${took(Date.now() - t0)}).`);
         }
         const extra = server !== void 0 ? { CAIRN_SERVER: "1" } : {};
@@ -13049,12 +13164,12 @@ function cmdJudge(pc, id, verdict, opts) {
   });
 }
 function cmdAdd(pc, id, opts) {
-  if (!id) throw new CliError(USAGE4);
+  if (!id) throw new CliError(USAGE3);
   const covers = csv(opts.covers);
   const files = csv(opts.files);
   const shots = csv(opts.shots);
   const run3 = typeof opts.run === "string" ? opts.run.trim() : "";
-  if (!covers.length || !files.length || !run3) throw new CliError(USAGE4);
+  if (!covers.length || !files.length || !run3) throw new CliError(USAGE3);
   const reqs = new Set(prdIds(readText(planFile(pc, "prd.md")) ?? ""));
   const corrects = typeof opts.corrects === "string" ? opts.corrects.trim() : "";
   return mutate(pc, `proof ${id} added`, (s) => {
@@ -13064,7 +13179,7 @@ function cmdAdd(pc, id, opts) {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)) throw new Refusal("the proof id must be kebab-case");
     const bad = covers.filter((c) => !reqs.has(c));
     if (bad.length) throw new Refusal(`${bad.join(", ")} is not a requirement in prd.md`);
-    const gone = files.filter((f) => !existsSync9(join15(pc.plan.worktree, f)));
+    const gone = files.filter((f) => !existsSync9(join16(pc.plan.worktree, f)));
     if (gone.length) throw new Refusal(`${gone.join(", ")} is not on the plan branch yet`, ["merge the task that wrote it first"]);
     if (shots.length && typeof opts.look !== "string") throw new Refusal('a proof with --shots needs --look "<what the screenshots must show>"');
     if (corrects) {
@@ -13112,7 +13227,7 @@ function retireRefusals(pc, s, id, by) {
 }
 function cmdRetire(pc, id, opts) {
   const by = typeof opts["replaced-by"] === "string" ? opts["replaced-by"] : "";
-  if (!id || !by) throw new CliError(USAGE4);
+  if (!id || !by) throw new CliError(USAGE3);
   retireRefusals(pc, loadState(pc.plan.dir), id, by);
   return mutate(pc, `proof ${id} retired`, (s) => {
     retireRefusals(pc, s, id, by);
@@ -13131,93 +13246,312 @@ function cmdProve(ctx, pos, opts) {
   if (sub === "judge") return cmdJudge(pc, a, b, opts);
   if (sub === "add") return cmdAdd(pc, a, opts);
   if (sub === "retire") return cmdRetire(pc, a, opts);
-  if (sub === "help") throw new CliError(USAGE4);
+  if (sub === "help") throw new CliError(USAGE3);
   return cmdRun(pc, ctx, pos, opts);
 }
 
-// plugins/cairn/cli/src/commands/fix.ts
-import { spawnSync as spawnSync5 } from "node:child_process";
-import { existsSync as existsSync10, mkdtempSync as mkdtempSync2, rmSync as rmSync5 } from "node:fs";
-import { tmpdir as tmpdir2 } from "node:os";
-import { join as join16 } from "node:path";
-var DEFAULT_REPRO_TIMEOUT_MINUTES = 10;
-var fastLane = (s) => s.track === "quick" || s.track === "fix" && (s.stage === "repro" || !!s.repro);
-var LANE_TASKS = ["fix", "change"];
-var TEST_PATH = /(^|\/)(tests?|__tests__|specs?|e2e|fixtures)\/|\.(test|spec)\.[a-z]+$|_test\.[a-z]+$/;
-var changedLines = (cwd, slug, base3, head) => git(["diff", "--numstat", "-M", base3, head, "--", ".", `:!${planRelIn(slug, cwd)}`], cwd).split("\n").filter(Boolean).map((l) => l.split("	")).filter(([, , path]) => !TEST_PATH.test(path ?? "")).reduce((n2, [add, del]) => n2 + (Number(add) || 0) + (Number(del) || 0), 0);
-var changedFiles = (cwd, slug, base3, head) => git(["diff", "--name-only", "-z", "-M", base3, head, "--", ".", `:!${planRelIn(slug, cwd)}`], cwd).split("\0").filter(Boolean);
-var GROUP_WRAPPER = 'if command -v setsid >/dev/null 2>&1; then setsid sh -c "$1" & else set -m; sh -c "$1" & set +m; fi; echo $! > "$2"; wait $!';
-var SETPGID_FAILURE = /child setpgid \(.*\): Operation not permitted/;
-function runRepro(cmd, cwd, cfg) {
-  const minutes = cfg.reproTimeoutMinutes ?? DEFAULT_REPRO_TIMEOUT_MINUTES;
-  const tmp = mkdtempSync2(join16(tmpdir2(), "cairn-repro-"));
-  const pidFile = join16(tmp, "pgid");
-  const r = spawnSync5("sh", ["-c", GROUP_WRAPPER, "sh", cmd, pidFile], { cwd, encoding: "utf8", env: childEnv(), timeout: minutes * 6e4, maxBuffer: 64 * 1024 * 1024 });
-  const timedOut = r.error?.code === "ETIMEDOUT";
-  const pgid = Number(readText(pidFile));
-  if (timedOut && pgid > 0) {
-    try {
-      process.kill(-pgid, "SIGKILL");
-    } catch {
+// plugins/cairn/cli/src/commands/pr.ts
+function madeAlone(decisions) {
+  const re = /^### \d+\. (Assumed|Departs from the approach): (.+)\n\*\*Decision:\*\* (.+)$/gm;
+  return [...(decisions ?? "").matchAll(re)].map((m) => `${m[1]}: ${m[2].trim()} \u2192 ${m[3].trim()}`);
+}
+function prReport(pc, s) {
+  const tasks = allTasks(s);
+  const built = tasks.filter((t) => t.status === "done");
+  const notDone = [];
+  const out = leftOut(s);
+  for (const t of out) notDone.push(setAside(t) ? `Task "${t.name}" was set aside${t.note ? `: ${t.note}` : ""}` : `Task "${t.name}" was not started: it waits on a task that was set aside`);
+  for (const t of tasks) if (t.status !== "done" && !out.includes(t)) notDone.push(`Task "${t.name}" is not finished`);
+  const proofs = proofProblems(pc, s);
+  for (const p of proofs) notDone.push(`Proof: ${p}`);
+  const suite = !pc.cfg.test ? "no test command is configured" : suiteGreenAtHead(pc) ? "green on this commit" : void 0;
+  if (!suite) notDone.push(`The full test suite is not green on this commit${s.lastRed?.failing?.length ? ` (${s.lastRed.failing[0]})` : ""}`);
+  const fix = fastLane(s);
+  if (!fix && s.evidence.verify?.result !== "pass") notDone.push("The check stage did not pass");
+  const review = s.evidence.review;
+  if (review?.result !== "pass") notDone.push("The review did not pass");
+  else if (review.blocking) notDone.push(`${review.blocking} blocking review finding${review.blocking === 1 ? "" : "s"} still open`);
+  if (prdEditedSinceApproval(s, readText(planFile(pc, "prd.md")))) notDone.push("prd.md changed after it was approved, and the edits are not approved");
+  for (const n2 of s.notDone ?? []) notDone.push(`${n2.what} \u2014 ${n2.why}`);
+  const total = s.endProofs?.list.filter((p) => !p.retired).length ?? 0;
+  const done = [
+    `Tasks: ${built.length} of ${tasks.length} merged`,
+    `Full test suite: ${suite ?? "not green"}`,
+    ...total ? [`Proofs: ${proofs.length ? `${proofs.length} problem${proofs.length === 1 ? "" : "s"} (see Not done)` : `all ${total} green`}`] : [],
+    `Review: ${review?.result === "pass" ? `passed${review.blocking ? `, ${review.blocking} blocking open` : ", nothing blocking"}` : "not passed"}`
+  ];
+  const calls = [...(s.calls ?? []).map((c) => `${c.what} \u2014 ${c.why}`), ...madeAlone(readText(planFile(pc, "decisions.md")))];
+  return { done, calls, notDone, draft: notDone.length > 0 };
+}
+var BODY_START = "<!-- cairn:start -->";
+var BODY_END = "<!-- cairn:end -->";
+var OLD_END = /^Plan: `[^`\n]+` · record: `RECORD\.md` in the plan folder$/m;
+var CLOSING = /^(?:Closes [A-Z][A-Z0-9]*-\d+\s*)+/;
+function withCairnPart(existing, mine) {
+  const from = existing.indexOf(BODY_START);
+  const to = existing.lastIndexOf(BODY_END);
+  if (from >= 0 && to > from) return `${existing.slice(0, from)}${mine}${existing.slice(to + BODY_END.length)}`;
+  const text = existing.replaceAll(BODY_START, "").replaceAll(BODY_END, "");
+  const old = OLD_END.exec(text);
+  const rest = (old ? text.slice(old.index + old[0].length) : text).trim().replace(CLOSING, "").trim();
+  return rest ? `${mine}
+
+${rest}` : mine;
+}
+var list3 = (xs) => xs.length ? xs.map((x) => `- ${x.replace(/\s*\n\s*/g, " ")}`) : ["- None"];
+function prBody(pc, s) {
+  const r = prReport(pc, s);
+  let after2 = [];
+  try {
+    after2 = crossPlanBlockers(pc.ctx, s);
+  } catch {
+  }
+  const built = (sections(readText(planFile(pc, "RECORD.md")) ?? "").get("what was built") ?? "").trim();
+  const moved = (s.suggestions ?? []).filter((x) => x.kind === "moved").map((x) => x.text);
+  const closes2 = closingKeys(pc, s).map((k) => `Closes ${k}`);
+  const text = [
+    ...built ? [built, ""] : [],
+    "## Done",
+    ...list3(r.done),
+    "",
+    `## Calls made for you (${r.calls.length})`,
+    ...list3(r.calls),
+    "",
+    `## Not done (${r.notDone.length})`,
+    ...list3(r.notDone),
+    "",
+    ...moved.length ? [`## Moved out of this pass (${moved.length})`, ...list3(moved), "", "Too big for a polish pass: kept as follow-ups (filed in Linear when the repo uses it).", ""] : [],
+    ...after2.length ? [`**Merge after:** ${after2.join("; ")}`, ""] : [],
+    r.draft ? "This is a draft because something above is not done. Merge it as it is, or send it back with notes." : "Everything the PRD asked for is done and green. Merging is your sign-off.",
+    "",
+    ...approvedPage(pc, s) ? [`Visual brief${s.visual?.built ? ", updated to what was built" : ", as approved"}: \`${VISUAL_PAGE}\` in the plan folder (open it in a browser)${s.visual?.copy ? ` \xB7 private copy, for the person who ran this: ${s.visual.copy.url}` : ""}`, ""] : [],
+    `Plan: \`${s.slug}\` \xB7 record: \`RECORD.md\` in the plan folder`,
+    ...closes2.length ? ["", ...closes2] : []
+  ].join("\n");
+  const body = `${BODY_START}
+${text.replaceAll("<!-- cairn:", "<!-- cairn ")}
+${BODY_END}`;
+  return { title: s.title, body, report: r };
+}
+var gh = (args, cwd) => {
+  const r = spawnSync6("gh", args, { cwd, encoding: "utf8", timeout: 6e4 });
+  return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
+};
+function currentPr(cwd, branch) {
+  const r = spawnSync6("gh", ["pr", "view", branch, "--json", "body,baseRefName"], { cwd, encoding: "utf8", timeout: 6e4 });
+  if (r.status !== 0) return void 0;
+  try {
+    const d = JSON.parse(r.stdout);
+    return { body: typeof d.body === "string" ? d.body : "", ...typeof d.baseRefName === "string" && d.baseRefName ? { base: d.baseRefName } : {} };
+  } catch {
+    return void 0;
+  }
+}
+function cmdPr(ctx, action, opts, what) {
+  if (action !== "body" && action !== "open" && action !== "not-done") throw new CliError('usage: cairn pr body | cairn pr open | cairn pr not-done "<what is not done>" --why "<why; what was tried; the fix you propose>"');
+  const pc = planCtx(ctx);
+  if (action === "not-done") {
+    const why = typeof opts.why === "string" ? opts.why.trim() : "";
+    if (!what?.trim() || !why) throw new CliError('usage: cairn pr not-done "<what is not done>" --why "<why; what was tried; the fix you propose>"');
+    return mutate(pc, "not done recorded", (s) => {
+      (s.notDone ??= []).push({ at: now(), event: "reported", what: what.trim(), why });
+      log(s, "not done: reported", what.trim(), why);
+      return { message: `Recorded as not done: ${what.trim()}. The pull request will list it and open as a draft.` };
+    });
+  }
+  const wt = pc.plan.worktree;
+  const s0 = loadState(pc.plan.dir);
+  const { title, body, report } = prBody(pc, s0);
+  if (action === "body") return { message: body, data: { title, body, ...report } };
+  if (!["ship", "learn", "closed"].includes(s0.stage)) throw new Refusal(`the pull request opens at ship; the plan is in ${s0.stage}`, ["cairn next"]);
+  const record = fastLane(s0) ? [] : recordProblems(pc);
+  if (record.length) throw new Refusal(record.join("; "), ["write RECORD.md from templates/record.md"]);
+  refreshAfter(pc);
+  const pushed = gitTry(["push", "-u", "origin", s0.branch], wt);
+  if (!pushed.ok) throw new Refusal(`could not push ${s0.branch}: ${pushed.out}`, ["check the remote and credentials, then run cairn pr open again"]);
+  const head = git(["rev-parse", "HEAD"], wt);
+  const seen = gh(["pr", "view", s0.branch, "--json", "url,isDraft,state", "-q", '[.url, (.isDraft|tostring), .state] | join(" ")'], wt);
+  const [seenUrl, seenDraft, seenState] = seen.ok ? seen.out.split(" ") : [];
+  if (seen.ok && seenState === "MERGED" && s0.pullRequest?.url === seenUrl && !changesSince(wt, s0.pullRequest.head, planRelOf(pc.plan), s0.baseMerges ?? []).length)
+    return { message: `The pull request is already merged: ${seenUrl}. Nothing to update.`, data: { url: seenUrl, head, merged: true, ...report } };
+  let url = seenUrl;
+  let target = planTarget(wt, s0, pc.cfg);
+  if (seen.ok && seenState === "OPEN") {
+    const live = currentPr(wt, s0.branch);
+    if (!live) throw new Refusal("could not read the open pull request, and updating it blind could lose notes written on it", ["check gh (gh auth status), then run cairn pr open again"]);
+    const stale = !!live.base && live.base === s0.unstackedFrom && !s0.stackedOn;
+    if (live.base && !stale) target = live.base;
+    const edited = gh(["pr", "edit", s0.branch, "--title", title, ...stale ? ["--base", target] : [], "--body", withCairnPart(live.body, body)], wt);
+    if (!edited.ok) throw new Refusal(`could not update the pull request: ${edited.out}`);
+    if (String(report.draft) !== seenDraft) {
+      const flipped = gh(["pr", "ready", s0.branch, ...report.draft ? ["--undo"] : []], wt);
+      if (!flipped.ok) throw new Refusal(`could not mark the pull request ${report.draft ? "as a draft" : "ready"}: ${flipped.out}`);
     }
+  } else {
+    const made = gh(["pr", "create", "--base", target, "--head", s0.branch, "--title", title, "--body", body, ...report.draft ? ["--draft"] : []], wt);
+    if (!made.ok) throw new Refusal(`could not open the pull request: ${made.out}`, ["check that gh is installed and signed in (gh auth status), then run cairn pr open again"]);
+    url = made.out.split("\n").filter((l) => /^https?:\/\//.test(l)).pop() ?? made.out;
   }
-  rmSync5(tmp, { recursive: true, force: true });
-  const lines = `${r.stdout ?? ""}
-${r.stderr ?? ""}`.split("\n").map((l) => l.trim()).filter((l) => l && !SETPGID_FAILURE.test(l));
-  const last = lines.slice(-1)[0] ?? `exit ${r.status}`;
-  if (timedOut) return { outcome: "timeout", detail: `timed out after ${Math.round(minutes * 60)}s` };
-  if (r.error) return { outcome: "nostart", detail: r.error.message };
-  if (r.status === 126 || r.status === 127) return { outcome: "nostart", detail: last };
-  return { outcome: r.status === 0 ? "passes" : "fails", detail: last };
-}
-function cmdRepro(ctx, cmd, opts) {
-  if (!cmd) throw new CliError('usage: cairn repro "<command>"');
-  const pc = planCtx(ctx);
-  const pre = loadState(pc.plan.dir);
-  if (pre.track !== "fix") throw new Refusal("cairn repro is for fix plans", ["start one with cairn new <slug> --track fix"]);
-  gate(pre.stage === "repro", pre, "repro", opts, `the plan is in ${pre.stage}, not repro`);
-  const ran = runRepro(cmd, pc.plan.worktree, pc.cfg);
-  return mutate(pc, "repro recorded", (s) => {
-    gate(s.stage === "repro", s, "repro", opts, `the plan is in ${s.stage}, not repro`);
-    if (ran.outcome === "timeout" || ran.outcome === "nostart")
-      throw new Refusal(`the repro command ${ran.outcome === "timeout" ? "did not finish" : "could not start"}: ${ran.detail}`, ["write a repro command that runs and finishes"]);
-    if (ran.outcome === "passes") throw new Refusal("the command exits 0: this does not reproduce the bug", ["write a command that fails while the bug is present"]);
-    s.repro = { cmd, tail: ran.detail, at: now() };
-    log(s, "repro recorded", `${cmd} \u2192 ${ran.detail}`);
-    return { message: `Repro recorded: \`${cmd}\` fails (${ran.detail}). Next: \`cairn advance\` to the fix.`, data: { repro: s.repro } };
+  rememberPrState({ url, branch: s0.branch }, "open", prCacheFile(ctx.mainRoot));
+  return mutate(pc, "pull request opened", (s) => {
+    s.pullRequest = { url, draft: report.draft, base: target, notDone: report.notDone.length, at: now(), head };
+    trackPlan(ctx, s);
+    log(s, s0.pullRequest ? "pull request updated" : "pull request opened", `${report.draft ? "draft" : "ready"}: ${url}`);
+    const state = report.draft ? `a draft: ${report.notDone.length} not done` : "ready to merge";
+    const copy = s.stage === "ship" ? void 0 : copyStanding(pc.cfg, approvedPage(pc, s), s.visual?.copy);
+    return {
+      message: `Pull request ${s0.pullRequest ? "updated" : "opened"} (${state}): ${url}
+The user merging it is the sign-off.${s.stage === "ship" ? " Next: cairn advance, then finish the record and close (procedures/learn.md)." : `${copy?.due ? ` The visual brief's private copy is out of date: follow ${copy.guide}.` : ""} End the turn with the link.`}`,
+      data: { url, head, ...report, ...copy ? { copy } : {} }
+    };
   });
 }
-function cmdEscalate(ctx, opts) {
+
+// plugins/cairn/cli/src/commands/visual.ts
+var VISUAL_DATA = "visual.yaml";
+var VISUAL_PAGE = "visual.html";
+var VISUAL_BUILT = "visual-built.yaml";
+var USAGE4 = 'usage: cairn visual [on | off [--note "<why>"] | build [--as-built] | link <url>]';
+var copyGuide = () => join17(pluginRoot(), "references", "visual-copy.md");
+var keepsCopy = (cfg) => cfg.visual?.publish === "claude";
+function copyUrl(url, cfg) {
+  if (!keepsCopy(cfg)) throw new Refusal("this repo does not keep copies on claude.ai", ['the user turns it on in .cairn/config.json: "visual": { "publish": "claude" }']);
+  if (!url || !/^https:\/\/claude\.ai\/[\w./-]+$/.test(url)) throw new CliError(`"${url ?? ""}" is not the address of a claude.ai page`);
+  return url;
+}
+function copyStanding(cfg, page2, copy) {
+  if (!keepsCopy(cfg) || !page2) return void 0;
+  const html = readText(page2);
+  return html === void 0 ? void 0 : { url: copy?.url ?? null, due: copy?.html !== hashText(html), guide: copyGuide() };
+}
+var approvedPage = (pc, s) => s.visual?.on && s.visual.page && s.approvals.prd && existsSync10(planFile(pc, VISUAL_PAGE)) ? planFile(pc, VISUAL_PAGE) : void 0;
+var approachMissing = (md) => !md || missingSections(md, ["Approach"]).length > 0 || emptySections(md, ["Approach"]).length > 0;
+function pageCurrent(pc, s) {
+  const v = s.visual?.page;
+  if (!v || !existsSync10(planFile(pc, VISUAL_PAGE))) return false;
+  return v.prd === hashText(readText(planFile(pc, "prd.md")) ?? "") && v.data === hashText(readText(planFile(pc, VISUAL_DATA)) ?? "");
+}
+var visualPage = (pc, s) => s.visual?.on && pageCurrent(pc, s) ? planFile(pc, VISUAL_PAGE) : void 0;
+function visualProblems(pc, s, md) {
+  if (!s.visual?.on || s.approvals.prd) return [];
+  if (approachMissing(md)) return ["prd.md has no ## Approach, which a plan with a visual brief settles before the approval"];
+  return pageCurrent(pc, s) ? [] : [s.visual.page ? `${VISUAL_PAGE} was drawn from an older prd.md or ${VISUAL_DATA}` : `${VISUAL_PAGE} has not been built`];
+}
+var VISUAL_FIX = 'have the visual-writer agent write visual.yaml, then run cairn visual build (or cairn visual off --note "<why>")';
+function cmdVisual(ctx, action, opts, url) {
+  if (action !== void 0 && !["on", "off", "build", "link"].includes(action)) throw new CliError(USAGE4);
   const pc = planCtx(ctx);
-  const pre = loadState(pc.plan.dir);
-  if (pre.track === "feature") throw new Refusal("only a fix or quick plan can be escalated; this is a feature plan");
-  if (pre.stage === "closed") throw new Refusal("the plan is closed");
-  const changed = /* @__PURE__ */ new Map();
-  const own = planRelOf(pc.plan) + "/";
-  for (const sl of allTasks(pre)) {
-    const head = sl.branch && branchExists(sl.branch, pc.plan.worktree) ? sl.branch : sl.tip;
-    if (!sl.base || !head) continue;
-    const files = changedFiles(pc.plan.worktree, pre.slug, sl.base, head);
-    if (sl.status === "in_progress" && sl.worktree && existsSync10(sl.worktree))
-      for (const args of [["diff", "--name-only", "-z", "HEAD"], ["ls-files", "--others", "--exclude-standard", "-z"]])
-        files.push(...git(args, sl.worktree).split("\0").filter((f) => f && !f.startsWith(own)));
-    changed.set(sl.id, [...new Set(files.map((f) => f.replace(/[*?]/g, "?")))].sort());
-  }
-  return mutate(pc, "escalated to a feature plan", (s) => {
-    for (const sl of allTasks(s)) sl.scope = changed.get(sl.id) ?? [];
-    const repro = s.repro ? `\`${s.repro.cmd}\` (failed with: ${s.repro.tail})` : "none recorded";
-    const from = s.track;
-    const kept = allTasks(s).find((t) => LANE_TASKS.includes(t.id))?.id ?? (from === "quick" ? "change" : "fix");
-    if (from === "quick") appendDecision(pc, "Escalate the quick change to a feature plan", `"${s.title}" is bigger than a quick change. Intent: ${s.intent?.text ?? "none recorded"}. The task and its work are kept; the plan must keep the task id "${kept}".`, typeof opts.note === "string" ? opts.note : void 0);
-    else appendDecision(pc, "Escalate the fix to a feature plan", `The bug "${s.title}" is bigger than a fix. Repro: ${repro}. The fix task and its work are kept; the plan must keep the task id "fix".`, typeof opts.note === "string" ? opts.note : void 0);
-    s.track = "feature";
-    setStage(s, "prd");
-    delete s.evidence.review;
-    delete s.approvals.ship;
-    delete s.pullRequest;
-    log(s, "escalated", `${from} \u2192 feature plan at prd`);
-    return { message: `"${s.title}" is now a feature plan at the PRD stage. The ${kept} task keeps its work, with its scope narrowed to the files it changed. Next: write the PRD.` };
+  if (action === void 0) return show(pc);
+  if (action === "build") return opts["as-built"] ? buildAfter(pc) : build(pc);
+  if (action === "link") return link(pc, url);
+  return mutate(pc, `visual brief ${action}`, (s) => {
+    if (action === "off") {
+      const why = typeof opts.note === "string" ? opts.note.trim() : "";
+      s.visual = { ...s.visual, on: false };
+      log(s, "visual off", why || void 0);
+      return { message: "Visual brief off: the PRD is approved from its text.", data: { visual: false } };
+    }
+    if (s.track !== "feature") throw new Refusal(`a ${s.track} plan has no PRD to draw`);
+    if (s.milestone) throw new Refusal("a plan of a milestone run is approved with the milestone brief, so it has no visual brief");
+    if (s.approvals.prd) throw new Refusal("the PRD is already approved; the visual brief is for approving it");
+    s.visual = { ...s.visual, on: true };
+    log(s, "visual on");
+    return { message: `Visual brief on. Before the approval: prd.md needs ## Approach, then ${VISUAL_FIX}.`, data: { visual: true } };
   });
+}
+function build(pc) {
+  const before = loadState(pc.plan.dir);
+  if (!before.visual?.on) throw new Refusal("the visual brief is off for this plan", ["turn it on first: cairn visual on"]);
+  if (before.approvals.prd) throw new Refusal("the PRD was approved from this page, so it stays as it was", ["after the build: cairn visual build --as-built"]);
+  const md = readText(planFile(pc, "prd.md"));
+  const data = readText(planFile(pc, VISUAL_DATA));
+  if (!md) throw new Refusal("there is no prd.md to draw yet", ["write prd.md first"]);
+  if (approachMissing(md)) throw new Refusal("prd.md has no ## Approach", ["the prd-writer adds it: the components, how data flows, and each choice with what lost"]);
+  if (data === void 0) throw new Refusal(`there is no ${VISUAL_DATA} in the plan folder`, ["the visual-writer agent writes it (agents/visual-writer.md has the format)"]);
+  const { visual, problems } = parseVisual(data, md);
+  if (problems.length) throw new Refusal(`${VISUAL_DATA} has ${problems.length} problem${problems.length === 1 ? "" : "s"}`, problems);
+  const { html, items } = renderVisual(visual, md);
+  return mutate(pc, "visual brief", (s) => {
+    writeText(planFile(pc, VISUAL_PAGE), html);
+    s.visual = { ...s.visual, on: true, page: { at: now(), prd: hashText(md), data: hashText(data) } };
+    log(s, "visual brief built", `${items.length} items`);
+    const copy = copyData(pc, s);
+    return { message: `Built ${planRelOf(pc.plan)}/${VISUAL_PAGE}: ${visual.drawings.length} drawing${visual.drawings.length === 1 ? "" : "s"}, ${items.length} numbered items.${copy.copy?.due ? ` This repo keeps a private copy on claude.ai: follow ${copy.copy.guide} now.` : ""}`, data: { page: planFile(pc, VISUAL_PAGE), items, ...copy } };
+  });
+}
+var copyData = (pc, s) => {
+  const copy = copyStanding(pc.cfg, planFile(pc, VISUAL_PAGE), s.visual?.copy);
+  return copy ? { copy } : {};
+};
+function link(pc, url) {
+  const at = copyUrl(url, pc.cfg);
+  const html = readText(planFile(pc, VISUAL_PAGE));
+  if (html === void 0) throw new Refusal("there is no visual brief to have a copy of", ["cairn visual build"]);
+  return mutate(pc, "private copy of the visual brief", (s) => {
+    s.visual = { ...s.visual, on: !!s.visual?.on, copy: { at: now(), url: at, html: hashText(html) } };
+    log(s, "private copy", at);
+    return { message: `Recorded the private copy: ${at}`, data: { url: at } };
+  });
+}
+function approvedText(pc, s) {
+  const page2 = s.visual.page;
+  const data = readText(planFile(pc, VISUAL_DATA)) ?? "";
+  if (hashText(data) !== page2.data) throw new Refusal(`${VISUAL_DATA} changed after the page was approved from it`, [`put it back as it was approved (git log -- ${planRelOf(pc.plan)}/${VISUAL_DATA})`]);
+  const md = readText(planFile(pc, "prd.md")) ?? "";
+  if (hashText(md) === page2.prd) return { md, data };
+  for (const text of fileVersions(pc.plan.worktree, `${planRelOf(pc.plan)}/prd.md`)) if (hashText(text) === page2.prd) return { md: text, data, edited: "approved" };
+  return { md, data, edited: "current" };
+}
+function drawAfter(pc, s, at) {
+  const { md, data, edited } = approvedText(pc, s);
+  const page2 = parseVisual(data, md);
+  const broken = page2.problems.filter((p) => !page2.drift.includes(p));
+  if (broken.length) throw new Refusal(`${VISUAL_DATA} can no longer be read`, broken);
+  const yaml = readText(planFile(pc, VISUAL_BUILT));
+  if (yaml === void 0) throw new Refusal(`there is no ${VISUAL_BUILT} in the plan folder`, ['the visual-writer agent writes it (agents/visual-writer.md, "After the build")']);
+  const tasks = allTasks(s);
+  const before = renderVisual(page2.visual, md).items;
+  const undone = [...new Set(before.flatMap((i) => i.covers))].filter((id) => !tasks.some((t) => t.covers.includes(id) && t.status === "done"));
+  const { built, problems } = parseBuilt(yaml, before, undone);
+  if (problems.length) throw new Refusal(`${VISUAL_BUILT} has ${problems.length} problem${problems.length === 1 ? "" : "s"}`, problems);
+  const { calls, notDone } = prReport(pc, s);
+  const added = requirementIds(readText(planFile(pc, "prd.md")) ?? "").filter((id) => !before.some((i) => i.covers.includes(id)));
+  const count = (as) => [...built.by.values()].filter((o) => o.as === as).length;
+  return { ...renderVisual(page2.visual, md, { built, ...s.approvals.prd && !edited ? { approvedAt: localDay(s.approvals.prd.at) } : {}, at: localDay(at), calls, notDone, added, edited }), counts: { changed: count("changed"), missing: count("missing") } };
+}
+function buildAfter(pc) {
+  const before = loadState(pc.plan.dir);
+  if (!approvedPage(pc, before)) throw new Refusal("this plan was not approved from a visual brief, so there is none to update");
+  if (!["ship", "learn", "closed"].includes(before.stage)) throw new Refusal(`the page is updated once the build is over; the plan is in ${before.stage}`, ["cairn next"]);
+  const at = now();
+  const { html, items, counts } = drawAfter(pc, before, at);
+  return mutate(pc, "visual brief, as built", (s) => {
+    writeText(planFile(pc, VISUAL_PAGE), html);
+    s.visual = { ...s.visual, on: true, built: { at } };
+    log(s, "visual brief, as built", `${counts.changed} built differently, ${counts.missing} not built`);
+    return { message: `Updated ${planRelOf(pc.plan)}/${VISUAL_PAGE} to what was built: ${counts.changed} built differently, ${counts.missing} not built.`, data: { page: planFile(pc, VISUAL_PAGE), items, ...counts } };
+  });
+}
+function refreshAfter(pc) {
+  try {
+    const s = loadState(pc.plan.dir);
+    if (!s.visual?.built || !approvedPage(pc, s)) return;
+    const { html } = drawAfter(pc, s, s.visual.built.at);
+    if (readText(planFile(pc, VISUAL_PAGE)) !== html) mutate(pc, "visual brief, as built", () => writeText(planFile(pc, VISUAL_PAGE), html));
+    if (!pc.cfg.autoCommit) commitPaths(pc.plan.worktree, [VISUAL_PAGE, VISUAL_DATA, VISUAL_BUILT].map((f) => `${planRelOf(pc.plan)}/${f}`), `cairn(${pc.plan.slug}): visual brief, as built`);
+  } catch {
+  }
+}
+function show(pc) {
+  const s = loadState(pc.plan.dir);
+  const on = !!s.visual?.on;
+  const current2 = pageCurrent(pc, s);
+  if (!on || !(current2 || approvedPage(pc, s))) return { message: on ? `Visual brief on; ${s.visual?.page ? "the page is older than prd.md or visual.yaml: run cairn visual build" : "no page yet"}.` : "Visual brief off.", data: { visual: on, current: current2, page: null, items: [] } };
+  const { md, data } = approvedPage(pc, s) ? approvedText(pc, s) : { md: readText(planFile(pc, "prd.md")) ?? "", data: readText(planFile(pc, VISUAL_DATA)) ?? "" };
+  const { visual, problems, drift } = parseVisual(data, md);
+  const items = problems.some((p) => !drift.includes(p)) ? [] : renderVisual(visual, md).items;
+  const lines = items.map((i) => `  ${i.n}. ${i.title} (${[i.where, ...i.covers.length ? [i.covers.join(", ")] : [], ...i.expect ? ["to judge after the build"] : []].join("; ")})`);
+  return { message: [`Visual brief: ${planFile(pc, VISUAL_PAGE)}`, ...s.visual?.copy ? [`Private copy: ${s.visual.copy.url}`] : [], ...lines].join("\n"), data: { visual: on, current: current2, page: planFile(pc, VISUAL_PAGE), items, ...copyData(pc, s) } };
 }
 
 // plugins/cairn/cli/src/commands/stages.ts
@@ -13286,7 +13620,7 @@ var readyFor = (pc) => readyCheck(pc).ready;
 function readyCheck(pc) {
   try {
     const s = loadState(pc.plan.dir);
-    const file = (name) => join17(pc.plan.dir, name);
+    const file = (name) => join18(pc.plan.dir, name);
     const ready = (r) => ({ ready: r });
     if (s.approvals.prd && s.stage !== "closed") {
       const md = readText(file("prd.md"));
@@ -13299,7 +13633,7 @@ ${prdSummary(md)}` });
     if (s.stage === "prd" && !s.approvals.prd) {
       const md = readText(file("prd.md"));
       const page2 = visualPage(pc, s);
-      return ready(md && !prdApprovalProblems(pc, s, md).length ? { kind: "prd", file: file("prd.md"), summary: prdSummary(md), ...page2 ? { page: page2 } : {} } : void 0);
+      return ready(md && !prdApprovalProblems(pc, s, md).length ? { kind: "prd", file: file("prd.md"), summary: prdSummary(md), ...page2 ? { page: page2 } : {}, ...page2 && s.visual?.copy ? { copy: s.visual.copy.url } : {} } : void 0);
     }
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
@@ -13430,7 +13764,7 @@ function cmdAdvance(ctx, opts) {
       if (p && p.status === "pending") p.status = "in_progress";
     }
     log(s, "advanced", to);
-    if (to === "closed") return { message: `Closed "${s.title}". The record is ${join17(pc.plan.dir, "RECORD.md")}.` };
+    if (to === "closed") return { message: `Closed "${s.title}". The record is ${join18(pc.plan.dir, "RECORD.md")}.` };
     const running = to === "execute" ? allTasks(s).filter((x) => x.status === "in_progress").map((x) => x.id) : [];
     const early = running.length ? ` Already building: ${running.join(", ")}.` : "";
     const behind = stale.length ? ` Could not bring the locked proofs into ${stale.join(", ")}: in each task worktree, commit and run git merge ${s.branch}.` : "";
@@ -13459,7 +13793,7 @@ function cmdClose(ctx, opts) {
     setStage(s, "closed");
     onAdvance(pc, s, "learn", "closed", opts, followups);
     log(s, "closed");
-    return { message: `Closed "${s.title}". The record is ${join17(pc.plan.dir, "RECORD.md")}.` };
+    return { message: `Closed "${s.title}". The record is ${join18(pc.plan.dir, "RECORD.md")}.` };
   });
   return closeMemory(pc, r);
 }
@@ -13621,10 +13955,10 @@ function listPlans(ctx) {
     const ref = planRef(slug, ctx.worktrees, b);
     try {
       const rel = resolvePlanDir(slug, { ref: b, cwd: ctx.top });
-      const raw = ref.dir && existsSync12(join18(ref.dir, "state.json")) ? readFileSync8(join18(ref.dir, "state.json"), "utf8") : git(["show", `${b}:${rel}/state.json`], ctx.top);
+      const raw = ref.dir && existsSync12(join19(ref.dir, "state.json")) ? readFileSync8(join19(ref.dir, "state.json"), "utf8") : git(["show", `${b}:${rel}/state.json`], ctx.top);
       const state = parseState(raw);
       if (state.branch !== b) continue;
-      rows2.push({ state, live: !!ref.dir, worktree: ref.worktree, dir: ref.dir ?? join18(ctx.mainRoot, resolvePlanDir(slug, { root: ctx.mainRoot }) ?? rel ?? planRelIn(slug, ctx.mainRoot)) });
+      rows2.push({ state, live: !!ref.dir, worktree: ref.worktree, dir: ref.dir ?? join19(ctx.mainRoot, resolvePlanDir(slug, { root: ctx.mainRoot }) ?? rel ?? planRelIn(slug, ctx.mainRoot)) });
     } catch {
     }
   }
@@ -13793,11 +14127,16 @@ ${check2} Follow: ${procedurePath("linear-settle")}` : ""}`, data: { plans: show
       ...w.map((x) => `! ${x}`),
       ...ctx.task ? [`(You are in the worktree for task "${ctx.task}".)`] : []
     ].join("\n"),
-    data: { state: opts.full ? s : slimState(s), ...usage ? { usage } : {}, ...branchReviewer ? { branchReviewer } : {}, suggestionCounts: suggestionCounts(s, openSuggestions, Object.values(hardeningByArea).reduce((a, b) => a + b, 0)), next: next2, ...s.linear ? { foundational: foundationalSafe(s, pc) } : {}, level: levelOf(s), levelLabel: levelLabel(s), timing, prOpen, ...label ? { prLabel: label } : {}, ...settleData(due2), ready: readyFor(pc), visual: { on: !!s.visual?.on, page: visualPage(pc, s) ?? null }, warnings: w, task: ctx.task ?? null, planWorktree: pc.plan.worktree, planDir: pc.plan.dir, modActive: modIsActive(ctx), openSuggestions, hardeningItems, hardeningByArea, knownFailures: knownFailures(s).map((x) => ({ key: `${s.slug}:${x.id}`, command: x.testCmd, text: x.text })) }
+    data: { state: opts.full ? s : slimState(s), ...usage ? { usage } : {}, ...branchReviewer ? { branchReviewer } : {}, suggestionCounts: suggestionCounts(s, openSuggestions, Object.values(hardeningByArea).reduce((a, b) => a + b, 0)), next: next2, ...s.linear ? { foundational: foundationalSafe(s, pc) } : {}, level: levelOf(s), levelLabel: levelLabel(s), timing, prOpen, ...label ? { prLabel: label } : {}, ...settleData(due2), ready: readyFor(pc), visual: visualStatus(pc, s), warnings: w, task: ctx.task ?? null, planWorktree: pc.plan.worktree, planDir: pc.plan.dir, modActive: modIsActive(ctx), openSuggestions, hardeningItems, hardeningByArea, knownFailures: knownFailures(s).map((x) => ({ key: `${s.slug}:${x.id}`, command: x.testCmd, text: x.text })) }
   };
 }
+function visualStatus(pc, s) {
+  const page2 = visualPage(pc, s) ?? approvedPage(pc, s);
+  const copy = copyStanding(pc.cfg, page2, s.visual?.copy);
+  return { on: !!s.visual?.on, page: page2 ?? null, ...s.visual?.built ? { asBuilt: true } : {}, ...copy ? { copy } : {} };
+}
 var settleData = (due2) => due2.length ? { settle: { plans: due2.map((u) => ({ slug: u.plan.slug, outcome: u.outcome })), procedure: procedurePath("linear-settle") } } : {};
-var procedurePath = (name) => join18(pluginRoot(), "procedures", `${name}.md`);
+var procedurePath = (name) => join19(pluginRoot(), "procedures", `${name}.md`);
 function cmdNext(ctx) {
   if (!ctx.plan) {
     const due3 = unsettledSafe(ctx);
@@ -13850,10 +14189,10 @@ function cmdRender(ctx) {
   if (ctx.plan) {
     const pc = planCtx(ctx);
     withLock(pc.plan.dir, () => saveState(pc.plan.dir, loadState(pc.plan.dir)));
-    return { message: `Rendered ${join18(pc.plan.dir, "STATUS.md")}.` };
+    return { message: `Rendered ${join19(pc.plan.dir, "STATUS.md")}.` };
   }
   refreshMemory(ctx.top, ctx);
-  return { message: `Rendered ${join18(ctx.top, OVERVIEW_REL)} (the changelog).` };
+  return { message: `Rendered ${join19(ctx.top, OVERVIEW_REL)} (the changelog).` };
 }
 
 // plugins/cairn/cli/src/commands/records.ts
@@ -13863,7 +14202,7 @@ function whyLine(md) {
   const para = body.split(/\n\s*\n/)[0]?.replace(/\s+/g, " ").trim() ?? "";
   return para.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? para;
 }
-var changelogIn = (root, e) => PLANS_DIRS.map((d) => join19(root, d, basename4(e.dir), "changelog.md")).find((p) => existsSync13(p));
+var changelogIn = (root, e) => PLANS_DIRS.map((d) => join20(root, d, basename4(e.dir), "changelog.md")).find((p) => existsSync13(p));
 function changelogEntry(e, root) {
   const path = (root === void 0 ? void 0 : changelogIn(root, e)) ?? e.changelog;
   return path ? stripControl(readText(path) ?? "").trim() : "";
@@ -13878,19 +14217,19 @@ function planEntries(ctx) {
   const bases = plansDirsIn(main2);
   for (const base3 of bases)
     for (const name of readdirSync7(base3)) {
-      const raw = readText(join19(base3, name, "state.json"));
+      const raw = readText(join20(base3, name, "state.json"));
       if (raw === void 0) continue;
       try {
         const state = parseState(raw);
-        if (!found.has(state.slug)) found.set(state.slug, { state, dir: join19(base3, name) });
+        if (!found.has(state.slug)) found.set(state.slug, { state, dir: join20(base3, name) });
       } catch {
       }
     }
   return [...found.values()].map(({ state, dir }) => {
-    let recordPath = join19(dir, "RECORD.md");
-    if (!existsSync13(recordPath)) recordPath = bases.map((b) => join19(b, basename4(dir), "RECORD.md")).find((p) => existsSync13(p)) ?? recordPath;
-    let changelogPath = PLANS_DIRS.map((d) => join19(ctx.top, d, basename4(dir), "changelog.md")).find((p) => existsSync13(p)) ?? join19(dir, "changelog.md");
-    if (!existsSync13(changelogPath)) changelogPath = bases.map((b) => join19(b, basename4(dir), "changelog.md")).find((p) => existsSync13(p)) ?? changelogPath;
+    let recordPath = join20(dir, "RECORD.md");
+    if (!existsSync13(recordPath)) recordPath = bases.map((b) => join20(b, basename4(dir), "RECORD.md")).find((p) => existsSync13(p)) ?? recordPath;
+    let changelogPath = PLANS_DIRS.map((d) => join20(ctx.top, d, basename4(dir), "changelog.md")).find((p) => existsSync13(p)) ?? join20(dir, "changelog.md");
+    if (!existsSync13(changelogPath)) changelogPath = bases.map((b) => join20(b, basename4(dir), "changelog.md")).find((p) => existsSync13(p)) ?? changelogPath;
     return {
       state,
       dir,
@@ -13943,7 +14282,8 @@ function cmdRecords(ctx) {
 var OVERVIEW_REL = `${DOCS_DIR}/OVERVIEW.md`;
 var CHANGELOG_MARK = "<!-- Generated by cairn from each plan's changelog entry and record. Edits here are overwritten. -->";
 var NONE = "None yet.";
-var recordRel = (root, e) => PLANS_DIRS.map((d) => `${d}/${basename5(e.dir)}/RECORD.md`).find((rel) => existsSync14(join20(root, rel)));
+var recordRel = (root, e) => PLANS_DIRS.map((d) => `${d}/${basename5(e.dir)}/RECORD.md`).find((rel) => existsSync14(join21(root, rel)));
+var visualRel = (root, e) => e.state.visual?.on && e.state.visual.page ? PLANS_DIRS.map((d) => `${d}/${basename5(e.dir)}/visual.html`).find((rel) => existsSync14(join21(root, rel))) : void 0;
 var byNewest = (a, b) => b.date.localeCompare(a.date) || a.state.slug.localeCompare(b.state.slug);
 function renderChangelog(root, plans) {
   const out = ["# Changelog", "", CHANGELOG_MARK, ""];
@@ -13955,10 +14295,10 @@ function renderChangelog(root, plans) {
       text = changelogText(p, root);
     } catch {
     }
-    const r = recordRel(root, p);
     out.push(`## ${p.date} \xB7 ${stripControl(p.state.title)}`, "");
     if (text) out.push(text, "");
-    if (r) out.push(`[Record](${posix2.relative(DOCS_DIR, r)})`, "");
+    const links = [["Record", recordRel(root, p)], ["Visual brief", visualRel(root, p)]].flatMap(([name, rel]) => rel ? [`[${name}](${posix2.relative(DOCS_DIR, rel)})`] : []);
+    if (links.length) out.push(links.join(" \xB7 "), "");
   }
   return `${out.join("\n").replace(/\n+$/, "")}
 `;
@@ -13987,17 +14327,17 @@ function memoryIndex(root, plansOf) {
 // plugins/cairn/cli/src/commands/memory.ts
 var removed = (what) => new Refusal(`${what} was removed; the changelog in ${OVERVIEW_REL} replaces it.`);
 function refreshMemory(root, ctx) {
-  const before = readText(join21(root, OVERVIEW_REL));
+  const before = readText(join22(root, OVERVIEW_REL));
   const after2 = renderChangelog(root, planEntries(ctx));
   if (before === after2) return [];
-  writeText(join21(root, OVERVIEW_REL), after2);
+  writeText(join22(root, OVERVIEW_REL), after2);
   return [OVERVIEW_REL];
 }
 function refreshUsage(root) {
-  const before = readText(join21(root, USAGE_REL));
+  const before = readText(join22(root, USAGE_REL));
   const after2 = renderUsage(root);
   if (before === after2) return [];
-  writeText(join21(root, USAGE_REL), after2);
+  writeText(join22(root, USAGE_REL), after2);
   return [USAGE_REL];
 }
 function writeMemory(pc, s) {
@@ -14007,7 +14347,7 @@ function writeMemory(pc, s) {
     const u = planUsage(commonDir(pc.ctx.mainRoot), s.slug);
     if (u) {
       const rel = `${planRelOf(pc.plan)}/usage.json`;
-      writeText(join21(root, rel), `${JSON.stringify({ ...u, slug: s.slug, closedAt: (/* @__PURE__ */ new Date()).toISOString() }, null, 2)}
+      writeText(join22(root, rel), `${JSON.stringify({ ...u, slug: s.slug, closedAt: (/* @__PURE__ */ new Date()).toISOString() }, null, 2)}
 `);
       changed.push(rel);
       archiveLedger(commonDir(pc.ctx.mainRoot), s.slug);
@@ -14032,10 +14372,10 @@ function cmdIndex(ctx) {
 }
 
 // plugins/cairn/cli/src/host.ts
-import { spawnSync as spawnSync6 } from "node:child_process";
+import { spawnSync as spawnSync7 } from "node:child_process";
 import { existsSync as existsSync15, realpathSync as realpathSync2 } from "node:fs";
 var orcaBin = () => process.env.CAIRN_ORCA || "orca";
-var parse4 = (s) => {
+var parse5 = (s) => {
   try {
     return JSON.parse(s);
   } catch {
@@ -14043,10 +14383,10 @@ var parse4 = (s) => {
   }
 };
 function orca(args, opts = {}) {
-  const r = spawnSync6(orcaBin(), [...args, "--json"], { encoding: "utf8", timeout: opts.timeoutMs ?? 2e4, ...opts.cwd ? { cwd: opts.cwd } : {} });
+  const r = spawnSync7(orcaBin(), [...args, "--json"], { encoding: "utf8", timeout: opts.timeoutMs ?? 2e4, ...opts.cwd ? { cwd: opts.cwd } : {} });
   if (r.error || typeof r.stdout !== "string") return { ok: false, error: r.error?.message ?? "no output" };
   try {
-    const v = parse4(r.stdout);
+    const v = parse5(r.stdout);
     return v.ok === true ? { ok: true, result: v.result ?? {} } : { ok: false, error: v.error?.message ?? (r.stderr || "failed").trim() };
   } catch {
     return { ok: false, error: (r.stderr || r.stdout || "not JSON").trim().slice(0, 300) };
@@ -14108,7 +14448,7 @@ var sh = (w) => /^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`
 function pidOf(sessionId, waitMs = 15e3) {
   const until = Date.now() + waitMs;
   for (; ; ) {
-    const ps = spawnSync6("ps", ["-A", "-ww", "-o", "pid=,args="], { encoding: "utf8" });
+    const ps = spawnSync7("ps", ["-A", "-ww", "-o", "pid=,args="], { encoding: "utf8" });
     for (const line of (ps.stdout ?? "").split("\n")) {
       const m = /^\s*(\d+)\s+(.*)$/.exec(line);
       if (m && m[2].includes(`--session-id ${sessionId}`) && !/^(\S*\/)?(sh|bash|zsh|dash)\s/.test(m[2])) return Number(m[1]);
@@ -14151,7 +14491,7 @@ function cmdNew(ctx, slug, opts) {
     if (track !== "feature") throw new Refusal(`notes start a pass, which is a feature plan, not a ${track} plan`, [`leave out --track ${track}`]);
     if (typeof opts.level === "string" && opts.level !== "standard") throw new Refusal("a pass over notes builds with Standard rules", ["leave out --level"]);
     const n2 = String(opts.notes);
-    notes = n2 === "-" ? typeof opts.stdin === "string" ? opts.stdin : "" : readText(join22(ctx.cwd, n2)) ?? readText(n2) ?? "";
+    notes = n2 === "-" ? typeof opts.stdin === "string" ? opts.stdin : "" : readText(join23(ctx.cwd, n2)) ?? readText(n2) ?? "";
     if (!notes.trim()) throw new CliError(n2 === "-" ? "--notes - needs the notes piped in" : `cannot read the notes at ${n2}`);
   }
   const branch = planBranch(slug, track);
@@ -14201,21 +14541,21 @@ function cmdNew(ctx, slug, opts) {
     else {
       const root = worktreeRoot(cfg, ctx.mainRoot);
       if (!cfg.worktreeRoot) ensureExcluded(ctx.mainRoot, ".claude/worktrees/");
-      wt = join22(root, worktreeName(branch));
+      wt = join23(root, worktreeName(branch));
       git(["worktree", "add", "-q", "-b", branch, wt, base3], ctx.top);
     }
   }
   ensureExcluded(ctx.mainRoot, `${CAIRN_DIR}/work/`);
   excludeScratch(ctx.mainRoot);
   const rel = `${PLANS_DIR}/${planDirName(slug, /* @__PURE__ */ new Date())}`;
-  const dir = join22(wt, rel);
-  writeText(join22(dir, "decisions.md"), `# Decisions: ${title}
+  const dir = join23(wt, rel);
+  writeText(join23(dir, "decisions.md"), `# Decisions: ${title}
 
 Append-only. Written by \`cairn decide\` as each decision is made.
 ${track === "quick" ? `
 Intent: ${intent}
 ` : ""}${notes !== void 0 ? "\nSource: the user's notes in notes.md. Each note is a requirement, an assumption, or moved out.\n" : ""}`);
-  if (notes !== void 0) writeText(join22(dir, "notes.md"), notes.endsWith("\n") ? notes : `${notes}
+  if (notes !== void 0) writeText(join23(dir, "notes.md"), notes.endsWith("\n") ? notes : `${notes}
 `);
   const state = newState(slug, title, track, branch, base3, track === "fix" ? "repro" : track === "quick" ? "execute" : notes !== void 0 ? "prd" : "discover");
   if (notes !== void 0) {
@@ -14256,11 +14596,11 @@ Intent: ${intent}
   };
 }
 function cmdProductInit(ctx) {
-  const dir = join22(ctx.top, `${DOCS_DIR}/product`);
-  const prd = join22(dir, "PRD.md");
+  const dir = join23(ctx.top, `${DOCS_DIR}/product`);
+  const prd = join23(dir, "PRD.md");
   if (existsSync16(prd)) throw new Refusal(`${DOCS_DIR}/product/PRD.md already exists`, ["edit it with the product procedure instead"]);
   writeText(prd, template("product-prd.md") ?? "# Product PRD\n\n## Vision\n\n## Users\n\n## Non-goals\n\n## Non-functional requirements\n\n## Must not trade off\n\n## Roadmap\n");
-  writeText(join22(dir, "decisions", ".gitkeep"), "");
+  writeText(join23(dir, "decisions", ".gitkeep"), "");
   return { message: `Created ${DOCS_DIR}/product/PRD.md and decisions/ on ${ctx.branch}. Fill it in, then commit.`, data: { path: prd } };
 }
 var REMOVED_DECIDE_OPTS = ["lasting", "promote", "replaces", "areas", "paths", "plan", "date"];
@@ -14373,7 +14713,7 @@ function levelCheck(s, to) {
 }
 
 // plugins/cairn/cli/src/plan-parse.ts
-var import_yaml3 = __toESM(require_dist(), 1);
+var import_yaml4 = __toESM(require_dist(), 1);
 var BLOCK2 = /```ya?ml\s+cairn-tasks\s*\n([\s\S]*?)```/;
 var COMPLEXITY = ["simple", "standard", "complex"];
 var KINDS2 = ["prefactor"];
@@ -14391,7 +14731,7 @@ function parsePlan(planMd, prdMd) {
   if (!block2) return { phases: [], problems: [...problems, "plan.md has no ```yaml cairn-tasks block under ## Phases"] };
   let doc;
   try {
-    doc = (0, import_yaml3.parse)(block2);
+    doc = (0, import_yaml4.parse)(block2);
   } catch (e) {
     return { phases: [], problems: [...problems, `cairn-tasks YAML does not parse: ${e.message}`] };
   }
@@ -14522,10 +14862,10 @@ function cmdPlanLoad(ctx, opts) {
   const prdMd = readText(planFile(pc, "prd.md")) ?? "";
   if (!planMd) throw new Refusal("plan.md does not exist", ["write it from templates/plan.md"]);
   const parsed = parsePlan(planMd, prdMd);
-  const link = loadState(pc.plan.dir).linear;
-  if (link && !parsed.problems.length) parsed.problems.push(...issueOrderProblems(link, parsed.phases, prdMd, planMd));
+  const link2 = loadState(pc.plan.dir).linear;
+  if (link2 && !parsed.problems.length) parsed.problems.push(...issueOrderProblems(link2, parsed.phases, prdMd, planMd));
   const approaches = (sections(planMd).get("approaches considered") ?? "").replace(/<!--[\s\S]*?-->/g, "").trim();
-  if (isFoundational(link, linearConfig(pc.cfg)) && (!approaches || /<(approach|reason)>/.test(approaches)))
+  if (isFoundational(link2, linearConfig(pc.cfg)) && (!approaches || /<(approach|reason)>/.test(approaches)))
     parsed.problems.push("this plan is foundational (an issue carries the foundational label), and plan.md has no ## Approaches considered: name the approach chosen and each one rejected, with a reason");
   const planOnly = !!opts["plan-only"];
   const proofsMd = planOnly ? void 0 : readText(planFile(pc, "proofs.md"));
@@ -14612,7 +14952,7 @@ proofs.md was not read (--plan-only).${earlyBuild(s) ? " Next: start the first t
 
 // plugins/cairn/cli/src/commands/tasks.ts
 import { existsSync as existsSync18 } from "node:fs";
-import { basename as basename6, join as join24 } from "node:path";
+import { basename as basename6, join as join25 } from "node:path";
 
 // plugins/cairn/cli/src/commands/phase.ts
 function newSuggestionsText(s) {
@@ -14716,9 +15056,9 @@ ${buildText.trim()}` : buildText}`, data: { ran: tests.ran, ok: tests.ok, comman
 }
 
 // plugins/cairn/cli/src/devstack.ts
-import { spawn as spawn2, spawnSync as spawnSync7 } from "node:child_process";
+import { spawn as spawn2, spawnSync as spawnSync8 } from "node:child_process";
 import { existsSync as existsSync17 } from "node:fs";
-import { join as join23 } from "node:path";
+import { join as join24 } from "node:path";
 var STACKS = [
   // plat (Supabase-compatible local stack): `plat dev` writes .plat/; `plat dev --drop` removes its containers and database volume.
   { marker: ".plat", cmd: ["plat", "dev", "--drop", "--json"], label: "plat" }
@@ -14726,18 +15066,18 @@ var STACKS = [
 function teardownDevStacks(worktree, bin) {
   const lines = [];
   for (const s of STACKS) {
-    if (!existsSync17(join23(worktree, s.marker))) continue;
+    if (!existsSync17(join24(worktree, s.marker))) continue;
     const [cmd, ...args] = s.cmd;
-    const r = spawnSync7(bin ? bin(cmd) : cmd, args, { cwd: worktree, encoding: "utf8", timeout: 18e4 });
+    const r = spawnSync8(bin ? bin(cmd) : cmd, args, { cwd: worktree, encoding: "utf8", timeout: 18e4 });
     if (r.error?.code === "ENOENT") continue;
     lines.push(r.status === 0 ? `Stopped the task's local ${s.label} stack.` : `Could not stop the task's local ${s.label} stack (\`${s.cmd.join(" ")}\` in ${worktree}): ${(r.stderr || r.error?.message || "").trim().split("\n").pop()}`);
   }
   return lines;
 }
-var hasDevStack = (worktree) => STACKS.some((s) => existsSync17(join23(worktree, s.marker)));
+var hasDevStack = (worktree) => STACKS.some((s) => existsSync17(join24(worktree, s.marker)));
 var q = (x) => `'${x.replace(/'/g, `'\\''`)}'`;
 function teardownInBackground(worktree, after2, bin) {
-  const stops = STACKS.filter((s) => existsSync17(join23(worktree, s.marker))).map((s) => `(cd ${q(worktree)} && ${[bin ? bin(s.cmd[0]) : s.cmd[0], ...s.cmd.slice(1)].map(q).join(" ")}) >/dev/null 2>&1`);
+  const stops = STACKS.filter((s) => existsSync17(join24(worktree, s.marker))).map((s) => `(cd ${q(worktree)} && ${[bin ? bin(s.cmd[0]) : s.cmd[0], ...s.cmd.slice(1)].map(q).join(" ")}) >/dev/null 2>&1`);
   const script = [...stops, ...after2.map((c) => `${c.map(q).join(" ")} >/dev/null 2>&1`)].join("; ");
   spawn2("sh", ["-c", script], { detached: true, stdio: "ignore" }).unref();
 }
@@ -14790,7 +15130,7 @@ function taskStart(pc, id, opts) {
   let needsSetup = false;
   const r = mutate(pc, void 0, (s) => {
     const branch = taskBranch(plan2.slug, id);
-    const path = join24(worktreeRoot(cfg, ctx.mainRoot), `${basename6(plan2.worktree)}--${id}`);
+    const path = join25(worktreeRoot(cfg, ctx.mainRoot), `${basename6(plan2.worktree)}--${id}`);
     const pb = s.branch;
     const sl = findTask(s, id);
     if (!sl) throw new Refusal(`no task "${id}" in this plan`, ["cairn ready"]);
@@ -15081,190 +15421,35 @@ function cmdStep(ctx, name, opts) {
   });
 }
 
-// plugins/cairn/cli/src/commands/pr.ts
-import { spawnSync as spawnSync8 } from "node:child_process";
-function madeAlone(decisions) {
-  const re = /^### \d+\. (Assumed|Departs from the approach): (.+)\n\*\*Decision:\*\* (.+)$/gm;
-  return [...(decisions ?? "").matchAll(re)].map((m) => `${m[1]}: ${m[2].trim()} \u2192 ${m[3].trim()}`);
-}
-function prReport(pc, s) {
-  const tasks = allTasks(s);
-  const built = tasks.filter((t) => t.status === "done");
-  const notDone = [];
-  const out = leftOut(s);
-  for (const t of out) notDone.push(setAside(t) ? `Task "${t.name}" was set aside${t.note ? `: ${t.note}` : ""}` : `Task "${t.name}" was not started: it waits on a task that was set aside`);
-  for (const t of tasks) if (t.status !== "done" && !out.includes(t)) notDone.push(`Task "${t.name}" is not finished`);
-  const proofs = proofProblems(pc, s);
-  for (const p of proofs) notDone.push(`Proof: ${p}`);
-  const suite = !pc.cfg.test ? "no test command is configured" : suiteGreenAtHead(pc) ? "green on this commit" : void 0;
-  if (!suite) notDone.push(`The full test suite is not green on this commit${s.lastRed?.failing?.length ? ` (${s.lastRed.failing[0]})` : ""}`);
-  const fix = fastLane(s);
-  if (!fix && s.evidence.verify?.result !== "pass") notDone.push("The check stage did not pass");
-  const review = s.evidence.review;
-  if (review?.result !== "pass") notDone.push("The review did not pass");
-  else if (review.blocking) notDone.push(`${review.blocking} blocking review finding${review.blocking === 1 ? "" : "s"} still open`);
-  if (prdEditedSinceApproval(s, readText(planFile(pc, "prd.md")))) notDone.push("prd.md changed after it was approved, and the edits are not approved");
-  for (const n2 of s.notDone ?? []) notDone.push(`${n2.what} \u2014 ${n2.why}`);
-  const total = s.endProofs?.list.filter((p) => !p.retired).length ?? 0;
-  const done = [
-    `Tasks: ${built.length} of ${tasks.length} merged`,
-    `Full test suite: ${suite ?? "not green"}`,
-    ...total ? [`Proofs: ${proofs.length ? `${proofs.length} problem${proofs.length === 1 ? "" : "s"} (see Not done)` : `all ${total} green`}`] : [],
-    `Review: ${review?.result === "pass" ? `passed${review.blocking ? `, ${review.blocking} blocking open` : ", nothing blocking"}` : "not passed"}`
-  ];
-  const calls = [...(s.calls ?? []).map((c) => `${c.what} \u2014 ${c.why}`), ...madeAlone(readText(planFile(pc, "decisions.md")))];
-  return { done, calls, notDone, draft: notDone.length > 0 };
-}
-var BODY_START = "<!-- cairn:start -->";
-var BODY_END = "<!-- cairn:end -->";
-var OLD_END = /^Plan: `[^`\n]+` · record: `RECORD\.md` in the plan folder$/m;
-var CLOSING = /^(?:Closes [A-Z][A-Z0-9]*-\d+\s*)+/;
-function withCairnPart(existing, mine) {
-  const from = existing.indexOf(BODY_START);
-  const to = existing.lastIndexOf(BODY_END);
-  if (from >= 0 && to > from) return `${existing.slice(0, from)}${mine}${existing.slice(to + BODY_END.length)}`;
-  const text = existing.replaceAll(BODY_START, "").replaceAll(BODY_END, "");
-  const old = OLD_END.exec(text);
-  const rest = (old ? text.slice(old.index + old[0].length) : text).trim().replace(CLOSING, "").trim();
-  return rest ? `${mine}
-
-${rest}` : mine;
-}
-var list3 = (xs) => xs.length ? xs.map((x) => `- ${x.replace(/\s*\n\s*/g, " ")}`) : ["- None"];
-function prBody(pc, s) {
-  const r = prReport(pc, s);
-  let after2 = [];
-  try {
-    after2 = crossPlanBlockers(pc.ctx, s);
-  } catch {
-  }
-  const built = (sections(readText(planFile(pc, "RECORD.md")) ?? "").get("what was built") ?? "").trim();
-  const moved = (s.suggestions ?? []).filter((x) => x.kind === "moved").map((x) => x.text);
-  const closes2 = closingKeys(pc, s).map((k) => `Closes ${k}`);
-  const text = [
-    ...built ? [built, ""] : [],
-    "## Done",
-    ...list3(r.done),
-    "",
-    `## Calls made for you (${r.calls.length})`,
-    ...list3(r.calls),
-    "",
-    `## Not done (${r.notDone.length})`,
-    ...list3(r.notDone),
-    "",
-    ...moved.length ? [`## Moved out of this pass (${moved.length})`, ...list3(moved), "", "Too big for a polish pass: kept as follow-ups (filed in Linear when the repo uses it).", ""] : [],
-    ...after2.length ? [`**Merge after:** ${after2.join("; ")}`, ""] : [],
-    r.draft ? "This is a draft because something above is not done. Merge it as it is, or send it back with notes." : "Everything the PRD asked for is done and green. Merging is your sign-off.",
-    "",
-    `Plan: \`${s.slug}\` \xB7 record: \`RECORD.md\` in the plan folder`,
-    ...closes2.length ? ["", ...closes2] : []
-  ].join("\n");
-  const body = `${BODY_START}
-${text.replaceAll("<!-- cairn:", "<!-- cairn ")}
-${BODY_END}`;
-  return { title: s.title, body, report: r };
-}
-var gh = (args, cwd) => {
-  const r = spawnSync8("gh", args, { cwd, encoding: "utf8", timeout: 6e4 });
-  return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
-};
-function currentPr(cwd, branch) {
-  const r = spawnSync8("gh", ["pr", "view", branch, "--json", "body,baseRefName"], { cwd, encoding: "utf8", timeout: 6e4 });
-  if (r.status !== 0) return void 0;
-  try {
-    const d = JSON.parse(r.stdout);
-    return { body: typeof d.body === "string" ? d.body : "", ...typeof d.baseRefName === "string" && d.baseRefName ? { base: d.baseRefName } : {} };
-  } catch {
-    return void 0;
-  }
-}
-function cmdPr(ctx, action, opts, what) {
-  if (action !== "body" && action !== "open" && action !== "not-done") throw new CliError('usage: cairn pr body | cairn pr open | cairn pr not-done "<what is not done>" --why "<why; what was tried; the fix you propose>"');
-  const pc = planCtx(ctx);
-  if (action === "not-done") {
-    const why = typeof opts.why === "string" ? opts.why.trim() : "";
-    if (!what?.trim() || !why) throw new CliError('usage: cairn pr not-done "<what is not done>" --why "<why; what was tried; the fix you propose>"');
-    return mutate(pc, "not done recorded", (s) => {
-      (s.notDone ??= []).push({ at: now(), event: "reported", what: what.trim(), why });
-      log(s, "not done: reported", what.trim(), why);
-      return { message: `Recorded as not done: ${what.trim()}. The pull request will list it and open as a draft.` };
-    });
-  }
-  const wt = pc.plan.worktree;
-  const s0 = loadState(pc.plan.dir);
-  const { title, body, report } = prBody(pc, s0);
-  if (action === "body") return { message: body, data: { title, body, ...report } };
-  if (!["ship", "learn", "closed"].includes(s0.stage)) throw new Refusal(`the pull request opens at ship; the plan is in ${s0.stage}`, ["cairn next"]);
-  const record = fastLane(s0) ? [] : recordProblems(pc);
-  if (record.length) throw new Refusal(record.join("; "), ["write RECORD.md from templates/record.md"]);
-  const pushed = gitTry(["push", "-u", "origin", s0.branch], wt);
-  if (!pushed.ok) throw new Refusal(`could not push ${s0.branch}: ${pushed.out}`, ["check the remote and credentials, then run cairn pr open again"]);
-  const head = git(["rev-parse", "HEAD"], wt);
-  const seen = gh(["pr", "view", s0.branch, "--json", "url,isDraft,state", "-q", '[.url, (.isDraft|tostring), .state] | join(" ")'], wt);
-  const [seenUrl, seenDraft, seenState] = seen.ok ? seen.out.split(" ") : [];
-  if (seen.ok && seenState === "MERGED" && s0.pullRequest?.url === seenUrl && !changesSince(wt, s0.pullRequest.head, planRelOf(pc.plan), s0.baseMerges ?? []).length)
-    return { message: `The pull request is already merged: ${seenUrl}. Nothing to update.`, data: { url: seenUrl, head, merged: true, ...report } };
-  let url = seenUrl;
-  let target = planTarget(wt, s0, pc.cfg);
-  if (seen.ok && seenState === "OPEN") {
-    const live = currentPr(wt, s0.branch);
-    if (!live) throw new Refusal("could not read the open pull request, and updating it blind could lose notes written on it", ["check gh (gh auth status), then run cairn pr open again"]);
-    const stale = !!live.base && live.base === s0.unstackedFrom && !s0.stackedOn;
-    if (live.base && !stale) target = live.base;
-    const edited = gh(["pr", "edit", s0.branch, "--title", title, ...stale ? ["--base", target] : [], "--body", withCairnPart(live.body, body)], wt);
-    if (!edited.ok) throw new Refusal(`could not update the pull request: ${edited.out}`);
-    if (String(report.draft) !== seenDraft) {
-      const flipped = gh(["pr", "ready", s0.branch, ...report.draft ? ["--undo"] : []], wt);
-      if (!flipped.ok) throw new Refusal(`could not mark the pull request ${report.draft ? "as a draft" : "ready"}: ${flipped.out}`);
-    }
-  } else {
-    const made = gh(["pr", "create", "--base", target, "--head", s0.branch, "--title", title, "--body", body, ...report.draft ? ["--draft"] : []], wt);
-    if (!made.ok) throw new Refusal(`could not open the pull request: ${made.out}`, ["check that gh is installed and signed in (gh auth status), then run cairn pr open again"]);
-    url = made.out.split("\n").filter((l) => /^https?:\/\//.test(l)).pop() ?? made.out;
-  }
-  rememberPrState({ url, branch: s0.branch }, "open", prCacheFile(ctx.mainRoot));
-  return mutate(pc, "pull request opened", (s) => {
-    s.pullRequest = { url, draft: report.draft, base: target, notDone: report.notDone.length, at: now(), head };
-    trackPlan(ctx, s);
-    log(s, s0.pullRequest ? "pull request updated" : "pull request opened", `${report.draft ? "draft" : "ready"}: ${url}`);
-    const state = report.draft ? `a draft: ${report.notDone.length} not done` : "ready to merge";
-    return {
-      message: `Pull request ${s0.pullRequest ? "updated" : "opened"} (${state}): ${url}
-The user merging it is the sign-off.${s.stage === "ship" ? " Next: cairn advance, then finish the record and close (procedures/learn.md)." : " End the turn with the link."}`,
-      data: { url, head, ...report }
-    };
-  });
-}
-
 // plugins/cairn/cli/src/commands/migrate.ts
 import { existsSync as existsSync19, lstatSync, mkdirSync as mkdirSync7, readdirSync as readdirSync8, renameSync as renameSync4, rmdirSync } from "node:fs";
-import { dirname as dirname5, join as join25 } from "node:path";
+import { dirname as dirname5, join as join26 } from "node:path";
 var PAIRS = [
   [LEGACY_CAIRN_DIR, CAIRN_DIR],
   [LEGACY_DOCS_DIR, DOCS_DIR]
 ];
 function isCairns(root, old) {
-  if (old === LEGACY_CAIRN_DIR) return existsSync19(join25(root, old, "config.json"));
-  if (existsSync19(join25(root, old, "product"))) return true;
-  const plans = join25(root, old, "plans");
-  return existsSync19(plans) && readdirSync8(plans).some((n2) => existsSync19(join25(plans, n2, "state.json")));
+  if (old === LEGACY_CAIRN_DIR) return existsSync19(join26(root, old, "config.json"));
+  if (existsSync19(join26(root, old, "product"))) return true;
+  const plans = join26(root, old, "plans");
+  return existsSync19(plans) && readdirSync8(plans).some((n2) => existsSync19(join26(plans, n2, "state.json")));
 }
 var legacyLayout = (root) => PAIRS.map(([old]) => old).filter((p) => isCairns(root, p));
 var tracked = (root, rel) => git(["ls-files", "--", rel], root) !== "";
 function move(root, from, to) {
-  mkdirSync7(dirname5(join25(root, to)), { recursive: true });
+  mkdirSync7(dirname5(join26(root, to)), { recursive: true });
   if (tracked(root, from)) git(["mv", from, to], root);
-  else renameSync4(join25(root, from), join25(root, to));
+  else renameSync4(join26(root, from), join26(root, to));
 }
 var present = (root, rel) => {
   try {
-    lstatSync(join25(root, rel));
+    lstatSync(join26(root, rel));
     return true;
   } catch {
     return false;
   }
 };
-var isDir = (root, rel) => lstatSync(join25(root, rel)).isDirectory();
+var isDir = (root, rel) => lstatSync(join26(root, rel)).isDirectory();
 function plan(root, old, next2, out) {
   if (!present(root, next2)) {
     out.moves.push([old, next2]);
@@ -15275,10 +15460,10 @@ function plan(root, old, next2, out) {
     return;
   }
   out.dirs.push(old);
-  for (const n2 of readdirSync8(join25(root, old))) plan(root, `${old}/${n2}`, `${next2}/${n2}`, out);
+  for (const n2 of readdirSync8(join26(root, old))) plan(root, `${old}/${n2}`, `${next2}/${n2}`, out);
 }
 var prune = (root, dirs) => {
-  for (const d of [...dirs].reverse()) if (existsSync19(join25(root, d)) && !readdirSync8(join25(root, d)).length) rmdirSync(join25(root, d));
+  for (const d of [...dirs].reverse()) if (existsSync19(join26(root, d)) && !readdirSync8(join26(root, d)).length) rmdirSync(join26(root, d));
 };
 function cmdMigrate(ctx) {
   if (ctx.plan) throw new Refusal("run cairn migrate on the main branch, outside any plan");
@@ -15307,14 +15492,14 @@ function cmdMigrate(ctx) {
 
 // plugins/cairn/cli/src/commands/context.ts
 import { existsSync as existsSync20 } from "node:fs";
-import { join as join26 } from "node:path";
+import { join as join27 } from "node:path";
 var CONTEXT_FILES = ["CLAUDE.md", "AGENTS.md"];
 var BLOCK3 = /<!--\s*cairn:context\s+([0-9a-f]{7,40})\s+(\d{4}-\d{2}-\d{2})\s*-->([\s\S]*?)<!--\s*\/cairn:context\s*-->/;
 var openLine = (sha, date) => `<!-- cairn:context ${sha} ${date} -->`;
 var CLOSE_LINE = "<!-- /cairn:context -->";
 function readBlock(top) {
   for (const file of CONTEXT_FILES) {
-    const m = readText(join26(top, file))?.match(BLOCK3);
+    const m = readText(join27(top, file))?.match(BLOCK3);
     if (m) return { file, sha: m[1], date: m[2], body: m[3].trim(), lines: m[3].trim().split("\n").filter((l) => l.trim()).length };
   }
   return void 0;
@@ -15332,17 +15517,17 @@ function contextStatus(top) {
   const head = git(["rev-parse", "--short", "HEAD"], top);
   const known = !!b && gitOk(["merge-base", "--is-ancestor", b.sha, "HEAD"], top);
   return {
-    config: [".cairn/config.json", ".sdlc/config.json"].some((f) => existsSync20(join26(top, f))),
-    reviewRules: existsSync20(join26(top, "REVIEW.md")),
+    config: [".cairn/config.json", ".sdlc/config.json"].some((f) => existsSync20(join27(top, f))),
+    reviewRules: existsSync20(join27(top, "REVIEW.md")),
     block: b ? {
       file: b.file,
       sha: b.sha,
       date: b.date,
       lines: b.lines,
       behind: known ? Number(git(["rev-list", "--count", `${b.sha}..HEAD`], top)) : null,
-      gone: namedPaths(b.body).filter((p) => !existsSync20(join26(top, p)))
+      gone: namedPaths(b.body).filter((p) => !existsSync20(join27(top, p)))
     } : null,
-    target: b?.file ?? CONTEXT_FILES.find((f) => existsSync20(join26(top, f))) ?? CONTEXT_FILES[0],
+    target: b?.file ?? CONTEXT_FILES.find((f) => existsSync20(join27(top, f))) ?? CONTEXT_FILES[0],
     stampLine: openLine(head, (/* @__PURE__ */ new Date()).toLocaleDateString("en-CA"))
   };
 }
@@ -15371,7 +15556,7 @@ function cmdContext(ctx, _opts) {
 var systemRemoved = () => new Refusal("cairn system was removed; the project context block replaces docs/cairn/SYSTEM.md", ["/cairn:init writes or refreshes it (cairn context shows where it stands)"]);
 
 // plugins/cairn/cli/src/direction.ts
-var import_yaml4 = __toESM(require_dist(), 1);
+var import_yaml5 = __toESM(require_dist(), 1);
 var BLOCK4 = /```ya?ml[ \t]+cairn-direction[ \t]*\r?\n([\s\S]*?)```/g;
 var VERDICTS = ["aligned", "partial", "missing", "contradicted"];
 var CLASSES = ["pulled-forward", "unplanned", "non-goal-breach", "supporting"];
@@ -15383,7 +15568,7 @@ function parseScorecard(md) {
   if (blocks.length > 1) return { rows: empty(), problems: ["the report has more than one cairn-direction block; keep exactly one"] };
   let doc;
   try {
-    doc = (0, import_yaml4.parse)(blocks[0][1]);
+    doc = (0, import_yaml5.parse)(blocks[0][1]);
   } catch (e) {
     return { rows: empty(), problems: [`cairn-direction YAML does not parse: ${e.message}`] };
   }
@@ -15485,7 +15670,7 @@ function cmdDriftAck(ctx, path, opts) {
 }
 
 // plugins/cairn/cli/src/commands/pause.ts
-import { join as join27 } from "node:path";
+import { join as join28 } from "node:path";
 function cmdPause(ctx, opts) {
   const pc = planCtx(ctx);
   const md = readText(planFile(pc, "handoff.md"));
@@ -15509,7 +15694,7 @@ function cmdResume(ctx, slug, opts) {
     const ref = planRef(slug, ctx.worktrees, branch);
     if (!ref.worktree) {
       const cfg = loadConfig(ctx.top, ctx.mainRoot);
-      const wt = join27(worktreeRoot(cfg, ctx.mainRoot), worktreeName(branch));
+      const wt = join28(worktreeRoot(cfg, ctx.mainRoot), worktreeName(branch));
       git(["worktree", "add", "-q", wt, branch], ctx.top);
       ensureExcluded(ctx.mainRoot, ".claude/worktrees/");
       ref.worktree = wt;
@@ -15543,7 +15728,7 @@ function cmdResume(ctx, slug, opts) {
 
 // plugins/cairn/cli/src/commands/hooks.ts
 import { appendFileSync as appendFileSync2, existsSync as existsSync21, readFileSync as readFileSync10, realpathSync as realpathSync3 } from "node:fs";
-import { dirname as dirname6, isAbsolute as isAbsolute2, join as join28, relative as relative4, resolve as resolve3 } from "node:path";
+import { dirname as dirname6, isAbsolute as isAbsolute2, join as join29, relative as relative4, resolve as resolve3 } from "node:path";
 
 // plugins/cairn/hooks/mod/guard-rules.ts
 var WHY = "approvals and plan state come from the user and the CLI, not from tool calls.";
@@ -15946,14 +16131,14 @@ function indexFor(ctx) {
 }
 var startOut = (...parts) => {
   const root = codexRoot();
-  if (root) parts.push(`cairn CLI here: ${join28(root, "cli", "bin", "cairn")}. Run it by that path wherever a cairn step says \`cairn\`; plugin root: ${root}. Host notes: ${join28(root, "references", "hosts.md")}.`);
+  if (root) parts.push(`cairn CLI here: ${join29(root, "cli", "bin", "cairn")}. Run it by that path wherever a cairn step says \`cairn\`; plugin root: ${root}. Host notes: ${join29(root, "references", "hosts.md")}.`);
   const text = parts.filter(Boolean).join("\n");
   return text ? hookOut("SessionStart", text) : "";
 };
 function exportPath(envFile = process.env.CLAUDE_ENV_FILE) {
   if (!envFile || codexRoot()) return;
   try {
-    const line = `export PATH='${join28(pluginRoot(), "cli", "bin").replaceAll("'", "'\\''")}':"$PATH"
+    const line = `export PATH='${join29(pluginRoot(), "cli", "bin").replaceAll("'", "'\\''")}':"$PATH"
 `;
     if (existsSync21(envFile) && readFileSync10(envFile, "utf8").includes(line)) return;
     appendFileSync2(envFile, line);
@@ -15968,7 +16153,7 @@ function hookSessionStart(input) {
   exportPath();
   const ctx = context(input.cwd ?? process.cwd());
   const owed = settleLine(ctx);
-  if (ctx.plan?.dir && existsSync21(join28(ctx.plan.dir, "state.json"))) {
+  if (ctx.plan?.dir && existsSync21(join29(ctx.plan.dir, "state.json"))) {
     const pc = planCtx(ctx);
     const s = loadState(pc.plan.dir);
     if (s.stage === "closed") return startOut("", owed, indexFor(ctx), contextLine(ctx.top));
@@ -16015,7 +16200,7 @@ function lastAssistantText(input) {
 function hookStop(input) {
   if (input.stop_hook_active) return "";
   const ctx = context(input.cwd ?? process.cwd());
-  if (!ctx.plan?.dir || !existsSync21(join28(ctx.plan.dir, "state.json"))) return "";
+  if (!ctx.plan?.dir || !existsSync21(join29(ctx.plan.dir, "state.json"))) return "";
   const s = loadState(ctx.plan.dir);
   if (s.stage === "closed" || s.paused) return "";
   const text = lastAssistantText(input).trim();
@@ -16037,7 +16222,7 @@ function driftFor(file, cwd) {
   let dir = dirname6(abs);
   while (!existsSync21(dir) && dirname6(dir) !== dir) dir = dirname6(dir);
   const ctx = context(dir);
-  if (!ctx.plan?.dir || !existsSync21(join28(ctx.plan.dir, "state.json"))) return "";
+  if (!ctx.plan?.dir || !existsSync21(join29(ctx.plan.dir, "state.json"))) return "";
   const rel = relative4(ctx.top, abs);
   if (rel.startsWith("..") || isAbsolute2(rel)) return "";
   if (isCairnPath(rel) || rel === ".cairn/work" || rel.startsWith(".cairn/work/")) return "";
@@ -16075,7 +16260,7 @@ function driftFor(file, cwd) {
 import { spawn as spawn3, spawnSync as spawnSync9 } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { appendFileSync as appendFileSync3, closeSync as closeSync5, existsSync as existsSync24, mkdirSync as mkdirSync9, openSync as openSync5, readdirSync as readdirSync10, readSync as readSync3, writeSync as writeSync2 } from "node:fs";
-import { join as join31 } from "node:path";
+import { join as join32 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
 // plugins/cairn/cli/src/milestone.ts
@@ -16213,7 +16398,7 @@ ${r.texts[k]?.trim() || "(no description)"}`))
 // plugins/cairn/cli/src/sessions.ts
 import { closeSync as closeSync4, existsSync as existsSync22, fstatSync as fstatSync2, openSync as openSync4, readdirSync as readdirSync9, readFileSync as readFileSync11, readSync as readSync2, statSync as statSync3 } from "node:fs";
 import { homedir } from "node:os";
-import { join as join29 } from "node:path";
+import { join as join30 } from "node:path";
 var TAIL_BYTES = 64 * 1024;
 function tailLines(file, bytes = TAIL_BYTES) {
   let fd;
@@ -16231,7 +16416,7 @@ function tailLines(file, bytes = TAIL_BYTES) {
     if (fd !== void 0) closeSync4(fd);
   }
 }
-var parse7 = (line) => {
+var parse8 = (line) => {
   try {
     const v = JSON.parse(line);
     return typeof v === "object" && v !== null ? v : void 0;
@@ -16252,7 +16437,7 @@ function readLines(lines) {
   let openId;
   let usd2;
   for (const line of lines) {
-    const o = parse7(line);
+    const o = parse8(line);
     if (o === void 0) continue;
     if (o.type === "cost-state" && typeof o.totalCostUSD === "number") usd2 = o.totalCostUSD;
     const content = o.message?.content;
@@ -16276,9 +16461,9 @@ function readTail(file) {
   }
   return read;
 }
-var configDir = () => process.env.CLAUDE_CONFIG_DIR || join29(homedir(), ".claude");
+var configDir = () => process.env.CLAUDE_CONFIG_DIR || join30(homedir(), ".claude");
 function transcriptOf(sessionId) {
-  const root = join29(configDir(), "projects");
+  const root = join30(configDir(), "projects");
   let dirs = [];
   try {
     dirs = readdirSync9(root);
@@ -16286,7 +16471,7 @@ function transcriptOf(sessionId) {
     return void 0;
   }
   for (const d of dirs) {
-    const f = join29(root, d, `${sessionId}.jsonl`);
+    const f = join30(root, d, `${sessionId}.jsonl`);
     if (existsSync22(f)) return f;
   }
   return void 0;
@@ -16301,7 +16486,7 @@ function isAlive(a) {
   }
 }
 function agentsOf(transcript) {
-  const dir = join29(transcript.replace(/\.jsonl$/, ""), "subagents");
+  const dir = join30(transcript.replace(/\.jsonl$/, ""), "subagents");
   let names = [];
   try {
     names = readdirSync9(dir).filter((f) => f.endsWith(".meta.json")).sort();
@@ -16309,10 +16494,10 @@ function agentsOf(transcript) {
     return [];
   }
   return names.flatMap((name) => {
-    const meta = parse7(readFileSync11(join29(dir, name), "utf8"));
+    const meta = parse8(readFileSync11(join30(dir, name), "utf8"));
     if (meta === void 0) return [];
     const finished = meta.finished === true;
-    const activity = finished ? void 0 : readTail(join29(dir, name.replace(/\.meta\.json$/, ".jsonl"))).activity;
+    const activity = finished ? void 0 : readTail(join30(dir, name.replace(/\.meta\.json$/, ".jsonl"))).activity;
     const description = typeof meta.description === "string" ? meta.description : typeof meta.agentType === "string" ? meta.agentType : "agent";
     return [{ description, ...typeof meta.model === "string" ? { model: meta.model } : {}, finished, ...activity === void 0 ? {} : { activity } }];
   });
@@ -16339,7 +16524,7 @@ function readSession(a, nowMs = Date.now()) {
 
 // plugins/cairn/cli/src/commands/milestone-page.ts
 import { existsSync as existsSync23, mkdirSync as mkdirSync8, rmSync as rmSync6 } from "node:fs";
-import { join as join30 } from "node:path";
+import { join as join31 } from "node:path";
 
 // plugins/cairn/cli/src/milestone-page.ts
 var start = (text, n2) => text.slice(0, n2).replace(/[\uD800-\uDBFF]$/, "");
@@ -16414,10 +16599,10 @@ function renderMilestone(r, summary2) {
 }
 
 // plugins/cairn/cli/src/commands/milestone-page.ts
-var dirOf = (ctx, slug) => join30(ctx.top, CAIRN_DIR, "work", `milestone-${slug}`);
-var pageFile = (ctx, slug) => join30(dirOf(ctx, slug), "brief.html");
-var summaryFile = (ctx, slug) => join30(dirOf(ctx, slug), "summary.yaml");
-var ticketsFile = (ctx, slug) => join30(dirOf(ctx, slug), "tickets.md");
+var dirOf = (ctx, slug) => join31(ctx.top, CAIRN_DIR, "work", `milestone-${slug}`);
+var pageFile = (ctx, slug) => join31(dirOf(ctx, slug), "brief.html");
+var summaryFile = (ctx, slug) => join31(dirOf(ctx, slug), "summary.yaml");
+var ticketsFile = (ctx, slug) => join31(dirOf(ctx, slug), "tickets.md");
 var currentPage = (ctx, r) => r.page?.brief === briefHash(r) && hashText(readText(pageFile(ctx, r.slug)) ?? "") === r.page.html ? pageFile(ctx, r.slug) : void 0;
 function drawPage(ctx, r, withSummary) {
   let summary2;
@@ -16467,12 +16652,12 @@ function keepPage(ctx, r) {
 
 // plugins/cairn/cli/src/commands/milestone.ts
 var USAGE6 = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished [--proofs | --no-proofs] [--summary] [--slug <slug>]
-  | page [<slug>] [--summary | --no-summary]
+  | page [<slug>] [--summary | --no-summary | --link <url>]
   | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | launch <plan> [--run <slug>] [--call "\u2026"] | wait [<slug>] [--timeout <sec>] | land <plan> [--run <slug>]
   | open <plan> [--run <slug>] | feed <log file> (stdin)
   | hold <plan> --why "\u2026" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
-var dirOf2 = (ctx) => join31(commonDir(ctx.top), "cairn", "milestones");
-var fileOf = (ctx, slug) => join31(dirOf2(ctx), `${slug}.json`);
+var dirOf2 = (ctx) => join32(commonDir(ctx.top), "cairn", "milestones");
+var fileOf = (ctx, slug) => join32(dirOf2(ctx), `${slug}.json`);
 function save(ctx, r) {
   mkdirSync9(dirOf2(ctx), { recursive: true });
   writeText(fileOf(ctx, r.slug), `${JSON.stringify(r, null, 2)}
@@ -16534,7 +16719,7 @@ function cmdMilestone(ctx, sub, arg, opts, io) {
     case "status": {
       return readingOnce(() => {
         const r = load(ctx, arg);
-        return { message: (opts.full ? fullText : briefText)(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: void 0, pagePath: currentPage(ctx, r) ?? null, ...statusView(ctx, r) } };
+        return { message: (opts.full ? fullText : briefText)(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: void 0, pagePath: currentPage(ctx, r) ?? null, ...copyOf(ctx, r), ...statusView(ctx, r) } };
       });
     }
     case "page":
@@ -16579,12 +16764,14 @@ function create(ctx, opts) {
   if (!SLUG.test(slug)) throw new CliError(`"${slug}" is not a kebab-case slug: pass --slug <slug>`);
   const prev = readText(fileOf(ctx, slug));
   let keptPage;
+  let copy;
   if (prev !== void 0) {
     const old = JSON.parse(prev);
     const seen = stageOf(ctx, old);
     const started = old.plans.filter((p) => seen(p.slug)).map((p) => p.slug);
     if (started.length) throw new Refusal(`the ${old.milestone} run has plans under way: ${started.join(", ")}`, ["finish the run (cairn milestone status), or pass --slug <another slug> for a new one"]);
     keptPage = old.keptPage;
+    copy = old.copy;
   }
   const owned = /* @__PURE__ */ new Map();
   try {
@@ -16615,7 +16802,8 @@ function create(ctx, opts) {
     createdAt: now(),
     landed: [],
     ...opts.summary ? { summary: true } : {},
-    ...keptPage ? { keptPage } : {}
+    ...keptPage ? { keptPage } : {},
+    ...copy ? { copy } : {}
   };
   const drawn = firstPage(ctx, r);
   save(ctx, r);
@@ -16627,13 +16815,13 @@ function create(ctx, opts) {
       "",
       `Page, with every ticket in full: ${drawn.page}`,
       `The same as text: cairn milestone status ${slug} --full`,
-      ...r.summary ? [`The user asked for a written summary: have the visual-writer agent write ${summaryFile(ctx, slug)} from ${ticketsFile(ctx, slug)}, then run cairn milestone page ${slug}.`] : [],
+      ...r.summary ? [`The user asked for a written summary: have the visual-writer agent write ${summaryFile(ctx, slug)} from ${ticketsFile(ctx, slug)}, then run cairn milestone page ${slug}.`] : copyLine(ctx, r),
       "",
       `Show the user this and the page. It is the one approval of the run. ${human}`
     ].join("\n") : `${fullText(r)}
 
 The page could not be drawn (${drawn.problem}), so this text is what the user approves from: show them all of it. It is the one approval of the run. ${human}`,
-    data: { slug, branch: r.branch, base: base3, plans, out, page: "page" in drawn ? drawn.page : null, ...r.summary ? { summary: summaryFile(ctx, slug), tickets: ticketsFile(ctx, slug) } : {} }
+    data: { slug, branch: r.branch, base: base3, plans, out, page: "page" in drawn ? drawn.page : null, ...copyOf(ctx, r), ...r.summary ? { summary: summaryFile(ctx, slug), tickets: ticketsFile(ctx, slug) } : {} }
   };
 }
 function firstPage(ctx, r) {
@@ -16646,8 +16834,25 @@ function firstPage(ctx, r) {
     return { problem: e.message.split("\n")[0] };
   }
 }
+var copyOf = (ctx, r) => {
+  const privateCopy = copyStanding(loadConfig(ctx.top, ctx.mainRoot), currentPage(ctx, r), r.copy);
+  return privateCopy ? { privateCopy } : {};
+};
+var copyLine = (ctx, r) => {
+  const c = copyOf(ctx, r).privateCopy;
+  return c?.due ? [`This repo keeps a private copy on claude.ai: follow ${c.guide}, then run cairn milestone page ${r.slug} --link <url>.`] : [];
+};
 function page(ctx, arg, opts) {
   const r = load(ctx, arg);
+  if (opts.link !== void 0) {
+    const url = copyUrl(typeof opts.link === "string" ? opts.link : void 0, loadConfig(ctx.top, ctx.mainRoot));
+    const html = r.page?.html;
+    if (!currentPage(ctx, r) || !html) throw new Refusal("the page does not show this brief, so it has no copy", [`cairn milestone page ${r.slug}`]);
+    change(ctx, r.slug, (fresh) => {
+      fresh.copy = { url, html };
+    });
+    return { message: `Recorded the private copy: ${url}`, data: { slug: r.slug, url } };
+  }
   if (opts.summary && opts["no-summary"]) throw new CliError("use --summary or --no-summary, not both");
   if (approved(r)) throw new Refusal(`the ${r.milestone} brief is approved, and its page stays as it was then`, [r.keptPage ? `it is on ${r.branch}: ${r.keptPage}` : `its text: cairn milestone status ${r.slug} --full`]);
   if (opts.summary) r.summary = true;
@@ -16662,7 +16867,7 @@ function page(ctx, arg, opts) {
   });
   const path = currentPage(ctx, r);
   const lines = items.map((i) => `  ${i.n}. ${i.title} (${i.where})`);
-  return { message: [`Drew the ${r.milestone} brief${summary2 ? " with its summary" : ""}: ${path}`, ...lines].join("\n"), data: { slug: r.slug, page: path, summary: !!summary2, items } };
+  return { message: [`Drew the ${r.milestone} brief${summary2 ? " with its summary" : ""}: ${path}`, ...lines, ...copyLine(ctx, r)].join("\n"), data: { slug: r.slug, page: path, summary: !!summary2, items, ...copyOf(ctx, r) } };
 }
 function startOf(ctx, base3) {
   if (ctx.worktrees[0]?.branch === base3) return base3;
@@ -16979,9 +17184,9 @@ function launch(ctx, arg, run3, opts) {
   const wt = rowsOf(ctx).find((x) => x.state.slug === plan2.slug)?.worktree;
   if (!wt) throw new Refusal(`${plan2.slug} has no worktree to run in`, [`cairn milestone start ${plan2.slug}`]);
   const n2 = (r.attempts ?? []).filter((a) => a.plan === plan2.slug).length + 1;
-  const dir = join31(workDir(planCtx(context(wt))), "sessions");
+  const dir = join32(workDir(planCtx(context(wt))), "sessions");
   mkdirSync9(dir, { recursive: true });
-  const log2 = join31(dir, `${n2}.log`);
+  const log2 = join32(dir, `${n2}.log`);
   const sessionId = randomUUID();
   const args = ["-p", `/cairn:resume ${plan2.slug}`, "--session-id", sessionId, "--permission-mode", "auto", "--max-budget-usd", String(v.budgetUsd)];
   const key2 = plan2.epic ?? (plan2.issues.length === 1 ? plan2.issues[0] : void 0);
@@ -17146,7 +17351,8 @@ function pullRequest(ctx, arg) {
     "",
     // No closing word: each plan's own pull request closes its tickets, and Linear keeps a ticket open while any pull
     // request that says it closes it is still open.
-    ...keys.length ? [`Tickets in the landed plans: ${keys.join(", ")}`] : []
+    ...keys.length ? [`Tickets in the landed plans: ${keys.join(", ")}`] : [],
+    ...r.keptPage ? ["", `The brief as approved: \`${r.keptPage}\` (open it in a browser)`] : []
   ].join("\n");
   const title = `${r.milestone}${held.length ? ` (${r.landed.length} of ${r.plans.length} plans)` : ""}`;
   const draft = held.length > 0;
@@ -17171,7 +17377,7 @@ The user merging it is the sign-off for ${r.milestone}.`, data: { url, draft, ti
 }
 
 // plugins/cairn/cli/src/main.ts
-var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "visual", "summary", "no-summary", "ready", "clear", "unproven", "failed", "blocks-milestone", "plan-only", "fresh", "read", "dry-run"]);
+var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "visual", "summary", "no-summary", "as-built", "ready", "clear", "unproven", "failed", "blocks-milestone", "plan-only", "fresh", "read", "dry-run"]);
 var REPEATABLE = /* @__PURE__ */ new Set(["where", "for"]);
 function parseArgs(argv, cwd = process.cwd()) {
   const pos = [];
@@ -17212,7 +17418,7 @@ ${v}` : v;
 }
 var USAGE7 = `cairn: plan state for the agent-driven lifecycle. See references/cli.md.
   next | status [--all] [--json [--full]] | new <slug> --title "\u2026" [--level \u2026] [--proofs | --no-proofs] [--visual] [--notes <file> | --notes -] [--from <branch> | --after <plan>] | product init | decide "<q>" "<a>" [--why] | decide --file <path>
-  visual [on | off [--note "\u2026"] | build] (the visual brief: a page of drawings to approve the PRD from)
+  visual [on | off [--note "\u2026"] | build [--as-built] | link <url>] (the visual brief: a page of drawings to approve the PRD from)
   approve prd | pr body|open|not-done | level mvp|standard|polished [--human] | advance [--to <stage>] | plan load [--replan] [--plan-only] | ready
   prove [<id>...] [--task <id>] [--here] [--unproven] [--failed] | prove load | prove list | prove judge <id> pass|fail | prove add <id> --covers \u2026 --run "\u2026" --files \u2026 [--corrects <wrong-id>]
   task start|step|done|merge <id> | task brief <id> [--role build|review|security|fix] [--again] | task report <id> <path> | review record <task-id|branch> <path> | test | step <name> [--count N] | phase finish | evidence verify|review pass|fail | evidence phase | drift ack <path>|--all
@@ -17326,7 +17532,7 @@ function dispatch(argv, cwd, stdin) {
     case "milestone":
       return cmdMilestone(ctx(), a, b, opts);
     case "visual":
-      return cmdVisual(ctx(), a, opts);
+      return cmdVisual(ctx(), a, opts, b);
     case void 0:
     case "help":
     case "--help":
