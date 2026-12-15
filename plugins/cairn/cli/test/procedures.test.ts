@@ -103,6 +103,7 @@ test('the PRD approval is asked in the chat right away, and an unanswered questi
   assert.match(step, /\*\*No answer:\*\* the question closes by itself after 50 minutes[\s\S]*Do not ask again[\s\S]*end your turn/);
   assert.match(step, /run `cairn status --json` before anything else/);
   assert.doesNotMatch(step, /Do not hold an AskUserQuestion open/);
+  assert.match(step, /`ready` is still there, the approval was not recorded: ask the tagged question again/);
 });
 
 test('tickets edited mid-build: one question, its answer is the approval, and no answer builds what was approved', () => {
