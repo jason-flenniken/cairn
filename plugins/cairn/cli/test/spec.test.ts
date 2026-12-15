@@ -165,6 +165,10 @@ test('specced epic: import flags it, linear prd writes an approvable PRD, the pl
   refused(wt, /not built from the tickets/, 'linear', 'prd');
   assert.match(ok(wt, 'linear', 'prd', '--force').message, /2 requirements/);
   assert.match(ok(wt, 'linear', 'prd').message, /2 requirements/, 'a rebuild over its own output needs no --force');
+  // The approach is written from research, not from the tickets, so a rebuild keeps it.
+  write(join(dir, 'prd.md'), `${readFileSync(join(dir, 'prd.md'), 'utf8')}\n## Approach\nOne resolver.\n\n## Assumptions\n- Assumed: a -> b\n`);
+  ok(wt, 'linear', 'prd');
+  assert.match(readFileSync(join(dir, 'prd.md'), 'utf8'), /\n## Approach\nOne resolver\.\n\n## Assumptions\n- Assumed: a -> b\n$/);
   byUser(wt, 'approve', 'prd');
   assert.ok(state().approvals.prd);
   refused(wt, /already approved/, 'linear', 'prd');

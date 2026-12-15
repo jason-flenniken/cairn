@@ -26,6 +26,7 @@ export { cmdStatus, cmdNext, cmdRender, listPlans, procedurePath } from './comma
 export { hookSessionStart, hookPostEdit, hookPreTool, hookStop } from './commands/hooks.ts';
 export { cmdLinear } from './commands/linear.ts';
 export { cmdMilestone } from './commands/milestone.ts';
+export { cmdVisual } from './commands/visual.ts';
 
 export { context };
 export const _internal = { runTests, worktrees };

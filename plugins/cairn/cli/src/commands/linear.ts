@@ -1,3 +1,4 @@
+import { sections } from '../sections.ts';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildBoard, ownerOf, type BoardIssue } from '../board.ts';
@@ -303,7 +304,11 @@ function prdFromTickets(ctx: Ctx, opts: Opts): Result {
     const cur = readText(file);
     if (cur && /^- \*\*FR-\d+\*\*/m.test(cur) && !cur.includes('by `cairn linear prd`') && !opts.force)
       throw new Refusal('prd.md already has requirements that were not built from the tickets', ['pass --force to replace it']);
-    const md = renderSpecPrd(s.title, l, savedTexts(pc, l), readText(planFile(pc, 'decisions.md')) ?? '');
+    // The approach comes from research, not from the tickets, and so do the assumptions made for it: a rebuild keeps both.
+    const had = cur ? sections(cur) : undefined;
+    const kept = ['Approach', 'Assumptions'].filter((t) => had?.get(t.toLowerCase())).map((t) => `\n## ${t}\n${had!.get(t.toLowerCase())}\n`);
+    const built = renderSpecPrd(s.title, l, savedTexts(pc, l), readText(planFile(pc, 'decisions.md')) ?? '');
+    const md = kept.length ? `${built.replace(/\n*$/, '\n')}${kept.join('')}` : built;
     writeText(file, md);
     const n = (md.match(/^- \*\*FR-\d+\*\*/gm) ?? []).length;
     log(s, 'PRD built from the tickets', `${n} requirements`);

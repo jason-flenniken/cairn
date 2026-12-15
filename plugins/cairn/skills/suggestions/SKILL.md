@@ -33,6 +33,7 @@ allowed-tools:
   - "Bash(cairn test:*)"
   - "Bash(cairn linear:*)"
   - "Bash(cairn milestone:*)"
+  - "Bash(cairn visual:*)"
   - "Bash(cairn context:*)"
 ---
 

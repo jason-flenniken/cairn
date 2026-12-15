@@ -85,16 +85,22 @@ Check for `.cairn/config.json`, then for the legacy `.sdlc/config.json`.
 **Done when:** `.cairn/config.json` (or the legacy `.sdlc/config.json`) exists and is committed, and its `test` command is non-empty.
 
 ## 4. Level
-Ask once with AskUserQuestion, a plain choice and not an approval: "How much effort should this build spend?" Options, with the repo's default first and marked "(Recommended)" (`defaultLevel` in `.cairn/config.json`, Standard when unset):
+Ask once with AskUserQuestion, a plain choice and not an approval, with two questions in the one call. The first: "How much effort should this build spend?" Options, with the repo's default first and marked "(Recommended)" (`defaultLevel` in `.cairn/config.json`, Standard when unset):
 - MVP: a short interview, few large tasks, no per-task review, red tests warn; shortcuts go on a hardening list for later.
 - Standard: the full interview and PRD; reviews and tests go where the risk is (risky and complex tasks reviewed, one branch review for the rest, quick tests per task, the full suite each phase). No proofs.
 - Polished: proofs of the end state written and seen failing before the build, every task reviewed, an Opus branch review, the full suite at every task, test-first, a fresh read of the plan, and the on-track check after every phase.
 
+The second question: "Do you want a visual brief to approve from?" Say in it that this is a page of simple drawings (what changes, how it fits the system, the path a user takes, what was chosen over what), that the architecture is then settled before the approval instead of after it, and that it adds a few minutes. Options:
+- No: approve from the PRD's text, as usual. First and marked "(Recommended)", unless the plan is foundational.
+- Yes: first and marked "(Recommended)" when a ticket carries the foundational label.
+
+The user can still ask for it later, when the PRD is up for approval.
+
 `references/levels.md` has the full table. The level decides proofs: Polished proves its end state, MVP and Standard don't, and there is no separate proofs question. A ticket carrying the foundational label (`linear.foundationalLabel` in `.cairn/config.json`, default `foundational`, any case) does not change the recommendation: at any level, a foundational plan always gets the fresh-eyes challenge and names the approaches it considered. The user still picks; never change the level yourself.
 
-Security review of risky work and the PRD approval stay at every level. The run is hands-off after that approval. This answer is applied as given; changing the level later needs the user's own proof. A fix plan (`--track fix`) has no level: skip this step for it.
+Security review of risky work and the PRD approval stay at every level. The run is hands-off after that approval. This answer is applied as given; changing the level later needs the user's own proof. A fix plan (`--track fix`) has no level and no PRD: skip this step for it.
 
-**Done when:** you hold the level the user picked.
+**Done when:** you hold the level the user picked, and whether they want the visual brief.
 
 ## 5. Create the plan
 With `--from-linear`, first check whether the work can start alongside another plan. Run `cairn linear board --json` (skip this when it refuses because no project has been read). Look in `data.alongside` for the selection: the epic key, or each selected issue key. When every one of them is listed and all name the same plan in `after` (`after[].slug`), the outside blockers are built (the plan is in verify or later, or every task is done) and in review or built in that one plan, so the new plan can start on that plan's branch instead of waiting. Ask with AskUserQuestion, the first option marked "(Recommended)":
@@ -102,7 +108,7 @@ With `--from-linear`, first check whether the work can start alongside another p
 - Wait for it to merge: start from main as usual.
 When the work does not fit one plan (its blockers sit in several plans), or the user waits, start from main.
 
-Run `cairn new <slug> --title "<title>" --level <mvp|standard|polished>`. The level is required for a feature plan: the command refuses without the answer from step 4, so do not run it before you hold it. Proofs follow the level; pass no proofs flag. Add `--after <plan slug>` when the user chose to start on that plan's branch. `--after` refuses unless that plan is built (verify or later, or every task done) and not closed, and with `--track fix`; pass on its message when it refuses. The output prints the plan worktree path.
+Run `cairn new <slug> --title "<title>" --level <mvp|standard|polished>`. The level is required for a feature plan: the command refuses without the answer from step 4, so do not run it before you hold it. Proofs follow the level; pass no proofs flag. Add `--visual` when the user wants the visual brief. Add `--after <plan slug>` when the user chose to start on that plan's branch. `--after` refuses unless that plan is built (verify or later, or every task done) and not closed, and with `--track fix`; pass on its message when it refuses. The output prints the plan worktree path.
 
 **Done when:** the command exits 0 and you have the worktree path.
 

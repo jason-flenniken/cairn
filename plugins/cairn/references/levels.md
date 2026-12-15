@@ -19,6 +19,10 @@ Standard is how cairn behaves with no level set. It is built for work that will 
 
 The level decides proofs; there is no separate question. `cairn new --proofs` / `--no-proofs` override it, but no procedure offers them.
 
+## The visual brief
+
+Any level can have one, and none has it unless the user asks: at the start (`cairn new --visual`) or when the PRD is up for approval ("show me visually", `cairn visual on`). The PRD then gets an `## Approach` section (components, data flow, each choice with what lost), so the architecture is settled before the approval instead of in `plan.md` after it, and a `visual-writer` draws the PRD as one page of simple drawings. `cairn approve prd` waits for both. With it off, no step, agent or check runs for it. It is offered as the recommended answer on a foundational plan only.
+
 ## Foundational plans
 
 A plan whose Linear issue carries the foundational label (`linear.foundationalLabel`, default `foundational`) sets an approach later work builds on. At every level it gets the fresh-eyes challenge and must name the approaches it considered (`## Approaches considered` in `plan.md`). It does not change the level: `/cairn:new` still recommends the repo's default.

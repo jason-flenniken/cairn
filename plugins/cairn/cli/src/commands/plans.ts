@@ -69,6 +69,8 @@ export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
   // --proofs / --no-proofs override the level's default; the procedures never offer them.
   const proofs = track === 'feature' && (opts.proofs === true || (level === 'polished' && !opts['no-proofs']));
 
+  if (opts.visual && track !== 'feature') throw new Refusal(`a ${track} plan has no PRD to draw`, ['leave out --visual']);
+
   let wt: string;
   let made: string | undefined;
   if (opts['no-worktree']) {
@@ -113,6 +115,10 @@ export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
     log(state, 'proofs', proofs ? 'on' : 'off');
     state.level = level;
     log(state, 'level', level);
+    if (opts.visual) {
+      state.visual = { on: true };
+      log(state, 'visual on');
+    }
   }
   saveState(dir, state);
   if (cfg.autoCommit) commitPath(wt, rel, `cairn(${slug}): start plan "${title}"`);
@@ -123,9 +129,10 @@ export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
       ...(target !== base ? [`Its pull request goes into ${target}.`] : []),
       `Worktree: ${wt}${made !== undefined ? ' (made by Orca, so the plan shows on its board)' : ''}`,
       ...(track === 'feature' ? [proofs ? 'Proofs: on. The plan approval needs runnable proofs of the end state, seen failing.' : 'Proofs: off (only Polished proves its end state).'] : []),
+      ...(opts.visual ? ['Visual brief: on. The PRD settles the approach, and a page of drawings is ready when it is time to approve.'] : []),
       `The plan is ready. Continue with /cairn:next from where you are.`,
     ].join('\n'),
-    data: { slug, branch, base, target, worktree: wt, dir, level: track === 'feature' ? level : null, proofs: track === 'feature' ? proofs : null, ...(stackedOn ? { stackedOn } : {}) },
+    data: { slug, branch, base, target, worktree: wt, dir, level: track === 'feature' ? level : null, proofs: track === 'feature' ? proofs : null, visual: !!opts.visual, ...(stackedOn ? { stackedOn } : {}) },
   };
 }
 

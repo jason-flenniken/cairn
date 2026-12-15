@@ -32,6 +32,13 @@ Every item is a checkbox. Approval requires all of them checked. Leave none open
 
 <!-- Optional sections. Add one only when it is real for this plan; delete this comment. -->
 
+## Approach
+Optional, and only when the user asked for a visual brief: the approach is then settled here, before the approval, and `plan.md` follows it. Under 300 words.
+
+- Components: <each one that changes or is added, and what it does>
+- Data flow: <start to end, through those components>
+- **<question>** <what was picked>. Lost: <option>, because <reason>.
+
 ## Unhappy paths
 Optional. Only the failures that matter: bad input, denied access, dependency down, double submit. Cite the requirement.
 
