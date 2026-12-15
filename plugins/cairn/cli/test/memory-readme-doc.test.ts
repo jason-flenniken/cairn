@@ -38,10 +38,10 @@ test('the Project memory section presents no removed feature as current', () => 
   assert.match(projectMemory, /removed `\/cairn:map`/);
 });
 
-test('the pane has four tabs and the README says so', () => {
-  assert.match(readme, /It has four tabs, \*\*Now\*\*, \*\*History\*\*, \*\*Records\*\*, and \*\*Changelog\*\*/);
+test('the pane has five tabs and the README says so', () => {
+  assert.match(readme, /It has five tabs, \*\*Now\*\*, \*\*Plans\*\*, \*\*History\*\*, \*\*Records\*\*, and \*\*Changelog\*\*/);
   assert.ok(readme.includes('### Changelog'));
-  assert.ok(!/It has three tabs/.test(readme));
+  assert.ok(!/It has (three|four) tabs/.test(readme));
 });
 
 test('the README keeps the upgrade note for 0.5 and lists changelog.md in a plan\'s documents', () => {

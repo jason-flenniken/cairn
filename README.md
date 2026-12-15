@@ -314,7 +314,7 @@ When a review keeps flagging the same thing, the fix belongs at the source. At s
 
 The pane opens on its own at the start of every session, docked on the right in fullscreen (`/tui fullscreen`). In the normal layout it sits above the prompt as a compact summary. `/cairn-pane on|off` shows or hides it, and the choice sticks across sessions; closing it by hand turns it off too. Everything in it is read from the plan's state, so it's right even after a pause, a crash, or a new session.
 
-It has four tabs, **Now**, **History**, **Records**, and **Changelog**, plus a **Linear** tab when the repo's config has a `linear` block, and the same bar along the bottom of each.
+It has five tabs, **Now**, **Plans**, **History**, **Records**, and **Changelog**, plus a **Linear** tab when the repo's config has a `linear` block, and the same bar along the bottom of each.
 
 ### Now
 
@@ -329,7 +329,11 @@ It has four tabs, **Now**, **History**, **Records**, and **Changelog**, plus a *
 - **Agent cards:** outside Build, and for an agent that works on no one task, one per running agent: its role and task (Build, Review, Fix, Check, Record), model, time, tokens and estimated cost, current action, and step count. A finished card turns green (red if it stopped early) and stays a few seconds with its totals.
 - Files edited outside every task's scope show as **out-of-scope edits**.
 - **Buttons:** **Pause** lets running work reach a safe point and stops, **Stop now** cuts the running turn and saves work in progress, **Resume** continues a paused plan, and **Status** prints where the plan stands.
-- Other plans active in the repo that are not waiting on you are listed with a **Resume** button each.
+- **Other plans** active in the repo that are not waiting on you are one line with their count. Press it for the Plans tab.
+
+### Plans
+
+Every plan under way in the repo, whichever session works on it: the milestone runs first (see [Milestones](#a-whole-milestone-at-once)), then the plans outside one. Each plan being worked on is a card with its stage steps, what it is doing or wants from you, how long its stage has run, and a rough range to its pull request; a paused plan is one line. Press a plan to see it in full, with **Resume** for one outside a milestone run. The tab is for looking: a PRD can be read here, and is approved in its own session.
 
 ### History
 
@@ -615,7 +619,7 @@ Everything else must be specced: an epic or sub-issue missing the `cairn-spec` l
 
 **The background sessions.** Each plan runs as `claude -p "/cairn:resume <plan>" --session-id <id> --permission-mode auto --max-budget-usd <milestone.budgetUsd>` in its own worktree. cairn starts it detached and keeps its process id and session id, so it knows whether the session still runs and can read what it is doing from Claude Code's own transcript of it. Its output goes to `.cairn/work/<plan>/sessions/<n>.log` in the plan's worktree. cairn's guards hold there as in any session: the model still cannot approve anything or write plan state. A session is never started with `--bare`, which would skip the plugin's hooks and the guards with them. Closing the milestone session stops the starting and landing, not the plans already building; `/cairn:milestone` picks the run up. You can also run any plan's session yourself: open one in its worktree and run `/cairn:resume <plan>`.
 
-**In the pane.** Once the milestone session runs a `cairn milestone` command or asks for the brief's approval, its pane follows the run instead of any one plan. Now shows the milestone with how many plans have landed and what the run has cost (`M1 Payments · 1/4 landed · $9.80 of $60`), then one line per plan in the order the run moves them, each led by its Linear key: `▸ SAV-100 Checkout  Build 3/5 · Bash npm test · 4s` while its session works, `quiet 7m` when it has done nothing for minutes, `session ended · runs again next`, `ready to land`, `held: <why>`, `waits on <plan>`, or `✓ landed #41`. Docked, each agent working in a plan's session gets a line under it (`● Build card form · Edit card.ts`), and a plan with several tickets shows each key with ◉ built, ◐ started or · not yet. The run is read again every 10 seconds while a plan builds. Pressing a plan's line opens its plan. Outside a run, the other active plans listed under a plan's cards lead with their Linear key too.
+**In the pane.** The **Plans** tab shows every milestone run with a plan under way, in any cairn session; the session that drives a run opens on it. A bar counts the tickets done (every task building it has merged, or its plan has landed) and the plans landed, over how long the run has gone, what it has cost, and its spend per hour. Under it, what needs you comes first, then what is building, each plan as a card: its stage steps (`✓ plan ● build 3/5 ○ check ○ review ○ PR`), what its session is doing (`● Build card form · Edit card.ts`, `quiet 7m` when it has done nothing for minutes, `session ended · runs again next`), and a rough range to its pull request. Plans that can start, wait on another plan (`WAITING ON SAV-100`) or have landed take a line each. Press a plan to see its tasks, tickets, session, agents and what it holds up. A running plan is read again every 10 seconds. In the small pane above the prompt there are no tabs: the session that drives the run gets one line per plan there, such as `▸ SAV-100 Checkout  Build 3/5 · Bash npm test · 4s`.
 
 <a id="in-orca"></a>**In Orca.** When [Orca](https://orca.dev) is running and holds this repository, cairn works through it. Nothing needs setting up, and `"host": "local"` in `.cairn/config.json` turns it off.
 - **Plan worktrees.** Orca makes every new plan's worktree, `/cairn:new` ones included. Each plan shows in Orca's sidebar as a child of the workspace that started it. Task worktrees stay plain git and stay hidden.
@@ -629,7 +633,7 @@ Everything else must be specced: an epic or sub-issue missing the `cairn-spec` l
 
   Cards that need you get the unread dot. A card is only sent again when it changes.
 - **Closing a terminal.** A plan whose terminal you close in Orca is held, with "its terminal was closed in Orca". cairn doesn't run it again, because closing it is a stop, not a crash.
-- **In the pane.** The run's head says `in Orca`, and docked, a running plan has an `open in Orca` line that brings its terminal to the front.
+- **In the pane.** The run's head says `in Orca`, and docked, a running plan pressed on the Plans tab has an **Open in Orca** button that brings its terminal to the front.
 
 If Orca can't make the worktree exactly as asked, or doesn't start the session, cairn falls back to doing it itself.
 

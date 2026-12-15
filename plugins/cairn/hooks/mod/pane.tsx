@@ -18,19 +18,21 @@ import { commonDir } from './heartbeat.ts'
 import { act, cells, clean, message, pluginVersion, shownVersion } from './util.ts'
 import { flushWakes, hasWakes, pause, plan, resume, stopNow, turnRunning, wakeChat } from './pause.ts'
 import { lastOwnPlan, ownPlan, ownRun } from './own.ts'
-import { keyOfRow, laneRows, progress, readFocus, runHead, runLanes, runPace, setFocus } from './lanes.tsx'
+import { laneRows, readFocus, runHead, runLanes, setFocus } from './lanes.tsx'
+import { looseLane, plansTab, runProgress } from './plans.tsx'
 import { laneDetail } from './lane.tsx'
 import { isRunning as isRunningTask, looseAgents, readTaskFocus, setTaskFocus, showsTasks, taskDetail, taskLines, taskList, type TaskView } from './tasks.tsx'
 import { inlineUsage, install as installUsage, limitsLine, modelLine, modelName, planLine, readUsage } from './usage.ts'
 import { primeLedger, readPlanUsage, trackLedger } from './ledger.ts'
 
+type CairnTab = 'now' | 'plans' | 'history' | 'records' | 'changelog' | 'linear' | null
 type Drift = { path?: string; acked?: unknown }
 
 // What the drawing reads lives in $.state, so a hot reload keeps the view.
 const view = atom({ plugin: 'cairn', key: 'view' } as const, null as CairnView | null)
 const isTurnRunning = atom({ plugin: 'cairn', key: 'isTurnRunning' } as const, false)
-// The tab showing; the pane opens on Now.
-const tab = atom({ plugin: 'cairn', key: 'tab' } as const, 'now' as 'now' | 'history' | 'records' | 'changelog' | 'linear')
+// The tab pressed last; null before any: the pane opens on Now, or on Plans in a session that drives a milestone run.
+const tab = atom({ plugin: 'cairn', key: 'tab' } as const, null as CairnTab)
 // Records tab: the last `cairn records --json` (null until read) and the plan whose record is open.
 const records = atom({ plugin: 'cairn', key: 'records' } as const, null as CairnRecord[] | null)
 const openRecord = atom({ plugin: 'cairn', key: 'openRecord' } as const, null as string | null)
@@ -38,10 +40,12 @@ const openRecord = atom({ plugin: 'cairn', key: 'openRecord' } as const, null as
 const linearSetup = atom({ plugin: 'cairn', key: 'linearSetup' } as const, false)
 const linearBoard = atom({ plugin: 'cairn', key: 'linearBoard' } as const, null as CairnBoard | null)
 const linearNote = atom({ plugin: 'cairn', key: 'linearNote' } as const, null as string | null)
-const TABS = [['now', 'Now'], ['history', 'History'], ['records', 'Records'], ['changelog', 'Changelog']] as const
+const TABS = [['now', 'Now'], ['plans', 'Plans'], ['history', 'History'], ['records', 'Records'], ['changelog', 'Changelog']] as const
 const LINEAR_TAB = ['linear', 'Linear'] as const
 // The milestone run this session drives, as last read; null while it drives none.
 const run = atom({ plugin: 'cairn', key: 'run' } as const, null as CairnMilestoneRun | null)
+// The other runs with a plan under way, read only while the Plans tab shows.
+const otherRuns = atom({ plugin: 'cairn', key: 'otherRuns' } as const, null as { at: number; list: CairnMilestoneRun[] } | null)
 
 const PANE = 'cairn'
 const PANE_PREF = 'pane'
@@ -154,28 +158,67 @@ async function fetchRun($: EngineInterface): Promise<void> {
   const slug = await ownRun($)
   runAsked = slug
   runFile = slug === undefined || common === undefined ? undefined : `${common}/cairn/milestones/${slug}.json`
-  // Another run, or none: the plan shown in full was the old run's.
-  if ((await read($, run))?.slug !== slug) await setFocus($, null)
   if (slug === undefined) {
     if ((await read($, run)) !== null) await update($, run, () => null)
     return
   }
+  const next = await readRun($, slug)
+  if (next === undefined) return
+  runReadAt = await $.clock.now()
+  await update($, run, () => next)
+}
+
+/** One run as `cairn milestone status <slug> --json` gives it; undefined when there is no such run or the read failed. */
+async function readRun($: EngineInterface, slug: string): Promise<CairnMilestoneRun | undefined> {
   const r = await cairn($, ['milestone', 'status', slug, '--json'], quick).catch(() => undefined)
   const body = r?.json as { slug?: unknown; milestone?: unknown; approved?: unknown; lanes?: unknown; costUsd?: unknown; budgetTotalUsd?: unknown; startedAt?: unknown } | undefined
-  if (r?.exitCode !== 0 || body === undefined || !Array.isArray(body.lanes)) return
+  if (r?.exitCode !== 0 || body === undefined || !Array.isArray(body.lanes)) return undefined
   const money = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? { value: v } : undefined)
   const cost = money(body.costUsd)
   const budget = money(body.budgetTotalUsd)
-  const next: CairnMilestoneRun = {
+  return {
     slug, milestone: typeof body.milestone === 'string' ? body.milestone : slug, approved: body.approved === true, lanes: body.lanes as CairnMilestoneRun['lanes'],
     ...(cost ? { costUsd: cost.value } : {}), ...(budget ? { budgetTotalUsd: budget.value } : {}),
     ...(typeof body.startedAt === 'string' ? { startedAt: body.startedAt } : {}),
   }
-  runReadAt = await $.clock.now()
-  // A plan shown in full that has left the run is not shown again should it come back.
+}
+
+/** The tab that shows: the one pressed last, else Plans while the session drives a run, else Now. */
+async function tabShown($: EngineInterface): Promise<NonNullable<CairnTab>> {
+  const stored = await read($, tab)
+  if (stored === 'linear' && !(await read($, linearSetup))) return 'now'
+  return stored ?? ((await read($, run)) !== null ? 'plans' : 'now')
+}
+
+/** Reads the runs the plans under way belong to, other than the one this session drives; a failed read keeps what was there. */
+async function fetchOtherRuns($: EngineInterface): Promise<void> {
+  const own = await ownRun($)
+  const named = ((await read($, view))?.plans ?? []).filter(isActive).map(r => r.state.milestone)
+  const slugs = [...new Set(named)].filter((s): s is string => typeof s === 'string' && s !== '' && s !== own)
+  const before = (await read($, otherRuns))?.list ?? []
+  const found = await Promise.all(slugs.map(async s => (await readRun($, s)) ?? before.find(x => x.slug === s)))
+  const at = await $.clock.now()
+  await update($, otherRuns, () => ({ at, list: found.filter((x): x is CairnMilestoneRun => x !== undefined) }))
+}
+
+/** A plan shown in full that is no longer under way or in a run is not shown again should it come back. */
+async function dropFocus($: EngineInterface): Promise<void> {
   const shown = await readFocus($)
-  if (shown !== null && !next.lanes.some(l => l.slug === shown)) await setFocus($, null)
-  await update($, run, () => next)
+  if (shown === null) return
+  const runs = [await read($, run), ...((await read($, otherRuns))?.list ?? [])]
+  const isPlan = ((await read($, view))?.plans ?? []).some(r => isActive(r) && r.state.slug === shown)
+  if (!isPlan && !runs.some(x => x?.lanes.some(l => l.slug === shown))) await setFocus($, null)
+}
+
+/** A tab press: shows that tab from its top, with nothing open in it, and reads what it alone shows. */
+async function showTab($: EngineInterface, id: NonNullable<CairnTab>): Promise<void> {
+  await update($, tab, () => id)
+  await setFocus($, null)
+  await setTaskFocus($, null)
+  void scrollToStart($, PANE)
+  if (id === 'records' || id === 'changelog') await fetchRecords($)
+  if (id === 'linear') await fetchLinear($)
+  if (id === 'plans') await fetchOtherRuns($)
 }
 
 async function signature($: EngineInterface, paths: string[]): Promise<string> {
@@ -236,11 +279,13 @@ async function refresh($: EngineInterface): Promise<boolean> {
   const next: CairnView = { ...found, here: await ownPlan($, plans), readAt: await $.clock.now() }
   await update($, view, () => next)
   await fetchRun($).catch(() => undefined)
+  const shown = await tabShown($)
+  if (shown === 'plans') await fetchOtherRuns($).catch(() => undefined)
+  await dropFocus($)
   await showStatus($, next)
   await wakeMerged($, next).catch(() => undefined)
   const isSetUp = await hasLinear($, plans.find(p => p.state.slug === next.here)?.worktree)
   if (isSetUp !== (await read($, linearSetup))) await update($, linearSetup, () => isSetUp)
-  const shown = await read($, tab)
   if (shown === 'records' || shown === 'changelog') await fetchRecords($)
   if (shown === 'linear' && isSetUp) await fetchLinear($)
   return true
@@ -290,6 +335,11 @@ async function poll($: EngineInterface): Promise<void> {
     // Sessions write their transcripts, not plan files: while any plan builds, read the run again every 10 s.
     const driven = await read($, run)
     if (driven !== null && driven.lanes.some(l => l.where === 'running') && (await $.clock.now()) - runReadAt >= RUN_EVERY_MS) await fetchRun($).catch(() => undefined)
+    // Same for the other runs, while the Plans tab shows; the read also redraws its times. A hidden pane needs neither.
+    if ((await tabShown($)) === 'plans' && (await $.clock.now()) - ((await read($, otherRuns))?.at ?? 0) >= RUN_EVERY_MS) {
+      const mine = (await $.ui.panes().catch(() => [])).find(p => p.id === PANE)
+      if (mine?.isShown !== false) await fetchOtherRuns($).catch(() => undefined)
+    }
     const before = watched(current?.plans ?? [])
     const stamp = await signature($, before)
     if (stamp === seen && !isRetrying) return
@@ -324,9 +374,6 @@ async function findRepo($: EngineInterface): Promise<void> {
   const v = await read($, view)
   seen = await signature($, watched(v?.plans ?? []))
 }
-
-/** A plan's Linear key and a space; empty with none. */
-const keyLead = (r: CairnPlanRow) => { const k = keyOfRow(r); return k === undefined ? '' : `${k} ` }
 
 /** A dim line while Linear updates wait to be sent; nothing when none do. */
 function linearDueLine(ui: Ui, row: CairnPlanRow) {
@@ -454,8 +501,7 @@ export function install(on: On): void {
     const v = await read($, view)
     const isRunning = await read($, isTurnRunning)
     const isLinear = await read($, linearSetup)
-    const stored = await read($, tab)
-    const shownTab = stored === 'linear' && !isLinear ? 'now' : stored
+    const shownTab = await tabShown($)
     const openedRecord = await read($, openRecord)
     await readTick($)
     const t = await $.clock.now()
@@ -466,11 +512,6 @@ export function install(on: On): void {
     // Driving a run, the session has no plan of its own: the run's plans show as lanes, not as other plans.
     const driven = here === undefined ? await read($, run) : null
     const inRun = new Set(driven?.lanes.map(l => l.slug) ?? [])
-    const lanes = driven === null ? [] : runLanes(driven, v?.plans ?? [])
-    const pace = driven === null ? '' : runPace(driven, lanes, t)
-    // Docked, a pressed lane shows its plan in full until Back, a tab press, or the plan leaves the run.
-    const focusedSlug = isInline || driven === null ? null : await readFocus($)
-    const focused = focusedSlug === null ? undefined : driven?.lanes.find(l => l.slug === focusedSlug)
     const accent = STAGE_COLOR[here?.state.stage ?? ''] ?? 'cyan'
     const waiting = waitingOn(v?.plans ?? [], here?.state.slug).filter(r => !inRun.has(r.state.slug))
     // The waiting plans have their own block; the plain other-plans lines are for the rest.
@@ -598,24 +639,18 @@ export function install(on: On): void {
         drift.length > 0 && (
           <Box key="drift:box" flexDirection="column">
             <Text key="drift" color="yellow">{`${drift.length} out-of-scope edit${drift.length === 1 ? "" : "s"}:`}</Text>
-            {drift.slice(0, DRIFT_SHOWN).map((d, i) => <Text key={`drift:${i}`} dimColor wrap="truncate-end">{`  ${d.path ?? '?'}`}</Text>)}
+            {drift.slice(0, DRIFT_SHOWN).map((d, i) => <Text key={`drift:${i}`} dimColor wrap="truncate-end">{`  ${clean(d.path ?? '?')}`}</Text>)}
           </Box>
         ),
         buttons,
       ]
     }
 
+    // Wrapped: with Linear, the six tabs are wider than the docked pane.
     const tabs = (
-      <Box key="tabs" flexDirection="row" gap={1}>
+      <Box key="tabs" flexDirection="row" flexWrap="wrap" columnGap={1}>
         {(isLinear ? [...TABS, LINEAR_TAB] : TABS).map(([id, name]) => (
-          <Button key={`tab:${id}`} label={name} variant={shownTab === id ? 'primary' : undefined} onPress={() => act($, async () => {
-            await update($, tab, () => id)
-            await setFocus($, null)
-            await setTaskFocus($, null)
-            void scrollToStart($, PANE)
-            if (id === 'records' || id === 'changelog') await fetchRecords($)
-            if (id === 'linear') await fetchLinear($)
-          })} />
+          <Button key={`tab:${id}`} label={name} variant={shownTab === id ? 'primary' : undefined} onPress={() => act($, () => showTab($, id))} />
         ))}
       </Box>
     )
@@ -635,6 +670,22 @@ export function install(on: On): void {
         }),
         followUps.length > 0 ? `**Follow-ups**\n\n${followUps.map(f => `- ${f.text} (${f.area})`).join('\n')}` : undefined,
       ), barLines)
+    }
+
+    if (!isInline && shownTab === 'plans') {
+      const rows = v?.plans ?? []
+      const runs = [...(driven === null ? [] : [driven]), ...((await read($, otherRuns))?.list ?? []).filter(x => x.slug !== driven?.slug)]
+      // A pressed plan shows in full until Back, a tab press, or it is gone.
+      const slug = await readFocus($)
+      const inRunOf = runs.find(x => x.lanes.some(l => l.slug === slug))
+      const row = rows.find(r => r.state.slug === slug)
+      const lane = inRunOf?.lanes.find(l => l.slug === slug) ?? (row !== undefined && isActive(row) ? looseLane(row) : undefined)
+      if (lane !== undefined) {
+        // A run brings its own plans back; a plan in none can be picked up from here.
+        const onResume = inRunOf !== undefined || row === here ? undefined : () => act($, () => resumeOther($, lane.slug))
+        return frame(e, [tabs, ...laneDetail($, ui, inRunOf, lane, row, e.props.bodyColumns, t, v ?? {}, onResume)], barLines)
+      }
+      return frame(e, [tabs, ...plansTab($, cx, { rows, runs, ...(here === undefined ? {} : { here: here.state.slug }), times: v ?? {} })], barLines)
     }
 
     if (!isInline && shownTab === 'records') {
@@ -659,10 +710,10 @@ export function install(on: On): void {
           return (
           <Box key={`record:${x.slug}:row`} flexDirection="column">
             <Button key={`record:${x.slug}`} plain onPress={press}>
-              <Text wrap="truncate-end">{`${x.stage === 'closed' ? dateText(x.date) : 'In progress'} · ${x.title}`}</Text>
+              <Text wrap="truncate-end">{clean(`${x.stage === 'closed' ? dateText(x.date) : 'In progress'} · ${x.title}`)}</Text>
             </Button>
             <Button key={`record:${x.slug}:why`} plain onPress={press}>
-              <Text dimColor wrap="truncate-end">{x.why}</Text>
+              <Text dimColor wrap="truncate-end">{clean(x.why)}</Text>
             </Button>
           </Box>
           )
@@ -707,7 +758,7 @@ export function install(on: On): void {
         tabs,
         <Box key="timeline" flexDirection="column">
           {lines.length === 0 && <Text dimColor>Nothing logged yet.</Text>}
-          {lines.map((line, i) => <Text key={`history:${i}`} color={accent} wrap="truncate-end">{line}</Text>)}
+          {lines.map((line, i) => <Text key={`history:${i}`} color={accent} wrap="truncate-end">{clean(line)}</Text>)}
         </Box>,
       ], barLines)
     }
@@ -718,17 +769,14 @@ export function install(on: On): void {
       here !== undefined && (isActive(here) || here.ready !== undefined)
         ? await planLines(here)
         : driven !== null
-          ? focused !== undefined
-            ? laneDetail($, ui, driven, focused, v?.plans.find(r => r.state.slug === focused.slug), e.props.bodyColumns, t, v ?? {})
-            : [
-              // Inline, the head and the buttons row take two of the seven rows; the lanes get what is left.
-              <Box key="run:head" flexDirection="column">
-                <Text key="head" bold wrap="truncate-end">{runHead(driven)}</Text>
-                {!isInline && pace !== '' && <Text key="pace" dimColor wrap="truncate-end">{pace}</Text>}
-              </Box>,
-              ...laneRows($, ui, lanes, isInline, INLINE_ROWS - 2 - othersRows - waitingRows - barLines.length, e.props.bodyColumns - 2),
-              <Box key="buttons" flexDirection="row" gap={1}>{status}</Box>,
-            ]
+          ? [
+            ...(isInline
+              // The head and the buttons row take two of the seven rows; the plans get what is left.
+              ? [<Text key="run:head" bold wrap="truncate-end">{runHead(driven)}</Text>, ...laneRows(ui, runLanes(driven, v?.plans ?? []), INLINE_ROWS - 2 - othersRows - waitingRows - barLines.length)]
+              // Its plans are the Plans tab's; here is what this session itself does.
+              : [runProgress(cx, driven, v?.plans ?? []), mainCard($, cx, main, cards, idleSince), ...orderCards(cards).map(c => agentCard($, cx, c))]),
+            <Box key="buttons" flexDirection="row" gap={1}>{status}</Box>,
+          ]
           : [
             <Box key="idle" flexDirection="column">
               <Text key="head" bold>cairn</Text>
@@ -742,15 +790,9 @@ export function install(on: On): void {
         <Text key="others" dimColor wrap="truncate-end">{`+${othersCount} other active plan${othersCount === 1 ? '' : 's'}`}</Text>
       ),
       others.length > 0 && !isInline && (
-        <Box key="others" flexDirection="column">
-          <Text bold>Other active plans</Text>
-          {others.map(r => (
-            <Box key={`plan:${r.state.slug}`} flexDirection="row" gap={1}>
-              <Text wrap="truncate-end">{`${keyLead(r)}${r.state.title ?? r.state.slug} · ${progress(r)} · ${r.next?.text ?? ''}`}</Text>
-              <Button key={`resume:${r.state.slug}`} label="Resume" onPress={() => act($, () => resumeOther($, r.state.slug))} />
-            </Box>
-          ))}
-        </Box>
+        <Button key="others" plain onPress={() => act($, () => showTab($, 'plans'))}>
+          <Text dimColor wrap="truncate-end">{`${others.length} other active plan${others.length === 1 ? '' : 's'}: see Plans`}</Text>
+        </Button>
       ),
     ], barLines)
   })

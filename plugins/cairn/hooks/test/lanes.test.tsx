@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'claude-code/testing'
-import { drawn, MAIN, mount, mountAs, NOW, plan, row, start, task, world, WT, type Row } from './world.tsx'
+import { drawn, MAIN, screen, mount, mountAs, NOW, plan, row, start, task, world, WT, type Row } from './world.tsx'
 
 // A run of three plans: checkout building (two tickets, one built), receipts waiting on it, profile landed.
 const CHECKOUT_WT = '/repo/.claude/worktrees/feature-sav-100-checkout'
@@ -31,29 +31,31 @@ async function driving($: any, on: any) {
 }
 
 describe('a session that drives a milestone run', () => {
-  test('shows the run as lanes, each led by its Linear key, not the one plan open as its own', async ($, on) => {
+  test('opens on Plans: the run\'s progress, then its plans, each led by its Linear key, none taken as its own', async ($, on) => {
     await driving($, on)
-    const text = await drawn(await mount($, 'terminal'))
-    expect(text).toContain('M1 Payments · 1/4 landed')
-    expect(text).toContain('▸ SAV-100 Checkout  Build 1/2')
-    // Each ticket with where its tasks are, the team prefix they share left off.
-    expect(text).toContain('101 ✓  102 build')
+    const ui = await mount($, 'terminal')
+    const text = await drawn(ui)
+    // Two of four tickets: the landed plan's, and the one whose only task has merged.
+    expect(text).toMatch(/M1 Payments\n█+░+ 2 of 4 tickets · 1 of 4 plans landed/)
+    expect(text).toContain('╭ SAV-100 Checkout ─')
+    expect(await screen(ui)).toContain('✓ plan ── ● build 1/2 ── ○ check ── ○ review ── ○ PR')
     expect(text).toContain('WAITING ON SAV-100')
     expect(text).toContain('▸ SAV-110 Receipts')
     expect(text).toContain('✓ landed  SAV-90 #41')
-    expect(text).toContain('▸ Search  held')
+    expect(await screen(ui)).toMatch(/╭ Search ─+╮ .*✗ plan .* held .*its session ended twice/)
     expect(text).toContain('its session ended twice with no pull request')
     // The only open plan is the run's: the session does not take it as its own.
     expect(text).not.toContain('Pause')
-    expect(text).not.toContain('Other active plans')
+    expect(text).not.toContain('other active plan')
+    expect(text).not.toContain('NOT IN A MILESTONE')
   })
 
   test('lanes are grouped: what needs the person first, then building, then waiting, then landed', async ($, on) => {
     await driving($, on)
     const text = await drawn(await mount($, 'terminal'))
     const at = (s: string) => text.indexOf(s)
-    expect(at('NEEDS YOU')).toBeLessThan(at('▸ Search'))
-    expect(at('▸ Search')).toBeLessThan(at('BUILDING'))
+    expect(at('NEEDS YOU')).toBeLessThan(at('╭ Search'))
+    expect(at('╭ Search')).toBeLessThan(at('BUILDING'))
     expect(at('BUILDING')).toBeLessThan(at('SAV-100 Checkout'))
     expect(at('SAV-100 Checkout')).toBeLessThan(at('SAV-110 Receipts'))
     expect(at('SAV-110 Receipts')).toBeLessThan(at('✓ landed'))
@@ -71,7 +73,7 @@ describe('a session that drives a milestone run', () => {
     await $.tool.call({ tool: 'Bash', command: `cd ${CHECKOUT_WT} && cairn status` })
     await clock.advance(2_000)
     const text = await drawn(await mount($, 'terminal'))
-    expect(text).toContain('M1 Payments · 1/4 landed')
+    expect(text).toContain('1 of 4 plans landed')
     expect(text).not.toContain('Pause')
   })
 
@@ -82,7 +84,7 @@ describe('a session that drives a milestone run', () => {
       await start($, MAIN)
       await $.tool.call({ tool: 'Bash', command })
       await clock.advance(2_000)
-      expect(await drawn(await mount($, 'terminal'))).toContain('M1 Payments · 1/4 landed')
+      expect(await drawn(await mount($, 'terminal'))).toContain('1 of 4 plans landed')
     })
   }
 
@@ -92,7 +94,7 @@ describe('a session that drives a milestone run', () => {
     await start($, MAIN)
     await $.tool.call({ tool: 'AskUserQuestion', questions: [{ question: 'Approve the brief? [cairn:approve milestone m1]', header: 'Brief', options: [{ label: 'Approve', description: 'Approve the brief' }, { label: 'Not yet', description: 'Not yet' }], multiSelect: false }] })
     await clock.advance(2_000)
-    expect(await drawn(await mount($, 'terminal'))).toContain('M1 Payments · 1/4 landed')
+    expect(await drawn(await mount($, 'terminal'))).toContain('1 of 4 plans landed')
   })
 
   test('inline: the head, then as many lanes as fit, the rest counted, within 7 rows', async ($, on) => {
@@ -126,18 +128,20 @@ describe('a session that drives a milestone run', () => {
     expect(text).toContain('its session ended twice with no pull request')
   })
 
-  test('docked at 48 columns, a long title is cut so the lane\'s state still shows', async ($, on) => {
+  test('docked at 48 columns, a long title is cut in the border and every line of the card fits', async ($, on) => {
     const { w, clock } = world(on, { cwd: MAIN, rows: [checkout() as Row] })
     w.milestone = { ...RUN, lanes: [{ ...RUN.lanes[0], title: 'Checkout with saved cards and the three wallet providers' }] }
     await start($, MAIN)
     await $.tool.call({ tool: 'Bash', command: 'cairn milestone next' })
     await clock.advance(2_000)
-    const head = (await drawn(await mountAs($, { bodyColumns: 48 }))).split('\n').find(t => t.startsWith('▸ SAV-100'))?.trimEnd() ?? ''
-    expect(head.endsWith('…  Build 1/2')).toBe(true)
-    expect([...head].length).toBeLessThanOrEqual(46)
+    const ui = await mountAs($, { bodyColumns: 48 })
+    const lines = (await ui.findAll({ type: 'Button' })).filter((b: any) => b.key.startsWith('lane:')).map((b: any) => b.label ?? b.text) as string[]
+    expect(lines[0]).toMatch(/^╭ SAV-100 Checkout with saved cards.*… ─+╮$/)
+    expect(lines[1]).toContain('✓ plan ● build 1/2 ○ check ○ review ○ PR')
+    expect(lines.map(l => [...l].length)).toEqual(lines.map(() => 46))
   })
 
-  test('a line under a lane is a press on the same plan', async ($, on) => {
+  test('any line of a plan\'s card is a press on it', async ($, on) => {
     await driving($, on)
     const ui = await mount($, 'terminal')
     await ui.press({ key: 'lane:sav-100-checkout:0' })
@@ -156,16 +160,22 @@ describe('a session that drives a milestone run', () => {
     await driving($, on)
     const ui = await mount($, 'terminal')
     await ui.press({ key: 'lane:sav-100-checkout' })
-    await ui.press({ key: 'tab:history' })
     await ui.press({ key: 'tab:now' })
+    // Now has the run's progress and what this session does; its plans are the Plans tab's.
+    expect(await drawn(ui)).toContain('1 of 4 plans landed')
+    expect(await drawn(ui)).toContain('Main session')
+    expect(await drawn(ui)).not.toContain('SAV-100 Checkout')
+    await ui.press({ key: 'tab:plans' })
     expect(await drawn(ui)).toContain('WAITING ON SAV-100')
   })
 
-  test('a plan gone from the run shows the lanes again', async ($, on) => {
+  test('a plan gone from the run and no longer under way shows the list again', async ($, on) => {
     const { w, clock } = await driving($, on)
     const ui = await mount($, 'terminal')
     await ui.press({ key: 'lane:sav-100-checkout' })
     w.milestone = { ...RUN, lanes: RUN.lanes.filter(l => l.slug !== 'sav-100-checkout') }
+    w.rows = [{ ...checkout(), state: { ...checkout().state, stage: 'closed' } } as Row]
+    w.mtimes.set('/repo/.git/refs/heads/feature', 2)
     await clock.advance(10_000)
     await $.tool.call({ tool: 'Bash', command: 'cairn milestone next' })
     await clock.advance(2_000)
@@ -206,7 +216,7 @@ describe('the run binding', () => {
     await clock.advance(2_000)
     const text = await drawn(await mount($, 'terminal'))
     expect(text).toContain('Cart')
-    expect(text).not.toContain('M1 Payments · 1/4 landed')
+    expect(text).not.toContain('plans landed')
   })
 
   test('a cairn command naming a plan outside the run ends the drive too', async ($, on) => {
@@ -217,7 +227,7 @@ describe('the run binding', () => {
     await clock.advance(2_000)
     await $.tool.call({ tool: 'Bash', command: `cd ${CART_WT} && cairn next` })
     await clock.advance(2_000)
-    expect(await drawn(await mount($, 'terminal'))).not.toContain('M1 Payments · 1/4 landed')
+    expect(await drawn(await mount($, 'terminal'))).not.toContain('plans landed')
   })
 
   test("a plan's own session looking at its run keeps its plan", async ($, on) => {
@@ -227,22 +237,8 @@ describe('the run binding', () => {
     await $.tool.call({ tool: 'Bash', command: 'cairn milestone status' })
     await clock.advance(2_000)
     const text = await drawn(await mount($, 'terminal'))
-    expect(text).not.toContain('M1 Payments · 1/4 landed')
+    expect(text).not.toContain('plans landed')
     expect(text).toContain('Checkout')
-  })
-})
-
-describe('other active plans', () => {
-  test('a plan built from Linear leads its line with the epic key', async ($, on) => {
-    world(on, { rows: [row(plan(), WT), { ...row(plan({ slug: 'cart', title: 'Cart', stage: 'plan' }), '/repo/.claude/worktrees/sdlc-cart'), epic: 'SAV-7' } as Row] })
-    await start($, WT)
-    expect(await drawn(await mount($, 'terminal'))).toContain('SAV-7 Cart · Plan · next step for cart')
-  })
-
-  test('a plan with no Linear key keeps its title alone', async ($, on) => {
-    world(on, { rows: [row(plan(), WT), row(plan({ slug: 'cart', title: 'Cart', stage: 'plan' }), '/repo/.claude/worktrees/sdlc-cart')] })
-    await start($, WT)
-    expect(await drawn(await mount($, 'terminal'))).toContain('\nCart · Plan · next step for cart')
   })
 })
 
@@ -272,8 +268,8 @@ describe('a run with sessions the CLI launched', () => {
   test('the head carries the cost; docked, a running lane carries its own cost', async ($, on) => {
     await live($, on, withSession())
     const text = await drawn(await mount($, 'terminal'))
-    expect(text).toContain('M1 Payments · 1/4 landed · $9.80 of $60')
-    expect(text).toContain('▸ SAV-100 Checkout  Build 1/2 · $2.10')
+    expect(text).toContain('\n$9.80 of $60\n')
+    expect(text).toContain('\n$2.10\n')
   })
 
   test('inline, a running lane says what its session does and how long ago', async ($, on) => {
@@ -340,7 +336,7 @@ describe('a run with sessions the CLI launched', () => {
   test('a session in an Orca terminal: the head says so, and in full, a press brings its terminal to the front', async ($, on) => {
     const { w } = await live($, on, withSession({ host: 'orca' }))
     const ui = await mount($, 'terminal')
-    expect(await drawn(ui)).toContain('M1 Payments · 1/4 landed · $9.80 of $60 · in Orca')
+    expect(await drawn(ui)).toContain('$9.80 of $60 · in Orca')
     await ui.press({ key: 'lane:sav-100-checkout' })
     expect(await ui.find({ type: 'Button', key: 'lane:orca' })).toBeTruthy()
     await ui.press({ key: 'lane:orca' })
@@ -360,16 +356,16 @@ describe('a run with sessions the CLI launched', () => {
     expect(await ui.find({ type: 'Button', key: 'lane:orca' })).toBeFalsy()
   })
 
-  test('the run\'s second line: how long it has run, its spend per hour, and how many plans are where', async ($, on) => {
+  test('under the bar: how long the run has gone, what it cost, and its spend per hour', async ($, on) => {
     await live($, on, { ...withSession(), startedAt: new Date(NOW - 2 * 3_600_000).toISOString() })
     const text = await drawn(await mount($, 'terminal'))
-    expect(text).toContain('2h 00m · ~$5/h · 1 needs you · 1 building · 1 waiting')
+    expect(text).toContain('2h 00m · $9.80 of $60 · ~$5/h')
   })
 
   test('a run under ten minutes old shows no spend rate', async ($, on) => {
     await live($, on, { ...withSession(), startedAt: new Date(NOW - 5 * 60_000).toISOString() })
     const text = await drawn(await mount($, 'terminal'))
-    expect(text).toContain('5m · 1 needs you')
+    expect(text).toContain('5m · $9.80 of $60')
     expect(text).not.toContain('/h')
   })
 
@@ -418,12 +414,13 @@ describe('a plan held with a draft pull request', () => {
     return made
   }
 
-  test('its lane names the draft and the first thing not done; each ticket says where its tasks are', async ($, on) => {
+  test('its card names the draft and the first thing not done', async ($, on) => {
     await heldRun($, on)
     const text = await drawn(await mount($, 'terminal'))
-    expect(text).toContain('▸ SAV-39 Topics  held · draft PR')
+    expect(text).toContain('╭ SAV-39 Topics ─')
+    expect(text).toContain('held · draft PR')
     expect(text).toContain('2 not done · first: topic page loads under 1s')
-    expect(text).toContain('240 fixing r2  241 blocked')
+    expect(text).toContain('0 of 2 tickets · 0 of 2 plans landed')
     expect(text).toContain('WAITING ON SAV-39')
   })
 

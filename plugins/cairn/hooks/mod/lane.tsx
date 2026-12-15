@@ -1,7 +1,7 @@
-// One plan of a milestone run shown in full, in place of the lanes, after a press on its lane (docked only): its
+// One plan shown in full, in place of the Plans tab's list, after a press on it (docked only): its
 // header, why it is held and what is not done, every task and where it is, its session and agents, and what waits on it.
 import type { EngineInterface } from 'claude-code'
-import type { CairnLane, CairnMilestoneRun, CairnPlanRow } from '../../types/index.d.ts'
+import type { CairnLane, CairnMilestoneRun, CairnPlanRow, CairnReady } from '../../types/index.d.ts'
 import { cairn } from './cli.ts'
 import { openDoc } from './doc.tsx'
 import { planHeader, STAGE_COLOR, tasksOf, type Task, type Times, type Ui } from './header.tsx'
@@ -29,18 +29,27 @@ function sessionLine(l: CairnLane): string | undefined {
   return [`attempt ${se.attempt}`, se.alive ? 'running' : 'ended', seen, money(l.usd)].filter(Boolean).join(' · ')
 }
 
-/** The plan as its own view: buttons, header, held reason, not done, tasks, session, what it waits on and blocks. */
-export function laneDetail($: EngineInterface, ui: Ui, run: CairnMilestoneRun, l: CairnLane, r: CairnPlanRow | undefined, bodyColumns: number, nowMs: number, times: Times) {
+/** The stages whose plan has a plan.md to open. */
+const hasPlanFile = (r: CairnPlanRow) => !['discover', 'repro', 'prd'].includes(r.state.stage ?? '')
+
+/**
+ * The plan as its own view: buttons, header, held reason, not done, tasks, session, what it waits on and blocks. A plan
+ * in no run has no `run`; `onResume` is given when this session can ask for it back. Nothing here approves: that is
+ * for the plan's own session.
+ */
+export function laneDetail($: EngineInterface, ui: Ui, run: CairnMilestoneRun | undefined, l: CairnLane, r: CairnPlanRow | undefined, bodyColumns: number, nowMs: number, times: Times, onResume?: () => void) {
   const { Box, Button, Text } = ui
   const title = clean(l.title)
   const isOrca = l.where === 'running' && l.session?.host === 'orca' && l.session.alive
   const buttons = (
     <Box key="lane:buttons" flexDirection="row" gap={1}>
       <Button key="lane:back" label="Back" onPress={() => act($, () => setFocus($, null))} />
-      {r?.worktree !== undefined && (
+      {r?.ready !== undefined && <Button key="lane:ready" label="Open PRD" onPress={() => act($, () => openDoc($, 'cairn', { file: (r.ready as CairnReady).file, title: `PRD: ${title}`, kind: 'prd' }))} />}
+      {r?.worktree !== undefined && hasPlanFile(r) && (
         <Button key="lane:plan" label="Open plan" onPress={() => act($, () => openDoc($, 'cairn', { file: `${planDir(r)}/plan.md`, title: `Plan: ${title}`, kind: 'plan' }))} />
       )}
-      {isOrca && <Button key="lane:orca" label="Open in Orca" onPress={() => act($, async () => { await cairn($, ['milestone', 'open', l.slug, '--run', run.slug]) })} />}
+      {onResume !== undefined && <Button key={`resume:${l.slug}`} label="Resume" onPress={onResume} />}
+      {isOrca && run !== undefined && <Button key="lane:orca" label="Open in Orca" onPress={() => act($, async () => { await cairn($, ['milestone', 'open', l.slug, '--run', run.slug]) })} />}
     </Box>
   )
   const accent = STAGE_COLOR[r?.state.stage ?? ''] ?? 'cyan'
@@ -67,8 +76,9 @@ export function laneDetail($: EngineInterface, ui: Ui, run: CairnMilestoneRun, l
     ...(said === undefined || said.text === '' ? [] : [{ text: `↳ ${said.text}`, ...(said.color === undefined ? {} : { color: said.color }) }]),
     ...(agentLines(l.session, 8, true) ?? []).map(text => ({ text })),
   ]
-  const waitsOn = (l.where === 'waiting' ? l.on ?? [] : []).map(x => laneLabel(run, x))
-  const blocks = (l.blocks ?? []).map(x => laneLabel(run, x))
+  const labelOf = (slug: string) => (run === undefined ? clean(slug) : laneLabel(run, slug))
+  const waitsOn = (l.where === 'waiting' ? l.on ?? [] : []).map(labelOf)
+  const blocks = (l.blocks ?? []).map(labelOf)
 
   return [
     buttons,
