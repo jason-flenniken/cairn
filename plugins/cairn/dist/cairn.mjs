@@ -7595,6 +7595,13 @@ function prState(cwd, pr, cacheFile, fresh = false) {
   rememberPrState(pr, state, cacheFile);
   return state;
 }
+function planPrState(cwd, pr, cacheFile, look = {}) {
+  const ask = (p) => look.offline ? cachedPrState(p, cacheFile) ?? "unknown" : prState(cwd, p, cacheFile, look.fresh);
+  const state = ask(pr);
+  if (state !== "closed" || !prUrl(pr.url)) return state;
+  const latest2 = ask({ branch: pr.branch });
+  return latest2 === "open" || latest2 === "merged" ? latest2 : state;
+}
 var PR_LIST_FROM = 4;
 function primePrStates(cwd, prs, cacheFile, fresh = false) {
   const cache = readPrCache(cacheFile);
@@ -7616,7 +7623,7 @@ function primePrStates(cwd, prs, cacheFile, fresh = false) {
 function landedState(cwd, pr, base3, planRel2, cacheFile) {
   const local = mergeState(cwd, pr.branch, base3, planRel2);
   if (local === "merged" || local === "unknown" && !prUrl(pr.url)) return local;
-  const remote = prState(cwd, pr, cacheFile);
+  const remote = planPrState(cwd, pr, cacheFile);
   return remote === "unknown" ? local : remote;
 }
 var branchName = (ref) => ref.replace(/^refs\/heads\//, "").replace(/^(?:refs\/remotes\/)?origin\//, "");
@@ -8755,6 +8762,11 @@ function planTarget(cwd, s, cfg) {
   if (s.pullRequest?.base || s.target || s.stackedOn || s.milestone) return targetOf(s);
   return targetBranch(cwd, s.base, cfg.base);
 }
+function repoBase(ctx) {
+  const cfg = loadConfig(ctx.top, ctx.mainRoot);
+  if (typeof cfg.base === "string" && safeRef(ctx.top, cfg.base)) return branchName(cfg.base);
+  return targetBranch(ctx.top, ctx.worktrees[0]?.branch ?? "main");
+}
 var prRefOf = (s) => ({ url: s.pullRequest?.url ?? s.linear?.pr, branch: s.branch });
 
 // plugins/cairn/cli/src/commands/linear.ts
@@ -8797,6 +8809,10 @@ function requireWorkspace(cfg, stored, actual) {
     return;
   }
   const known = [...new Set(stored.map(workspaceOf).filter((w) => !!w))];
+  if (!known.length)
+    throw new Refusal(`nothing here says which Linear workspace this repo's tickets are in, and the Linear tools are signed in to "${got}"`, [
+      `ask the user whether ${got} is the right one, then say so in .cairn/config.json: "linear": { "workspace": "${got}", \u2026 }`
+    ]);
   if (known.some((w) => w !== got))
     throw new Refusal(`the Linear tools are signed in to the workspace "${got}", but tickets here were read from "${known.filter((w) => w !== got).join('", "')}"`, [
       `when ${got} is the right one, say so in .cairn/config.json: "linear": { "workspace": "${got}", \u2026 }`,
@@ -9202,6 +9218,10 @@ function issueProgress(s) {
   };
   for (const i of l.issues) out.set(i.key, of(i));
   return out;
+}
+function finishedIssues(s) {
+  if ((s.stage === "learn" || s.stage === "closed") && (s.track === "fix" || s.track === "quick") && !allTasks(s).length) return new Set(takenIssues(s.linear).map((i) => i.key));
+  return new Set([...issueProgress({ ...s, stage: "execute" })].filter(([, p]) => p === "built").map(([k]) => k));
 }
 function queueWrite(l, w) {
   if (l.outbox.some((x) => x.dedupe === w.dedupe)) return void 0;
@@ -9727,9 +9747,9 @@ function ticketsOf2(s) {
   const taken = takenIssues(l);
   if (!taken.length) return void 0;
   const parents = parentKeys(taken);
-  const progress3 = issueProgress(s);
+  const finished = finishedIssues(s);
   const leaves = taken.filter((i) => !parents.has(i.key));
-  const done = (i) => ["shipped", "built"].includes(progress3.get(i.key) ?? "");
+  const done = (i) => finished.has(i.key);
   const byKey = new Map(taken.map((i) => [i.key, i]));
   const depth = (i) => {
     let d = 0;
@@ -9749,13 +9769,14 @@ function ticketsOf2(s) {
     epics: taken.filter((i) => parents.has(i.key)).sort((a, b) => depth(b) - depth(a)).map((i) => ({ ...ticket(i), kids: [...l.issues, ...l.known].filter((k) => k.parent === i.key).map((k) => k.key) }))
   };
 }
+var sentBack = (e) => e.settled?.outcome === "closed" || !!e.told?.length || !!e.back;
 function trackPlan(ctx, s) {
   try {
     const plan2 = ticketsOf2(s);
     if (!plan2) return;
     changeLedger(ctx, (l) => {
       const was = l.plans[s.slug];
-      l.plans[s.slug] = { ...plan2, ...was && was.pr === plan2.pr ? { settled: was.settled, told: was.told } : {} };
+      l.plans[s.slug] = { ...plan2, ...was && was.pr === plan2.pr ? { settled: was.settled, told: was.told, back: was.back } : was && sentBack(was) ? { back: true } : {} };
     });
   } catch {
   }
@@ -9772,9 +9793,8 @@ function outcomeOf(ctx, plan2, s, look) {
     }
   };
   if (!plan2.pr) return local();
-  if (look !== "offline") return prState(ctx.top, ref, cache, look === "fresh");
-  const seen = cachedPrState(ref, cache);
-  return seen === "merged" || seen === "closed" ? seen : local() === "merged" ? "merged" : seen ?? "unknown";
+  if (look !== "offline") return planPrState(ctx.top, ref, cache, { fresh: look === "fresh" });
+  return (cachedPrState(ref, cache) ?? "unknown") === "unknown" ? local() : planPrState(ctx.top, ref, cache, { offline: true });
 }
 var finishedOnGitHub = (ctx, s) => {
   const plan2 = ticketsOf2(s);
@@ -9800,7 +9820,7 @@ function unsettled(ctx, look = "recent", slug) {
   for (const plan2 of todo) {
     const state = outcomeOf(ctx, plan2, states.get(plan2.slug), look);
     const was = ledger.plans[plan2.slug];
-    const wasClosed = was?.pr === plan2.pr && (was?.settled?.outcome === "closed" || !!was?.told?.length);
+    const wasClosed = !!was && sentBack(was);
     if (state === "merged") out.push({ plan: plan2, outcome: "merged" });
     else if (state === "closed" && was?.settled?.outcome !== "closed") out.push({ plan: plan2, outcome: "closed" });
     else if (state === "open" && wasClosed) out.push({ plan: plan2, outcome: "reopened" });
@@ -9900,11 +9920,14 @@ function settle(ctx, arg, opts) {
   const { missing: gone = [], ...doc } = raw;
   if (!Array.isArray(gone) || gone.some((k) => typeof k !== "string")) throw new CliError("missing must be a list of ticket keys");
   const missing = new Set(gone.map((k) => k.toUpperCase()));
-  const { issues, known } = readPlanImport(doc);
+  const none = missing.size > 0 && Array.isArray(doc.issues) && !doc.issues.length;
+  if (none && typeof opts.workspace !== "string")
+    throw new Refusal("every ticket is missing, so nothing shows which Linear workspace was read", ["read any other issue of the team, take the workspace from its link (https://linear.app/<workspace>/\u2026), and run this again with --workspace <workspace>", "when the team has no issue you can read, stop: this may be the wrong workspace"]);
+  const { issues, known } = none ? { issues: [], known: [] } : readPlanImport(doc);
   const read = new Map([...known, ...issues].map((i) => [i.key, i]));
-  const spaces = new Set(issues.map((i) => workspaceOf(i.url)));
+  const spaces = new Set(none ? [String(opts.workspace)] : issues.map((i) => workspaceOf(i.url)));
   if (spaces.has(void 0)) throw new Refusal("every ticket read needs its url: it shows which Linear workspace it is in", ['read them with get_issue or list_issues and pass each "url"']);
-  const stored = list4.flatMap(({ plan: plan2 }) => [...plan2.built, ...plan2.unbuilt, ...plan2.epics].filter((t) => read.has(t.key)).map((t) => t.url));
+  const stored = list4.flatMap(({ plan: plan2 }) => [...plan2.built, ...plan2.unbuilt, ...plan2.epics].filter((t) => read.has(t.key) || missing.has(t.key)).map((t) => t.url));
   for (const w of spaces) requireWorkspace(cfg, stored, w);
   const about = list4.filter(({ plan: plan2 }) => [...plan2.built, ...plan2.unbuilt, ...plan2.epics].some((t) => read.has(t.key) || missing.has(t.key)));
   if (!about.length) return { message: "None of these tickets belongs to a plan that still needs checking.", data: { plans: [], moves: [] } };
@@ -9924,7 +9947,7 @@ function settle(ctx, arg, opts) {
         const comments = d.moves.filter((m) => m.tool === "save_comment").map((m) => m.key);
         const entry2 = { ...d.plan };
         if (d.outcome === "reopened") {
-          if (!d.settled && same) Object.assign(entry2, { settled: same.settled, told: same.told });
+          if (!d.settled && same) Object.assign(entry2, { settled: same.settled, told: same.told, back: same.back });
         } else {
           const told = [.../* @__PURE__ */ new Set([...same?.told ?? [], ...comments])];
           if (told.length) entry2.told = told;
@@ -9956,7 +9979,7 @@ function settle(ctx, arg, opts) {
 function listing(list4, slug, more) {
   if (!list4.length) return { message: slug ? `${slug}: nothing to check. Its pull request is still open, or its tickets were checked already.` : "Every merged or closed plan has had its tickets checked.", data: { plans: [], read: { issues: [], epics: [] } } };
   const epics = [...new Set(list4.flatMap((u) => u.plan.epics.map((e) => e.key)))];
-  const issues = [...new Set(list4.flatMap((u) => [...u.plan.built, ...u.plan.unbuilt].map((t) => t.key)))];
+  const issues = [...new Set(list4.flatMap((u) => [...[...u.plan.built, ...u.plan.unbuilt].map((t) => t.key), ...u.plan.epics.flatMap((e) => e.kids)]))].filter((k) => !epics.includes(k));
   return {
     message: [
       `${n(list4.length, "plan")} to check in Linear:`,
@@ -10442,8 +10465,8 @@ function closingKeys(pc, s) {
   if (!l || !l.issues.length) return [];
   const taken = takenIssues(l);
   const parents = parentKeys(taken);
-  const progress3 = issueProgress(s);
-  const built = (k) => ["shipped", "built"].includes(progress3.get(k) ?? "");
+  const finished = finishedIssues(s);
+  const built = (k) => finished.has(k);
   return [...taken.filter((i) => !parents.has(i.key) && built(i.key)).map((i) => i.key), ...coveredParents(l, linearConfig(pc.cfg), taken, built)];
 }
 function closes(ctx) {
@@ -10657,17 +10680,17 @@ function onAdvance(pc, s, from, to, opts, followups) {
   }
   if (from === "ship" && (to === "learn" || to === "closed")) {
     if (typeof opts.pr === "string" && opts.pr.trim()) l.pr = opts.pr.trim();
-    const progress3 = issueProgress(s);
+    const finished = finishedIssues(s);
     const parents = parentKeys(taken);
     for (const i of taken) {
-      if (parents.has(i.key) || progress3.get(i.key) !== "shipped") continue;
+      if (parents.has(i.key) || !finished.has(i.key)) continue;
       const review = queueStatus(l, cfg, i.key, "inReview", "the pull request is open");
       queueComment(l, i.key, `Shipped by cairn plan "${s.title}" (\`${s.branch}\`)${l.pr ? `: ${l.pr}` : "; the pull request is open"}.${review ? "" : " Waiting on review and merge."}`, `${i.key} is in an open pull request`, "pr");
     }
-    for (const p of coveredParents(l, cfg, taken, (k) => progress3.get(k) === "shipped")) queueStatus(l, cfg, p, "inReview", "the pull request is open");
+    for (const p of coveredParents(l, cfg, taken, (k) => finished.has(k))) queueStatus(l, cfg, p, "inReview", "the pull request is open");
     for (const p of /* @__PURE__ */ new Set([...parents, ...l.epic ? [l.epic] : []])) {
       const kids = [...l.issues, ...l.known].filter((i) => i.parent === p);
-      const done = kids.filter((k) => isDone(k) || progress3.get(k.key) === "shipped").length;
+      const done = kids.filter((k) => isDone(k) || finished.has(k.key)).length;
       if (kids.length) queueComment(l, p, `${done} of ${kids.length} sub-issues shipped (plan \`${s.branch}\`${l.pr ? `, ${l.pr}` : ""}).`, `progress on ${p}`, `epic:${s.slug}`);
     }
   }
@@ -10809,13 +10832,13 @@ function stackedOnBlocker(ctx, s) {
 }
 function stackLanded(ctx, st, row, cwd) {
   if (row && merged(ctx, row.state)) return true;
-  const target = row ? targetOf(row.state) : ctx.worktrees[0]?.branch ?? "main";
+  const target = row ? targetOf(row.state) : repoBase(ctx);
   if (st.tip && safeRef(cwd, target)) {
     const inTarget = (sha) => [target, `origin/${target}`].some((r) => gitOk(["rev-parse", "--verify", "--quiet", `${r}^{commit}`], cwd) && gitOk(["merge-base", "--is-ancestor", sha, r], cwd));
     const heads = [st.branch, `origin/${st.branch}`].map((r) => gitTry(["rev-parse", "--verify", "--quiet", `${r}^{commit}`], cwd)).filter((r) => r.ok).map((r) => r.out.trim());
     if (inTarget(st.tip) && heads.every(inTarget)) return true;
   }
-  return prState(cwd, row ? prRefOf(row.state) : { branch: st.branch }, prCacheFile(ctx.mainRoot)) === "merged";
+  return planPrState(cwd, row ? prRefOf(row.state) : { branch: st.branch }, prCacheFile(ctx.mainRoot)) === "merged";
 }
 function merged(ctx, s) {
   try {
@@ -11649,7 +11672,7 @@ function restack(pc) {
   let target = "";
   let ref;
   if (landed) {
-    target = row ? targetOf(row.state) : pc.ctx.worktrees[0]?.branch ?? "main";
+    target = row ? targetOf(row.state) : repoBase(pc.ctx);
     if (!safeRef(wt, target)) throw new Refusal(`the branch "${target}" is not a valid branch name`);
     if (hasOrigin) {
       const fetched = gitTry(["fetch", "-q", "origin", `+refs/heads/${target}:refs/remotes/origin/${target}`], wt);
@@ -11687,6 +11710,7 @@ function restack(pc) {
     if (landed) {
       s.base = target;
       delete s.target;
+      s.unstackedFrom = st.branch;
       if (s.pullRequest) s.pullRequest.base = target;
       delete s.stackedOn;
       log(s, "restacked", `moved onto ${target} after ${st.slug} merged`);
@@ -11699,9 +11723,17 @@ function restack(pc) {
 }
 function prBase(cwd, s) {
   const { url, branch } = prRefOf(s);
-  const what = url && /^https:\/\//.test(url) ? url : branch;
-  const r = spawnSync3("gh", ["pr", "view", what, "--json", "baseRefName", "-q", ".baseRefName"], { cwd, encoding: "utf8", timeout: 1e4, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
+  const what = prUrl(url) ?? (safeRef(cwd, branch) ? branch : void 0);
+  if (!what) return void 0;
+  const gh3 = (args) => spawnSync3("gh", args, { cwd, encoding: "utf8", timeout: 2e4, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
+  const r = gh3(["pr", "view", what, "--json", "baseRefName", "-q", ".baseRefName"]);
   const base3 = r.status === 0 ? r.stdout.trim() : "";
+  if (base3 && base3 === s.unstackedFrom && !s.stackedOn) {
+    const to = targetOf(s);
+    const moved = safeRef(cwd, to) ? gh3(["pr", "edit", what, "--base", to]) : void 0;
+    if (moved?.status !== 0) throw new Refusal(`the pull request still goes into ${base3}, the branch of the plan this one was stacked on, and could not be moved to ${to}${moved ? `: ${`${moved.stderr ?? ""}`.trim()}` : ""}`, [`set its base to ${to} in GitHub, then run cairn merge-check again`]);
+    return to;
+  }
   return base3 && safeRef(cwd, base3) ? base3 : void 0;
 }
 function cmdMergeCheck(ctx, _opts) {
@@ -11713,7 +11745,7 @@ function cmdMergeCheck(ctx, _opts) {
   if (!s00.pullRequest) throw new Refusal("the pull request is not open", ["cairn pr open"]);
   const restacked = s00.stackedOn ? restack(pc) : void 0;
   const s0 = loadState(pc.plan.dir);
-  const target = (restacked ? void 0 : prBase(wt, s0)) ?? planTarget(wt, s0, pc.cfg);
+  const target = prBase(wt, s0) ?? planTarget(wt, s0, pc.cfg);
   if (!safeRef(wt, target)) throw new Refusal(`the plan's base "${target}" is not a valid branch name`);
   if (currentBranch(wt) !== s0.branch) throw new Refusal(`the plan worktree is on ${currentBranch(wt)}, not the plan branch ${s0.branch}`);
   const dirty = dirtyPaths(wt).filter((p) => !p.startsWith(`${rel}/`));
@@ -12791,12 +12823,12 @@ function cmdNext(ctx) {
   if (!ctx.plan) {
     const due3 = unsettledSafe(ctx);
     const check2 = unsettledText(due3);
-    const also = check2 ? `${check2} Check them in the background: ${procedurePath("linear-settle")}
+    const also2 = check2 ? `${check2} Check them in the background: ${procedurePath("linear-settle")}
 ` : "";
     const active = listPlans(ctx).filter((r) => r.state.stage !== "closed");
-    if (!active.length) return { message: `${also}No active plans. Start one.`, data: { plan: null, stage: null, procedure: procedurePath("new"), summary: "No active plans.", ...settleData(due3), modActive: modIsActive(ctx) } };
+    if (!active.length) return { message: `${also2}No active plans. Start one.`, data: { plan: null, stage: null, procedure: procedurePath("new"), summary: "No active plans.", ...settleData(due3), modActive: modIsActive(ctx) } };
     return {
-      message: `${also}Active plans:
+      message: `${also2}Active plans:
 ${active.map((r) => `  ${summary(r.state)}`).join("\n")}
 Ask the user which plan to resume (/cairn:resume <slug>) or whether to start a new one (/cairn:new).`,
       data: { plan: null, stage: null, procedure: procedurePath("status"), plans: active.map((r) => r.state.slug), ...settleData(due3), modActive: modIsActive(ctx) }
@@ -12822,11 +12854,14 @@ Next: ${text}`,
   const queued = pendingCount(s);
   const due2 = unsettledSafe(ctx, "recent", s.slug);
   const check = unsettledText(due2);
-  const stageNext = check ? { procedure: "linear-settle", substep: void 0, text: check } : nextFor(s);
+  const only = !!check && s.stage === "closed";
+  const stageNext = only ? { procedure: "linear-settle", substep: void 0, text: check } : nextFor(s);
+  const also = check && !only ? `${check} Check them in the background: ${procedurePath("linear-settle")}
+` : "";
   const n2 = queued ? { procedure: "linear-sync", text: `Send ${queued} queued Linear update${queued === 1 ? "" : "s"} first. Then: ${stageNext.text}` } : stageNext;
   return {
     message: `${restacked ? `${restacked}
-` : ""}${summary(s)}
+` : ""}${also}${summary(s)}
 Next: ${n2.text}
 Follow: ${procedurePath(n2.procedure)}`,
     data: { plan: s.slug, stage: s.stage, level: levelOf(s), levelLabel: levelLabel(s), substep: n2.substep ?? null, procedure: procedurePath(n2.procedure), summary: summary(s), text: n2.text, ...settleData(due2), warnings: warnings(pc, s), planWorktree: pc.plan.worktree, modActive: modIsActive(ctx), ...restacked ? { restacked } : {} }
@@ -14096,10 +14131,18 @@ function prReport(pc, s) {
 }
 var BODY_START = "<!-- cairn:start -->";
 var BODY_END = "<!-- cairn:end -->";
+var OLD_END = /^Plan: `[^`\n]+` · record: `RECORD\.md` in the plan folder$/m;
+var CLOSING = /^(?:Closes [A-Z][A-Z0-9]*-\d+\s*)+/;
 function withCairnPart(existing, mine) {
   const from = existing.indexOf(BODY_START);
   const to = existing.lastIndexOf(BODY_END);
-  return from < 0 || to < from ? mine : `${existing.slice(0, from)}${mine}${existing.slice(to + BODY_END.length)}`;
+  if (from >= 0 && to > from) return `${existing.slice(0, from)}${mine}${existing.slice(to + BODY_END.length)}`;
+  const text = existing.replaceAll(BODY_START, "").replaceAll(BODY_END, "");
+  const old = OLD_END.exec(text);
+  const rest = (old ? text.slice(old.index + old[0].length) : text).trim().replace(CLOSING, "").trim();
+  return rest ? `${mine}
+
+${rest}` : mine;
 }
 var list3 = (xs) => xs.length ? xs.map((x) => `- ${x.replace(/\s*\n\s*/g, " ")}`) : ["- None"];
 function prBody(pc, s) {
@@ -14180,8 +14223,9 @@ function cmdPr(ctx, action, opts, what) {
   if (seen.ok && seenState === "OPEN") {
     const live = currentPr(wt, s0.branch);
     if (!live) throw new Refusal("could not read the open pull request, and updating it blind could lose notes written on it", ["check gh (gh auth status), then run cairn pr open again"]);
-    if (live.base) target = live.base;
-    const edited = gh(["pr", "edit", s0.branch, "--title", title, "--body", withCairnPart(live.body, body)], wt);
+    const stale = !!live.base && live.base === s0.unstackedFrom && !s0.stackedOn;
+    if (live.base && !stale) target = live.base;
+    const edited = gh(["pr", "edit", s0.branch, "--title", title, ...stale ? ["--base", target] : [], "--body", withCairnPart(live.body, body)], wt);
     if (!edited.ok) throw new Refusal(`could not update the pull request: ${edited.out}`);
     if (String(report.draft) !== seenDraft) {
       const flipped = gh(["pr", "ready", s0.branch, ...report.draft ? ["--undo"] : []], wt);
@@ -15401,7 +15445,7 @@ function create(ctx, opts) {
   const { plans, out, problems } = splitMilestone(doc.issues, doc.known, doc.descriptions, doc.team ?? cfg.team, owned);
   if (problems.length) throw new Refusal(`the milestone is not ready for a run: ${problems.join("; ")}`, ['make the tickets cairn-ready and shorten what waits on what: /cairn:spec milestone:"<name>"', "then read the milestone again"]);
   if (!plans.length) throw new Refusal(`"${doc.milestone}" has no open ticket to build`);
-  const base3 = ctx.worktrees[0]?.branch ?? ctx.branch;
+  const base3 = repoBase(ctx);
   const r = {
     slug,
     ...doc.team ?? cfg.team ? { team: doc.team ?? cfg.team } : {},
@@ -15429,6 +15473,11 @@ Show the user this brief. It is the one approval of the run: they approve it in 
     data: { slug, branch: r.branch, base: base3, plans, out }
   };
 }
+function startOf(ctx, base3) {
+  if (ctx.worktrees[0]?.branch === base3) return base3;
+  gitTry(["fetch", "-q", "origin", `+refs/heads/${base3}:refs/remotes/origin/${base3}`], ctx.mainRoot);
+  return gitOk(["show-ref", "--verify", "--quiet", `refs/remotes/origin/${base3}`], ctx.mainRoot) ? `origin/${base3}` : base3;
+}
 function approve(ctx, arg, opts, io) {
   const r = load(ctx, arg);
   if (opts.human && !io) process.stdout.write(`${briefText(r)}
@@ -15439,7 +15488,7 @@ function approve(ctx, arg, opts, io) {
     throw new Refusal("approvals come from the user, and this command has no proof that one did", [`the user runs, in their own terminal: cd ${ctx.mainRoot} && ${pluginRoot()}/cli/bin/cairn milestone approve ${r.slug} --human`]);
   if (approved(r)) return { message: `The ${r.milestone} brief is already approved.` };
   r.approval = { at: now(), source: proof.source, hash: briefHash(r) };
-  if (!gitOk(["rev-parse", "--verify", "-q", `refs/heads/${r.branch}`], ctx.mainRoot)) git(["branch", r.branch, r.base], ctx.mainRoot);
+  if (!gitOk(["rev-parse", "--verify", "-q", `refs/heads/${r.branch}`], ctx.mainRoot)) git(["branch", "--no-track", r.branch, startOf(ctx, r.base)], ctx.mainRoot);
   save(ctx, r);
   const first = r.plans.filter((p) => !p.after.length).map((p) => p.slug);
   return { message: `Brief approved. ${r.branch} starts from ${r.base}. These plans can start now: ${first.join(", ")} (cairn milestone start <plan>).`, data: { slug: r.slug, branch: r.branch, canStart: first } };
@@ -15893,7 +15942,7 @@ function pullRequest(ctx, arg) {
     "",
     // No closing word: each plan's own pull request closes its tickets, and Linear keeps a ticket open while any pull
     // request that says it closes it is still open.
-    ...keys.length ? [`Tickets, each closed by its plan's pull request: ${keys.join(", ")}`] : []
+    ...keys.length ? [`Tickets in the landed plans: ${keys.join(", ")}`] : []
   ].join("\n");
   const title = `${r.milestone}${held.length ? ` (${r.landed.length} of ${r.plans.length} plans)` : ""}`;
   const draft = held.length > 0;

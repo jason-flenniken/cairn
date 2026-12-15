@@ -40,7 +40,7 @@ before(() => {
   repo = realpathSync(mkdtempSync(join(tmpdir(), 'cairn-linear-flow-')));
   g(repo, 'init', '-q', '-b', 'main');
   write(join(repo, 'README.md'), 'hi\n');
-  write(join(repo, '.cairn/config.json'), JSON.stringify({ test: 'true', maxParallel: 3, linear: { team: 'SAV', statuses: { inReview: 'In Review' } } }));
+  write(join(repo, '.cairn/config.json'), JSON.stringify({ test: 'true', maxParallel: 3, linear: { team: 'SAV', workspace: 'acme', statuses: { inReview: 'In Review' } } }));
   g(repo, 'add', '-A');
   g(repo, 'commit', '-q', '-m', 'init');
 });

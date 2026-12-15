@@ -1,8 +1,8 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from '../config.ts';
-import { cachedPrState, commonDir, mergeState, prCacheFile, primePrStates, prState, type PrState } from '../git.ts';
-import { isDone, issueProgress, keysText, linearConfig, parentKeys, parseJson, readPlanImport, requireWorkspace, settled, statusFor, takenIssues, workspaceOf } from '../linear.ts';
+import { cachedPrState, commonDir, mergeState, planPrState, prCacheFile, primePrStates, type PrState } from '../git.ts';
+import { finishedIssues, isDone, keysText, linearConfig, parentKeys, parseJson, readPlanImport, requireWorkspace, settled, statusFor, takenIssues, workspaceOf } from '../linear.ts';
 import { resolvePlanDir, type Ctx } from '../locate.ts';
 import type { Opts, Result } from '../shared.ts';
 import { prRefOf, targetOf } from '../target.ts';
@@ -43,6 +43,8 @@ interface Entry extends PlanTickets {
   settled?: { outcome: 'merged' | 'closed'; at: string; exceptions: { key: string; why: string }[] };
   /** Tickets already told that the pull request was closed, so a second try never comments twice. */
   told?: string[];
+  /** An earlier pull request of this plan was closed and its tickets sent back: this one brings them back. */
+  back?: boolean;
 }
 
 interface Ledger {
@@ -89,9 +91,9 @@ function ticketsOf(s: State): PlanTickets | undefined {
   const taken = takenIssues(l);
   if (!taken.length) return undefined;
   const parents = parentKeys(taken);
-  const progress = issueProgress(s);
+  const finished = finishedIssues(s);
   const leaves = taken.filter((i) => !parents.has(i.key));
-  const done = (i: LinearIssue) => ['shipped', 'built'].includes(progress.get(i.key) ?? '');
+  const done = (i: LinearIssue) => finished.has(i.key);
   const byKey = new Map(taken.map((i) => [i.key, i]));
   const depth = (i: LinearIssue): number => {
     let d = 0;
@@ -112,6 +114,9 @@ function ticketsOf(s: State): PlanTickets | undefined {
   };
 }
 
+/** Whether a plan's tickets were sent back to Todo and not brought back since. */
+const sentBack = (e: Entry): boolean => e.settled?.outcome === 'closed' || !!e.told?.length || !!e.back;
+
 /** Remember an open pull request's tickets, so the check after the merge works even when the branch is gone by then. Never fails the caller. */
 export function trackPlan(ctx: Ctx, s: State): void {
   try {
@@ -119,7 +124,7 @@ export function trackPlan(ctx: Ctx, s: State): void {
     if (!plan) return;
     changeLedger(ctx, (l) => {
       const was = l.plans[s.slug];
-      l.plans[s.slug] = { ...plan, ...(was && was.pr === plan.pr ? { settled: was.settled, told: was.told } : {}) };
+      l.plans[s.slug] = { ...plan, ...(was && was.pr === plan.pr ? { settled: was.settled, told: was.told, back: was.back } : was && sentBack(was) ? { back: true } : {}) };
     });
   } catch {
     // The plan's own branch still holds its tickets.
@@ -142,9 +147,9 @@ function outcomeOf(ctx: Ctx, plan: PlanTickets, s: State | undefined, look: Look
     }
   };
   if (!plan.pr) return local();
-  if (look !== 'offline') return prState(ctx.top, ref, cache, look === 'fresh');
-  const seen = cachedPrState(ref, cache);
-  return seen === 'merged' || seen === 'closed' ? seen : local() === 'merged' ? 'merged' : (seen ?? 'unknown');
+  if (look !== 'offline') return planPrState(ctx.top, ref, cache, { fresh: look === 'fresh' });
+  // GitHub's last answer stands, however old; only a pull request nobody has looked up yet is judged by local history.
+  return (cachedPrState(ref, cache) ?? 'unknown') === 'unknown' ? local() : planPrState(ctx.top, ref, cache, { offline: true });
 }
 
 /** Whether the plan's pull request is merged or closed, so a status queued while it was building is out of date. */
@@ -174,7 +179,7 @@ export function unsettled(ctx: Ctx, look: Look = 'recent', slug?: string): Unset
   for (const plan of todo) {
     const state = outcomeOf(ctx, plan, states.get(plan.slug), look);
     const was = ledger.plans[plan.slug];
-    const wasClosed = was?.pr === plan.pr && (was?.settled?.outcome === 'closed' || !!was?.told?.length);
+    const wasClosed = !!was && sentBack(was);
     if (state === 'merged') out.push({ plan, outcome: 'merged' });
     else if (state === 'closed' && was?.settled?.outcome !== 'closed') out.push({ plan, outcome: 'closed' });
     else if (state === 'open' && wasClosed) out.push({ plan, outcome: 'reopened' });
@@ -321,11 +326,15 @@ export function settle(ctx: Ctx, arg: string | undefined, opts: Opts): Result {
   const { missing: gone = [], ...doc } = raw;
   if (!Array.isArray(gone) || gone.some((k) => typeof k !== 'string')) throw new CliError('missing must be a list of ticket keys');
   const missing = new Set(gone.map((k: string) => k.toUpperCase()));
-  const { issues, known } = readPlanImport(doc);
+  // Every ticket can be gone from Linear: then there is nothing to read, and no link that shows the workspace.
+  const none = missing.size > 0 && Array.isArray(doc.issues) && !doc.issues.length;
+  if (none && typeof opts.workspace !== 'string')
+    throw new Refusal('every ticket is missing, so nothing shows which Linear workspace was read', ['read any other issue of the team, take the workspace from its link (https://linear.app/<workspace>/…), and run this again with --workspace <workspace>', 'when the team has no issue you can read, stop: this may be the wrong workspace']);
+  const { issues, known } = none ? { issues: [], known: [] } : readPlanImport(doc);
   const read = new Map([...known, ...issues].map((i) => [i.key, i]));
-  const spaces = new Set(issues.map((i) => workspaceOf(i.url)));
+  const spaces = new Set(none ? [String(opts.workspace)] : issues.map((i) => workspaceOf(i.url)));
   if (spaces.has(undefined)) throw new Refusal('every ticket read needs its url: it shows which Linear workspace it is in', ['read them with get_issue or list_issues and pass each "url"']);
-  const stored = list.flatMap(({ plan }) => [...plan.built, ...plan.unbuilt, ...plan.epics].filter((t) => read.has(t.key)).map((t) => t.url));
+  const stored = list.flatMap(({ plan }) => [...plan.built, ...plan.unbuilt, ...plan.epics].filter((t) => read.has(t.key) || missing.has(t.key)).map((t) => t.url));
   for (const w of spaces) requireWorkspace(cfg, stored, w!);
 
   // Only the plans this read is about: the listing hands out a few at a time.
@@ -348,7 +357,7 @@ export function settle(ctx: Ctx, arg: string | undefined, opts: Opts): Result {
         const entry: Entry = { ...d.plan };
         // Reopened and put right: from here on it is an ordinary open pull request again.
         if (d.outcome === 'reopened') {
-          if (!d.settled && same) Object.assign(entry, { settled: same.settled, told: same.told });
+          if (!d.settled && same) Object.assign(entry, { settled: same.settled, told: same.told, back: same.back });
         } else {
           const told = [...new Set([...(same?.told ?? []), ...comments])];
           if (told.length) entry.told = told;
@@ -383,7 +392,8 @@ export function settle(ctx: Ctx, arg: string | undefined, opts: Opts): Result {
 function listing(list: Unsettled[], slug: string | undefined, more: number): Result {
   if (!list.length) return { message: slug ? `${slug}: nothing to check. Its pull request is still open, or its tickets were checked already.` : 'Every merged or closed plan has had its tickets checked.', data: { plans: [], read: { issues: [], epics: [] } } };
   const epics = [...new Set(list.flatMap((u) => u.plan.epics.map((e) => e.key)))];
-  const issues = [...new Set(list.flatMap((u) => [...u.plan.built, ...u.plan.unbuilt].map((t) => t.key)))];
+  // An epic's sub-issues by name too: one moved out of the epic, or archived, is not in its listing any more.
+  const issues = [...new Set(list.flatMap((u) => [...[...u.plan.built, ...u.plan.unbuilt].map((t) => t.key), ...u.plan.epics.flatMap((e) => e.kids)]))].filter((k) => !epics.includes(k));
   return {
     message: [
       `${n(list.length, 'plan')} to check in Linear:`,

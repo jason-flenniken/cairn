@@ -260,13 +260,16 @@ export function cmdNext(ctx: Ctx): Result {
   }
   // Queued Linear updates go out before the stage's own work, so none are forgotten.
   const queued = pendingCount(s);
-  // Once the pull request merged or closed, all that is left of the plan is checking its tickets.
+  // Once the plan is closed and its pull request merged or closed, all that is left is checking its tickets. Before
+  // that the plan's own step goes on (the record, the close), and the check runs beside it.
   const due = unsettledSafe(ctx, 'recent', s.slug);
   const check = unsettledText(due);
-  const stageNext = check ? { procedure: 'linear-settle', substep: undefined, text: check } : nextFor(s);
+  const only = !!check && s.stage === 'closed';
+  const stageNext = only ? { procedure: 'linear-settle', substep: undefined, text: check } : nextFor(s);
+  const also = check && !only ? `${check} Check them in the background: ${procedurePath('linear-settle')}\n` : '';
   const n = queued ? { procedure: 'linear-sync', text: `Send ${queued} queued Linear update${queued === 1 ? '' : 's'} first. Then: ${stageNext.text}` } : stageNext;
   return {
-    message: `${restacked ? `${restacked}\n` : ''}${summary(s)}\nNext: ${n.text}\nFollow: ${procedurePath(n.procedure)}`,
+    message: `${restacked ? `${restacked}\n` : ''}${also}${summary(s)}\nNext: ${n.text}\nFollow: ${procedurePath(n.procedure)}`,
     data: { plan: s.slug, stage: s.stage, level: levelOf(s), levelLabel: levelLabel(s), substep: n.substep ?? null, procedure: procedurePath(n.procedure), summary: summary(s), text: n.text, ...settleData(due), warnings: warnings(pc, s), planWorktree: pc.plan.worktree, modActive: modIsActive(ctx), ...(restacked ? { restacked } : {}) },
   };
 }

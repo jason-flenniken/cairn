@@ -151,6 +151,13 @@ test('milestone new: writes the brief from specced tickets and approves nothing'
   assert.throws(() => run(['milestone', 'new'], repo, JSON.stringify(DOC)), (e: unknown) => e instanceof Refusal && /asked how much rigor/.test(e.message));
   const loose = { ...DOC, issues: DOC.issues.map((i) => (i.key === 'SAV-111' ? { ...i, labels: [] } : i)) };
   assert.throws(() => run(['milestone', 'new', '--level', 'mvp', '--no-proofs'], repo, JSON.stringify(loose)), (e: unknown) => e instanceof Refusal && /not ready for a run: SAV-111 has no "cairn-spec" label/.test(e.message));
+  // The config's base wins over the branch the main checkout happens to be on.
+  const cfgFile = join(repo, '.cairn/config.json');
+  const cfg = readFileSync(cfgFile, 'utf8');
+  writeFileSync(cfgFile, JSON.stringify({ ...JSON.parse(cfg), base: 'develop' }));
+  assert.equal(run(['milestone', 'new', '--level', 'mvp', '--no-proofs', '--slug', 'on-develop'], repo, JSON.stringify(DOC)).data!.base, 'develop');
+  rmSync(join(repo, '.git/cairn/milestones/on-develop.json'));
+  writeFileSync(cfgFile, cfg);
   const r = run(['milestone', 'new', '--level', 'mvp', '--no-proofs'], repo, JSON.stringify(DOC));
   assert.match(r.message, /^M1 Payments: brief, not approved yet\.$/m);
   assert.match(r.message, /^In: 3 tickets in 2 plans\. Out: SAV-120 \(already done in Linear\)\.$/m);
@@ -254,7 +261,7 @@ test('milestone pr: a draft while a plan has not landed, listing what did', () =
   assert.deepEqual([d.draft, d.title], [true, 'M1 Payments (1 of 2 plans)']);
   assert.match(d.body, /### Landed\n- sav-100-checkout: https:\/\/example\.test\/pull\/sav-100-checkout/);
   assert.match(d.body, /### Not landed\n- sav-110-receipts: prd/);
-  assert.match(d.body, /^Tickets, each closed by its plan's pull request: .*SAV-101/m);
+  assert.match(d.body, /^Tickets in the landed plans: .*SAV-101/m);
   assert.doesNotMatch(d.body, /\b(close[sd]?|fix(es|ed)?|resolve[sd]?|complete[sd]?|implement(s|ed)?) SAV-\d+/i, 'a second closing pull request would hold the tickets open');
   assert.doesNotMatch(d.body, /SAV-111/);
   assert.match(readFileSync(gh.log, 'utf8'), /pr create --base main --head milestone\/m1-payments .*--draft/);

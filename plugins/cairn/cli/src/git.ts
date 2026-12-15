@@ -155,7 +155,7 @@ const PR_CACHE_TTL_MS = 60_000;
 type PrCache = Record<string, { state?: PrState; /** Written before 0.48. */ merged?: boolean; at: number }>;
 
 /** A pull request URL that is safe to hand to `gh`: plan state is committed, so it is untrusted. */
-const prUrl = (url: string | undefined): string | undefined => (url && /^https:\/\/[^\s/]+\/[^\s/]+\/[^\s/]+\/pull\/\d+$/.test(url) ? url : undefined);
+export const prUrl = (url: string | undefined): string | undefined => (url && /^https:\/\/[^\s/]+\/[^\s/]+\/[^\s/]+\/pull\/\d+$/.test(url) ? url : undefined);
 const prKey = (pr: PrRef): string => prUrl(pr.url) ?? pr.branch;
 
 function readPrCache(file: string): PrCache {
@@ -206,6 +206,18 @@ export function prState(cwd: string, pr: PrRef, cacheFile: string, fresh = false
   return state;
 }
 
+/**
+ * A plan's pull request, looked at the way a person would: one that was closed and replaced by another from the same
+ * branch is judged by the replacement. With `offline`, only answers already on disk.
+ */
+export function planPrState(cwd: string, pr: PrRef, cacheFile: string, look: { fresh?: boolean; offline?: boolean } = {}): PrState {
+  const ask = (p: PrRef): PrState => (look.offline ? (cachedPrState(p, cacheFile) ?? 'unknown') : prState(cwd, p, cacheFile, look.fresh));
+  const state = ask(pr);
+  if (state !== 'closed' || !prUrl(pr.url)) return state;
+  const latest = ask({ branch: pr.branch });
+  return latest === 'open' || latest === 'merged' ? latest : state;
+}
+
 /** From this many pull requests to look up, one listing is asked for instead of a call each. */
 const PR_LIST_FROM = 4;
 
@@ -237,7 +249,7 @@ export function primePrStates(cwd: string, prs: PrRef[], cacheFile: string, fres
 export function landedState(cwd: string, pr: PrRef, base: string, planRel: string, cacheFile: string): MergeState | 'closed' {
   const local = mergeState(cwd, pr.branch, base, planRel);
   if (local === 'merged' || (local === 'unknown' && !prUrl(pr.url))) return local;
-  const remote = prState(cwd, pr, cacheFile);
+  const remote = planPrState(cwd, pr, cacheFile);
   return remote === 'unknown' ? local : remote;
 }
 

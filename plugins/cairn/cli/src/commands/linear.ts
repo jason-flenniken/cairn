@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildBoard, ownerOf, type BoardIssue } from '../board.ts';
 import { loadConfig } from '../config.ts';
-import { commonDir, gitOk, gitTry, landedState, mergeState, prCacheFile, prState, safeRef } from '../git.ts';
+import { commonDir, gitOk, gitTry, landedState, mergeState, planPrState, prCacheFile, safeRef } from '../git.ts';
 import {
   effectiveBlockers,
   emptyLink,
@@ -36,13 +36,14 @@ import {
   claimedNow,
   WRITE_TOOL,
   ISSUE_KEY,
+  finishedIssues,
   requireWorkspace,
   workspaceOf,
   type BoardSnapshot,
 } from '../linear.ts';
 import { planRelOf, resolvePlanDir, type Ctx } from '../locate.ts';
 import { loadState, log } from '../state.ts';
-import { prRefOf, targetOf } from '../target.ts';
+import { prRefOf, repoBase, targetOf } from '../target.ts';
 import type { LinearChange, LinearConfig, LinearIssue, LinearLink, State } from '../types.ts';
 import { CliError, hashText, now, readText, Refusal, writeText } from '../util.ts';
 import { gate, mutate, planCtx, planFile, type Opts, type PlanCtx, type Result } from '../shared.ts';
@@ -406,9 +407,8 @@ export function closingKeys(pc: PlanCtx, s: State): string[] {
   if (!l || !l.issues.length) return [];
   const taken = takenIssues(l);
   const parents = parentKeys(taken);
-  const progress = issueProgress(s);
-  // Asked at ship, before the plan moves on: the tasks are done but not yet counted shipped.
-  const built = (k: string) => ['shipped', 'built'].includes(progress.get(k) ?? '');
+  const finished = finishedIssues(s);
+  const built = (k: string) => finished.has(k);
   return [...taken.filter((i) => !parents.has(i.key) && built(i.key)).map((i) => i.key), ...coveredParents(l, linearConfig(pc.cfg), taken, built)];
 }
 
@@ -664,19 +664,19 @@ export function onAdvance(pc: PlanCtx, s: State, from: State['stage'], to: State
   }
   if (from === 'ship' && (to === 'learn' || to === 'closed')) {
     if (typeof opts.pr === 'string' && opts.pr.trim()) l.pr = opts.pr.trim();
-    const progress = issueProgress(s);
+    const finished = finishedIssues(s);
     const parents = parentKeys(taken);
     for (const i of taken) {
-      if (parents.has(i.key) || progress.get(i.key) !== 'shipped') continue;
+      if (parents.has(i.key) || !finished.has(i.key)) continue;
       const review = queueStatus(l, cfg, i.key, 'inReview', 'the pull request is open');
       queueComment(l, i.key, `Shipped by cairn plan "${s.title}" (\`${s.branch}\`)${l.pr ? `: ${l.pr}` : '; the pull request is open'}.${review ? '' : ' Waiting on review and merge.'}`, `${i.key} is in an open pull request`, 'pr');
     }
     // An epic whose sub-issues are all in review moves with them; without a configured review status nothing is queued.
-    for (const p of coveredParents(l, cfg, taken, (k) => progress.get(k) === 'shipped')) queueStatus(l, cfg, p, 'inReview', 'the pull request is open');
+    for (const p of coveredParents(l, cfg, taken, (k) => finished.has(k))) queueStatus(l, cfg, p, 'inReview', 'the pull request is open');
     // The epic's own comment, so it reads without opening each child.
     for (const p of new Set([...parents, ...(l.epic ? [l.epic] : [])])) {
       const kids = [...l.issues, ...l.known].filter((i) => i.parent === p);
-      const done = kids.filter((k) => isDone(k) || progress.get(k.key) === 'shipped').length;
+      const done = kids.filter((k) => isDone(k) || finished.has(k.key)).length;
       if (kids.length) queueComment(l, p, `${done} of ${kids.length} sub-issues shipped (plan \`${s.branch}\`${l.pr ? `, ${l.pr}` : ''}).`, `progress on ${p}`, `epic:${s.slug}`);
     }
   }
@@ -868,13 +868,13 @@ function stackedOnBlocker(ctx: Ctx, s: State): string[] {
  */
 export function stackLanded(ctx: Ctx, st: NonNullable<State['stackedOn']>, row: ReturnType<typeof stackBase>, cwd: string): boolean {
   if (row && merged(ctx, row.state)) return true;
-  const target = row ? targetOf(row.state) : (ctx.worktrees[0]?.branch ?? 'main');
+  const target = row ? targetOf(row.state) : repoBase(ctx);
   if (st.tip && safeRef(cwd, target)) {
     const inTarget = (sha: string) => [target, `origin/${target}`].some((r) => gitOk(['rev-parse', '--verify', '--quiet', `${r}^{commit}`], cwd) && gitOk(['merge-base', '--is-ancestor', sha, r], cwd));
     const heads = [st.branch, `origin/${st.branch}`].map((r) => gitTry(['rev-parse', '--verify', '--quiet', `${r}^{commit}`], cwd)).filter((r) => r.ok).map((r) => r.out.trim());
     if (inTarget(st.tip) && heads.every(inTarget)) return true;
   }
-  return prState(cwd, row ? prRefOf(row.state) : { branch: st.branch }, prCacheFile(ctx.mainRoot)) === 'merged';
+  return planPrState(cwd, row ? prRefOf(row.state) : { branch: st.branch }, prCacheFile(ctx.mainRoot)) === 'merged';
 }
 
 /** Whether another plan's branch has landed in its base. Its state came from another branch, so its refs are checked first (`mergeState` does). */

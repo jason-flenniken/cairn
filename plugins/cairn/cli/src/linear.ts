@@ -53,6 +53,10 @@ export function requireWorkspace(cfg: LinearConfig | undefined, stored: (string 
     return;
   }
   const known = [...new Set(stored.map(workspaceOf).filter((w): w is string => !!w))];
+  if (!known.length)
+    throw new Refusal(`nothing here says which Linear workspace this repo's tickets are in, and the Linear tools are signed in to "${got}"`, [
+      `ask the user whether ${got} is the right one, then say so in .cairn/config.json: "linear": { "workspace": "${got}", … }`,
+    ]);
   if (known.some((w) => w !== got))
     throw new Refusal(`the Linear tools are signed in to the workspace "${got}", but tickets here were read from "${known.filter((w) => w !== got).join('", "')}"`, [
       `when ${got} is the right one, say so in .cairn/config.json: "linear": { "workspace": "${got}", … }`,
@@ -616,6 +620,16 @@ export function issueProgress(s: State): Map<string, IssueProgress> {
   };
   for (const i of l.issues) out.set(i.key, of(i));
   return out;
+}
+
+/**
+ * The tickets the plan really finished: every task of them is done. `issueProgress` calls any ticket with a task
+ * shipped once the plan closes, even one whose task was set aside, so what moves to review or Done is asked here.
+ */
+export function finishedIssues(s: State): Set<string> {
+  // A fix or quick plan with no task list is one piece of work: closed means finished.
+  if ((s.stage === 'learn' || s.stage === 'closed') && (s.track === 'fix' || s.track === 'quick') && !allTasks(s).length) return new Set(takenIssues(s.linear!).map((i) => i.key));
+  return new Set([...issueProgress({ ...s, stage: 'execute' })].filter(([, p]) => p === 'built').map(([k]) => k));
 }
 
 // ---------- The write queue ----------

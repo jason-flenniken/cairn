@@ -27,7 +27,7 @@ Read every key in `read.issues` and `read.epics` with `get_issue`, and every sub
 }
 ```
 
-`stateType` is Linear's `statusType`, `stateName` its `status`, and `parent` the parent's key (`null` when it has none). `url` is required: it shows which workspace the ticket is in. `missing` lists the keys Linear says do not exist. A key that could not be read for another reason goes in neither list. Copy what Linear returned; never fill in a value you did not read.
+`stateType` is Linear's `statusType`, `stateName` its `status`, and `parent` the parent's key (`null` when it has none). `url` is required: it shows which workspace the ticket is in. `missing` lists the keys Linear says do not exist. When every key is missing, `issues` is `[]` and step 3 also needs `--workspace <workspace>`: read any other issue of the team and take it from that issue's link. When there is none you can read, stop and say so: the Linear tools may be signed in to the wrong workspace. A key that could not be read for another reason goes in neither list. Copy what Linear returned; never fill in a value you did not read.
 
 **Done when:** every key is in `issues`, in `missing`, or could not be read.
 
@@ -37,7 +37,9 @@ Pipe the JSON to `cd <folder> && cairn linear settle [<slug>] --read --json`. `m
 **Done when:** every move was sent, or failed and was noted, or there were none.
 
 ## 4. Read once more
-When there were moves, run steps 1 to 3 a second time, so cairn sees the tickets as they are now and records the plan as checked. Stop after that second pass, whatever it says. What is still wrong stays on cairn's list and is tried again next time.
+When there were moves, run steps 1 to 3 a second time, so cairn sees the tickets as they are now and records the plan as checked. Keep what the first pass printed: a ticket that was left alone is named once, so it can be in the first pass only. Stop after the second pass, whatever it says. What is still wrong stays on cairn's list and is tried again next time.
+
+Return the "are right" and "Left alone" lines of both passes, what was moved, and anything still wrong.
 
 **Done when:** the second pass ran, or the first had no moves.
 

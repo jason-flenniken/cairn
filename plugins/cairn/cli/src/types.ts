@@ -299,6 +299,8 @@ export interface State {
    * the tip is in the main branch (or its pull request merged).
    */
   stackedOn?: { slug: string; branch: string; tip?: string };
+  /** The branch of the plan this one was stacked on, once that plan merged: a pull request still pointing there is moved. */
+  unstackedFrom?: string;
   /** The last head `cairn merge-check` saw the tests pass on. Only plan-folder commits since it skip the tests. */
   mergeChecked?: string;
   planHash?: string;

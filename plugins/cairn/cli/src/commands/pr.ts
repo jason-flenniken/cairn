@@ -69,11 +69,22 @@ export function prReport(pc: PlanCtx, s: State): PrReport {
 const BODY_START = '<!-- cairn:start -->';
 const BODY_END = '<!-- cairn:end -->';
 
-/** The body GitHub has with cairn's part replaced by the new one. A body with no cairn part (opened before 0.48) is replaced whole. */
+/** The last line cairn wrote in a body before its part was marked (0.48), and the closing lines sessions added after it. */
+const OLD_END = /^Plan: `[^`\n]+` · record: `RECORD\.md` in the plan folder$/m;
+const CLOSING = /^(?:Closes [A-Z][A-Z0-9]*-\d+\s*)+/;
+
+/**
+ * The body GitHub has with cairn's part replaced by the new one. With no marked part, a body cairn wrote before 0.48 is
+ * replaced up to its last line and what follows is kept; any other text is the user's and stays, below cairn's part.
+ */
 export function withCairnPart(existing: string, mine: string): string {
   const from = existing.indexOf(BODY_START);
   const to = existing.lastIndexOf(BODY_END);
-  return from < 0 || to < from ? mine : `${existing.slice(0, from)}${mine}${existing.slice(to + BODY_END.length)}`;
+  if (from >= 0 && to > from) return `${existing.slice(0, from)}${mine}${existing.slice(to + BODY_END.length)}`;
+  const text = existing.replaceAll(BODY_START, '').replaceAll(BODY_END, '');
+  const old = OLD_END.exec(text);
+  const rest = (old ? text.slice(old.index + old[0].length) : text).trim().replace(CLOSING, '').trim();
+  return rest ? `${mine}\n\n${rest}` : mine;
 }
 
 const list = (xs: string[]) => (xs.length ? xs.map((x) => `- ${x.replace(/\s*\n\s*/g, ' ')}`) : ['- None']);
@@ -171,8 +182,10 @@ export function cmdPr(ctx: Ctx, action: string | undefined, opts: Opts, what?: s
   if (seen.ok && seenState === 'OPEN') {
     const live = currentPr(wt, s0.branch);
     if (!live) throw new Refusal('could not read the open pull request, and updating it blind could lose notes written on it', ['check gh (gh auth status), then run cairn pr open again']);
-    if (live.base) target = live.base;
-    const edited = gh(['pr', 'edit', s0.branch, '--title', title, '--body', withCairnPart(live.body, body)], wt);
+    // Opened while the plan was stacked, and that plan has merged since: it goes into this plan's own target now.
+    const stale = !!live.base && live.base === s0.unstackedFrom && !s0.stackedOn;
+    if (live.base && !stale) target = live.base;
+    const edited = gh(['pr', 'edit', s0.branch, '--title', title, ...(stale ? ['--base', target] : []), '--body', withCairnPart(live.body, body)], wt);
     if (!edited.ok) throw new Refusal(`could not update the pull request: ${edited.out}`);
     if (String(report.draft) !== seenDraft) {
       const flipped = gh(['pr', 'ready', s0.branch, ...(report.draft ? ['--undo'] : [])], wt);

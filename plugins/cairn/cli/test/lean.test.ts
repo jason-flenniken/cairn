@@ -415,7 +415,7 @@ const outboxOf = (ids: string[]) =>
   ids.map((id) => ({ id, kind: 'comment' as const, target: 'SAV-1', payload: { issueId: 'SAV-1', body: `note ${id}` }, why: `why ${id}`, dedupe: `d:${id}`, queuedAt: new Date().toISOString() }));
 const withOutbox = (w: World, writes: object[]) =>
   editState(w, (s) => {
-    s.linear = { team: 'SAV', issues: [], known: [], importedAt: new Date().toISOString(), depends: [], changes: [], outbox: writes as never };
+    s.linear = { team: 'SAV', issues: [], known: [{ key: 'SAV-1', title: 'Outside', url: 'https://linear.app/acme/issue/SAV-1/outside', blockedBy: [] }], importedAt: new Date().toISOString(), depends: [], changes: [], outbox: writes as never };
   });
 
 test('linear pending --claim: two senders get disjoint sets, and the queued line counts only what a sender can send', () => {

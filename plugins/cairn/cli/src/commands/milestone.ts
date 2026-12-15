@@ -15,6 +15,7 @@ import { CliError, now, pluginRoot, readText, Refusal, SLUG, writeText } from '.
 import { mutate, planCtx, type Opts, type Result } from '../shared.ts';
 import { cmdLinear, inputText } from './linear.ts';
 import { unsettledSafe } from './settle.ts';
+import { repoBase } from '../target.ts';
 import { cmdMergeCheck } from './merge.ts';
 import { cmdDecide, cmdNew } from './plans.ts';
 import { readSession, toolPhrase, type Attempt, type SessionView } from '../sessions.ts';
@@ -166,7 +167,7 @@ function create(ctx: Ctx, opts: Opts): Result {
   const { plans, out, problems } = splitMilestone(doc.issues, doc.known, doc.descriptions, doc.team ?? cfg.team, owned);
   if (problems.length) throw new Refusal(`the milestone is not ready for a run: ${problems.join('; ')}`, ['make the tickets cairn-ready and shorten what waits on what: /cairn:spec milestone:"<name>"', 'then read the milestone again']);
   if (!plans.length) throw new Refusal(`"${doc.milestone}" has no open ticket to build`);
-  const base = ctx.worktrees[0]?.branch ?? ctx.branch;
+  const base = repoBase(ctx);
   const r: MilestoneRecord = {
     slug,
     ...(doc.team ?? cfg.team ? { team: doc.team ?? cfg.team } : {}),
@@ -193,6 +194,13 @@ function create(ctx: Ctx, opts: Opts): Result {
 }
 
 /** The one approval of a run. It takes the proof a PRD approval takes, and makes the milestone branch. */
+/** The commit a run starts from: the base as checked out here, or, when the main checkout is on another branch, origin's copy of it, which is the current one. */
+function startOf(ctx: Ctx, base: string): string {
+  if (ctx.worktrees[0]?.branch === base) return base;
+  gitTry(['fetch', '-q', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`], ctx.mainRoot);
+  return gitOk(['show-ref', '--verify', '--quiet', `refs/remotes/origin/${base}`], ctx.mainRoot) ? `origin/${base}` : base;
+}
+
 function approve(ctx: Ctx, arg: string | undefined, opts: Opts, io?: ProofIO): Result {
   const r = load(ctx, arg);
   // At a terminal the user reads what they are approving before the prompt.
@@ -202,7 +210,7 @@ function approve(ctx: Ctx, arg: string | undefined, opts: Opts, io?: ProofIO): R
     throw new Refusal('approvals come from the user, and this command has no proof that one did', [`the user runs, in their own terminal: cd ${ctx.mainRoot} && ${pluginRoot()}/cli/bin/cairn milestone approve ${r.slug} --human`]);
   if (approved(r)) return { message: `The ${r.milestone} brief is already approved.` };
   r.approval = { at: now(), source: proof.source, hash: briefHash(r) };
-  if (!gitOk(['rev-parse', '--verify', '-q', `refs/heads/${r.branch}`], ctx.mainRoot)) git(['branch', r.branch, r.base], ctx.mainRoot);
+  if (!gitOk(['rev-parse', '--verify', '-q', `refs/heads/${r.branch}`], ctx.mainRoot)) git(['branch', '--no-track', r.branch, startOf(ctx, r.base)], ctx.mainRoot);
   save(ctx, r);
   const first = r.plans.filter((p) => !p.after.length).map((p) => p.slug);
   return { message: `Brief approved. ${r.branch} starts from ${r.base}. These plans can start now: ${first.join(', ')} (cairn milestone start <plan>).`, data: { slug: r.slug, branch: r.branch, canStart: first } };
@@ -760,7 +768,7 @@ function pullRequest(ctx: Ctx, arg: string | undefined): Result {
     '',
     // No closing word: each plan's own pull request closes its tickets, and Linear keeps a ticket open while any pull
     // request that says it closes it is still open.
-    ...(keys.length ? [`Tickets, each closed by its plan's pull request: ${keys.join(', ')}`] : []),
+    ...(keys.length ? [`Tickets in the landed plans: ${keys.join(', ')}`] : []),
   ].join('\n');
   const title = `${r.milestone}${held.length ? ` (${r.landed.length} of ${r.plans.length} plans)` : ''}`;
   const draft = held.length > 0;

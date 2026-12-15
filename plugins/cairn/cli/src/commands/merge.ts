@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { branchExists, CLOSE_PUBLISHED, currentBranch, git, gitOk, gitTry, safeRef } from '../git.ts';
+import { branchExists, CLOSE_PUBLISHED, currentBranch, git, gitOk, gitTry, safeRef, prUrl } from '../git.ts';
 import { planRelIn, planRelOf, plansDirsIn, type Ctx } from '../locate.ts';
 import { loadState, log } from '../state.ts';
-import { planTarget, prRefOf, targetOf } from '../target.ts';
+import { planTarget, prRefOf, repoBase, targetOf } from '../target.ts';
 import type { State } from '../types.ts';
 import { mutate, planCtx, runTests, suiteGreenAtHead, type Opts, type Result } from '../shared.ts';
 import { readText, Refusal } from '../util.ts';
@@ -93,7 +93,7 @@ export function restack(pc: PlanCtx): string | undefined {
   let target = '';
   let ref: string;
   if (landed) {
-    target = row ? targetOf(row.state) : (pc.ctx.worktrees[0]?.branch ?? 'main');
+    target = row ? targetOf(row.state) : repoBase(pc.ctx);
     if (!safeRef(wt, target)) throw new Refusal(`the branch "${target}" is not a valid branch name`);
     if (hasOrigin) {
       const fetched = gitTry(['fetch', '-q', 'origin', `+refs/heads/${target}:refs/remotes/origin/${target}`], wt);
@@ -133,6 +133,7 @@ export function restack(pc: PlanCtx): string | undefined {
     if (landed) {
       s.base = target;
       delete s.target;
+      s.unstackedFrom = st.branch;
       if (s.pullRequest) s.pullRequest.base = target;
       delete s.stackedOn;
       log(s, 'restacked', `moved onto ${target} after ${st.slug} merged`);
@@ -144,12 +145,24 @@ export function restack(pc: PlanCtx): string | undefined {
   return landed ? `moved onto ${target} after ${st.slug} merged` : `merged ${behind} new commit${behind === 1 ? '' : 's'} from ${st.slug}`;
 }
 
-/** The branch GitHub says the plan's pull request goes into, or undefined when it can't say. */
+/**
+ * The branch GitHub says the plan's pull request goes into, or undefined when it can't say. A pull request opened
+ * while the plan was stacked still points at the other plan's branch: it is moved to the plan's own target first,
+ * since merging it there would never reach the main branch.
+ */
 function prBase(cwd: string, s: State): string | undefined {
   const { url, branch } = prRefOf(s);
-  const what = url && /^https:\/\//.test(url) ? url : branch;
-  const r = spawnSync('gh', ['pr', 'view', what, '--json', 'baseRefName', '-q', '.baseRefName'], { cwd, encoding: 'utf8', timeout: 10_000, env: { ...process.env, GH_PROMPT_DISABLED: '1' } });
+  const what = prUrl(url) ?? (safeRef(cwd, branch) ? branch : undefined);
+  if (!what) return undefined;
+  const gh = (args: string[]) => spawnSync('gh', args, { cwd, encoding: 'utf8', timeout: 20_000, env: { ...process.env, GH_PROMPT_DISABLED: '1' } });
+  const r = gh(['pr', 'view', what, '--json', 'baseRefName', '-q', '.baseRefName']);
   const base = r.status === 0 ? r.stdout.trim() : '';
+  if (base && base === s.unstackedFrom && !s.stackedOn) {
+    const to = targetOf(s);
+    const moved = safeRef(cwd, to) ? gh(['pr', 'edit', what, '--base', to]) : undefined;
+    if (moved?.status !== 0) throw new Refusal(`the pull request still goes into ${base}, the branch of the plan this one was stacked on, and could not be moved to ${to}${moved ? `: ${`${moved.stderr ?? ''}`.trim()}` : ''}`, [`set its base to ${to} in GitHub, then run cairn merge-check again`]);
+    return to;
+  }
   return base && safeRef(cwd, base) ? base : undefined;
 }
 
@@ -169,7 +182,7 @@ export function cmdMergeCheck(ctx: Ctx, _opts: Opts): Result {
   const restacked = s00.stackedOn ? restack(pc) : undefined;
   const s0 = loadState(pc.plan.dir);
   // The branch the pull request really goes into: what GitHub has, since the recorded base can be a workspace branch.
-  const target = (restacked ? undefined : prBase(wt, s0)) ?? planTarget(wt, s0, pc.cfg);
+  const target = prBase(wt, s0) ?? planTarget(wt, s0, pc.cfg);
   if (!safeRef(wt, target)) throw new Refusal(`the plan's base "${target}" is not a valid branch name`);
   if (currentBranch(wt) !== s0.branch) throw new Refusal(`the plan worktree is on ${currentBranch(wt)}, not the plan branch ${s0.branch}`);
   const dirty = dirtyPaths(wt).filter((p) => !p.startsWith(`${rel}/`));
