@@ -412,3 +412,29 @@ test('milestone launch in Orca: the session runs in an Orca terminal, its steps 
     rmSync(tools, { recursive: true, force: true });
   }
 });
+
+test('milestone launch: a plan not started yet gets its worktree and its session in one go', async () => {
+  const tools = realpathSync(mkdtempSync(join(tmpdir(), 'cairn-fresh-')));
+  const prior = { CAIRN_CLAUDE: process.env.CAIRN_CLAUDE, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
+  Object.assign(process.env, { CAIRN_CLAUDE: fakeClaude(tools), CLAUDE_CONFIG_DIR: join(tools, 'config') });
+  let pid: number | undefined;
+  try {
+    const doc = { ...DOC, milestone: 'M2 Refunds', issues: [{ key: 'SAV-200', title: 'Refund button', milestone: 'M2 Refunds', labels: spec, description: LEAF_TEXT, blockedBy: [] }] };
+    run(['milestone', 'new', '--level', 'mvp', '--no-proofs'], repo, JSON.stringify(doc));
+    byUser(repo, 'milestone', 'approve', 'm2-refunds');
+    const r = ok(repo, 'milestone', 'launch', 'sav-200-refund-button', '--run', 'm2-refunds');
+    const d = r.data as { pid: number; attempt: number; worktree: string };
+    pid = d.pid;
+    assert.equal(d.attempt, 1);
+    assert.equal(loadState(pd(d.worktree, 'sav-200-refund-button')).approvals.prd?.via, 'brief');
+    const lane = (ok(repo, 'milestone', 'status', 'm2-refunds').data as { lanes: { where: string; worktree?: string; session?: { alive: boolean } }[] }).lanes[0]!;
+    assert.deepEqual([lane.where, lane.worktree, lane.session?.alive], ['running', d.worktree, true]);
+  } finally {
+    if (pid !== undefined) process.kill(pid);
+    for (const [k, v] of Object.entries(prior)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    rmSync(tools, { recursive: true, force: true });
+  }
+});
