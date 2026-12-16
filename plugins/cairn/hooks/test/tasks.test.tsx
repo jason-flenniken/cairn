@@ -1,7 +1,7 @@
 // The Now tab while tasks run: a card per running task with its steps, time and agents, a line for every other task,
 // the time to the pull request, and one task in full after a press.
 import { describe, expect, test } from 'claude-code/testing'
-import { briefOf } from '../mod/activity.ts'
+import { briefOf } from '../mod/call.ts'
 import { topBorder } from '../mod/cards.tsx'
 import { taskOfAgent } from '../mod/tasks.tsx'
 import { cells } from '../mod/util.ts'
@@ -165,14 +165,14 @@ describe('the Now tab while building', () => {
     await ui.unmount()
   })
 
-  test('after Build, a task set aside does not keep the tasks on the tab', async ($, on) => {
+  test('after Build, the main session is a card again and every task is a line under it, one set aside included', async ($, on) => {
     const tasks = [{ ...ASIDE[0], status: 'done', doneAt: ago(1) }, ASIDE[1], ASIDE[2]] as Record<string, unknown>[]
     world(on, { rows: [row(building(tasks, { stage: 'verify' }), WT)] })
     await start($, WT)
     const ui = await mount($, 'terminal')
     const text = await oneLine(ui)
-    expect(text).toContain('╭ Main session')
-    expect(text).not.toContain('Payments')
+    expect(text).toMatch(/╭ Main session .*╯ .*✗ Payments +set aside/)
+    expect(text).not.toContain('╭ Payments')
     await ui.unmount()
   })
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 import { agentLines, type CardContext } from '../mod/cards.tsx'
-import { phrase, toolCall } from '../mod/activity.ts'
+import { phrase } from '../mod/activity.ts'
+import { toolCall } from '../mod/call.ts'
 import { clean } from '../mod/util.ts'
 import { drawn, mount, plan, row, start, task, world, WT } from './world.tsx'
 

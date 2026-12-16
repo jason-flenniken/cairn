@@ -18,7 +18,7 @@ import { unsettledSafe } from './settle.ts';
 import { repoBase } from '../target.ts';
 import { cmdMergeCheck } from './merge.ts';
 import { cmdDecide, cmdNew } from './plans.ts';
-import { readSession, toolPhrase, type Attempt, type SessionView } from '../sessions.ts';
+import { readAgents, readHead, readSession, toolPhrase, type Attempt, type SessionView } from '../sessions.ts';
 import { hostFor, hostNamed, sh, type Card } from '../host.ts';
 import { workDir } from './brief.ts';
 import { copyStanding, copyUrl } from './visual.ts';
@@ -29,7 +29,7 @@ import { listPlans } from './status.ts';
 const USAGE = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished [--proofs | --no-proofs] [--summary] [--slug <slug>]
   | page [<slug>] [--summary | --no-summary | --link <url>]
   | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | launch <plan> [--run <slug>] [--call "…"] | wait [<slug>] [--timeout <sec>] | land <plan> [--run <slug>]
-  | open <plan> [--run <slug>] | feed <log file> (stdin)
+  | open <plan> [--run <slug>] | session <plan> [--run <slug>] [--json] | feed <log file> (stdin)
   | hold <plan> --why "…" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
 
 const dirOf = (ctx: Ctx) => join(commonDir(ctx.top), 'cairn', 'milestones');
@@ -126,6 +126,8 @@ export function cmdMilestone(ctx: Ctx, sub: string | undefined, arg: string | un
       return wait(ctx, arg, opts);
     case 'open':
       return openInOrca(ctx, arg, run);
+    case 'session':
+      return session(ctx, arg, run);
     case 'feed':
       return feed(arg);
     case 'hold':
@@ -432,7 +434,7 @@ export type Lane = {
 };
 
 /** A plan's latest launch and what its session is doing. `alive` false with no pull request: it ended short. */
-export type LaneSession = SessionView & { attempt: number; log: string; /** Set when the session runs in an Orca terminal. */ host?: 'orca' };
+export type LaneSession = SessionView & { attempt: number; /** When it was launched. */ startedAt?: string; log: string; /** Set when the session runs in an Orca terminal. */ host?: 'orca' };
 
 /** Each plan of the run and where it stands: landed, held, ready to land, building, waiting, or free to start. */
 export function lanesOf(r: MilestoneRecord, rows: ReturnType<typeof listPlans>, sessions: ReadonlyMap<string, LaneSession> = new Map()): Lane[] {
@@ -544,7 +546,7 @@ function view(ctx: Ctx, r: MilestoneRecord, persist = true) {
       // Someone closed its terminal in Orca: a stop, not a crash. Asked only when the answer is kept.
       if (persist && a.host && a.terminal && hostNamed(a.host).stopped(a.terminal) === true) closed.add(a.plan);
     }
-    sessions.set(a.plan, { ...seen, attempt: a.n, log: a.log, ...(a.host ? { host: a.host } : {}) });
+    sessions.set(a.plan, { ...seen, attempt: a.n, startedAt: a.startedAt, log: a.log, ...(a.host ? { host: a.host } : {}) });
   }
   // Ended short twice, or stopped in Orca: held, so nothing starts it again. Only as it ends: a hold the user cleared stays cleared.
   const holds: { slug: string; why: string; at: string }[] = [];
@@ -773,6 +775,20 @@ function feed(log: string | undefined): Result {
   const t = feedLine(rest + dec.end());
   if (t !== undefined) say(t);
   return { message: '' };
+}
+
+/** A plan's latest session with every subagent in full: what the pane draws the plan's cards from. Reads that plan alone, and writes nothing. */
+function session(ctx: Ctx, arg: string | undefined, run: string | undefined): Result {
+  const r = load(ctx, run);
+  const plan = planOf(r, arg);
+  const a = latest(r).get(plan.slug);
+  if (!a) throw new Refusal(`${plan.slug} has no session: cairn has not launched one`, [`cairn milestone launch ${plan.slug}`]);
+  const agents = readAgents(a);
+  const said = agents.map((x) => `- ${x.title}: ${x.status}, ${x.steps} step${x.steps === 1 ? '' : 's'}${x.call ?? x.lastCall ? ` · ${x.call ?? x.lastCall}` : ''}`);
+  return {
+    message: [`${plan.slug}'s session (run ${a.n}): ${agents.length} agent${agents.length === 1 ? '' : 's'}`, ...said].join('\n'),
+    data: { slug: plan.slug, run: r.slug, attempt: a.n, startedAt: a.startedAt, ...readHead(a), agents },
+  };
 }
 
 /** Bring a plan's session terminal to the front in Orca. */

@@ -2,13 +2,13 @@
 // state files and stop documents and re-reads `cairn status --all --json` only when one changed (NFR-01).
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, ProcessRunInit, RenderChildren, SessionStartInput, Timer } from 'claude-code'
-import type { CairnBoard, CairnMilestoneRun, CairnPlanRow, CairnPlanState, CairnRecord, CairnView } from '../../types/index.d.ts'
-import { LINGER_MS, readAgents, readFeed, readMain, readMainIdleSince, readTick } from './activity.ts'
+import type { AgentCard, CairnBoard, CairnMilestoneRun, CairnPlanRow, CairnPlanSession, CairnPlanState, CairnRecord, CairnView } from '../../types/index.d.ts'
+import { readAgents, readFeed, readMain, readMainIdleSince, readTick } from './activity.ts'
 import { approvalCard, approveLine, approvePress, confirmAndApprove, confirmAndSetLevel, INLINE_WAITING, readBackCard, waitingBlock } from './approval.tsx'
 import { approveAs, levelOrStandard, readReadBack, settleApproveNote } from './approve.ts'
 import { isWorking, readActive, startActive, trackActive } from './active.ts'
 import { activeStep, Bar, stageSteps, type BarLine } from './bar.tsx'
-import { agentCard, agentLines, foldedLine, mainCard, mainLine, orderCards, type CardContext } from './cards.tsx'
+import { agentCard, agentLines, foldedLine, mainCard, orderCards, type CardContext } from './cards.tsx'
 import { cairn } from './cli.ts'
 import { isPersons } from './coldwake.ts'
 import { closeDoc, docViewer, openDoc, readDoc, scrollToStart } from './doc.tsx'
@@ -23,12 +23,12 @@ import { readAll } from './rows.ts'
 import { laneRows, readFocus, runHead, runLanes, setFocus } from './lanes.tsx'
 import { looseLane, plansTab, runOf, runProgress } from './plans.tsx'
 import { laneDetail } from './lane.tsx'
-import { isRunning as isRunningTask, looseAgents, readTaskFocus, setTaskFocus, showsTasks, taskDetail, taskLines, taskList, type TaskView } from './tasks.tsx'
+import { planBody, shownCards, type PlanWork } from './plan-view.tsx'
+import { isRunning as isRunningTask, looseAgents, readTaskFocus, setTaskFocus, showsTasks, taskDetail, taskLines } from './tasks.tsx'
 import { inlineUsage, install as installUsage, limitsLine, modelLine, modelName, planLine, readUsage } from './usage.ts'
 import { primeLedger, readPlanUsage, trackLedger } from './ledger.ts'
 
 type CairnTab = 'now' | 'plans' | 'history' | 'records' | 'changelog' | 'linear' | null
-type Drift = { path?: string; acked?: unknown }
 
 // What the drawing reads lives in $.state, so a hot reload keeps the view.
 const view = atom({ plugin: 'cairn', key: 'view' } as const, null as CairnView | null)
@@ -49,13 +49,15 @@ const run = atom({ plugin: 'cairn', key: 'run' } as const, null as CairnMileston
 // The other runs with a plan under way, read only while the Plans tab shows.
 const otherRuns = atom({ plugin: 'cairn', key: 'otherRuns' } as const, null as { at: number; list: CairnMilestoneRun[] } | null)
 
+// The session of the plan the Plans tab shows in full, read only while it does.
+const laneSession = atom({ plugin: 'cairn', key: 'laneSession' } as const, null as CairnPlanSession | null)
+
 // Why the plans could not be read again, so an old view is never shown as if it were now; null after a good read.
 const readNote = atom({ plugin: 'cairn', key: 'readNote' } as const, null as string | null)
 
 const PANE = 'cairn'
 const PANE_PREF = 'pane'
 const EVERY_MS = 2_000
-const DRIFT_SHOWN = 5
 const KINDS: readonly string[] = ['prd']
 const DOCK_COLUMNS = 48
 const INLINE_ROWS = 7
@@ -70,8 +72,6 @@ const COMMANDS = [
   },
   { name: 'cairn-level', description: 'Change this cairn plan\'s depth level (MVP, Standard or Polished), after a menu.' },
 ] as const
-
-const openDrift = (s: CairnPlanState) => list<Drift>(s.drift).filter(d => !d.acked)
 
 const planDir = (r: CairnPlanRow) => r.dir ?? `${r.worktree}/docs/cairn/plans/${r.state.slug}`
 /**
@@ -162,6 +162,9 @@ let runAsked: string | undefined
 // When the run was last read: its sessions change with no file the poll watches, so a run with plans building is read again every so often.
 let runReadAt = 0
 const RUN_EVERY_MS = 10_000
+// When the session of the plan shown in full was last read: one plan is quick to read, so its cards are kept close to now.
+let laneReadAt = 0
+const LANE_EVERY_MS = 4_000
 // Where the pane was last drawn: above the prompt it has no tabs, so what only a tab shows is not read.
 let isDrawnInline = false
 // Reads under way, by what they read: a slow one is waited for, not started again beside itself.
@@ -229,13 +232,47 @@ async function fetchOtherRuns($: EngineInterface): Promise<void> {
   await dropFocus($)
 }
 
+/** Reads the session of the plan shown in full; nothing when none is, or cairn launched none for it. A failed read keeps what was there. */
+async function fetchLaneSession($: EngineInterface): Promise<void> {
+  const slug = await readFocus($)
+  if (slug === null) return
+  laneReadAt = await $.clock.now()
+  const driven = await read($, run)
+  const runs = [...(driven === null ? [] : [driven]), ...((await read($, otherRuns))?.list ?? [])]
+  const inRunOf = runOf(slug, (await read($, view))?.plans ?? [], runs)
+  if (inRunOf?.lanes.find(l => l.slug === slug)?.session === undefined) return
+  const r = await cairn($, ['milestone', 'session', slug, '--run', inRunOf.slug, '--json'], quick).catch(() => undefined)
+  const body = r?.json as Partial<CairnPlanSession> | undefined
+  if (r?.exitCode !== 0 || body?.slug !== slug || !Array.isArray(body.agents)) return
+  const at = await $.clock.now()
+  const next: CairnPlanSession = {
+    slug, at, attempt: Number(body.attempt), alive: body.alive === true, isBusy: body.isBusy === true,
+    agents: list<AgentCard>(body.agents).filter(a => typeof a.agentId === 'string' && typeof a.title === 'string'),
+    ...(typeof body.startedAt === 'string' ? { startedAt: body.startedAt } : {}),
+    ...(typeof body.lastSeenSec === 'number' ? { lastSeenSec: body.lastSeenSec } : {}),
+    ...(typeof body.activity === 'string' ? { activity: body.activity } : {}),
+  }
+  await update($, laneSession, () => next)
+}
+
+/** A press on a plan of the Plans tab: shows it in full from its top, its session read at once. A task open in another plan is not this one's. */
+async function openLane($: EngineInterface, slug: string): Promise<void> {
+  await setTaskFocus($, null)
+  await setFocus($, slug)
+  void scrollToStart($, PANE)
+  await once(`laneSession:${slug}`, () => fetchLaneSession($))
+}
+
 /** A plan shown in full that is no longer under way or in a run is not shown again should it come back. */
 async function dropFocus($: EngineInterface): Promise<void> {
   const shown = await readFocus($)
   if (shown === null) return
   const runs = [await read($, run), ...((await read($, otherRuns))?.list ?? [])]
   const isPlan = ((await read($, view))?.plans ?? []).some(r => isActive(r) && r.state.slug === shown)
-  if (!isPlan && !runs.some(x => x?.lanes.some(l => l.slug === shown))) await setFocus($, null)
+  if (!isPlan && !runs.some(x => x?.lanes.some(l => l.slug === shown))) {
+    await setFocus($, null)
+    await setTaskFocus($, null)
+  }
 }
 
 /** A tab press: shows that tab from its top, with nothing open in it, and reads what it alone shows. */
@@ -392,6 +429,8 @@ async function poll($: EngineInterface): Promise<void> {
     if (isDue && now - runReadAt >= RUN_EVERY_MS) void once('run', () => fetchRun($))
     // Same for the other runs, while the Plans tab shows; the read also redraws its times.
     if ((await tabShown($)) === 'plans' && now - ((await read($, otherRuns))?.at ?? 0) >= RUN_EVERY_MS && (await isTabsDrawn($))) void once('otherRuns', () => fetchOtherRuns($))
+    const focused = await readFocus($)
+    if (focused !== null && now - laneReadAt >= LANE_EVERY_MS && (await tabShown($)) === 'plans' && (await isTabsDrawn($))) void once(`laneSession:${focused}`, () => fetchLaneSession($))
     const before = watched(current?.plans ?? [])
     const stamp = await signature($, before)
     if (stamp === seen && !isRetrying) return
@@ -428,14 +467,6 @@ async function findRepo($: EngineInterface): Promise<void> {
   isRetrying = !(await refresh($))
   const v = await read($, view)
   seen = await signature($, watched(v?.plans ?? []))
-}
-
-/** A dim line while Linear updates wait to be sent; nothing when none do. */
-function linearDueLine(ui: Ui, row: CairnPlanRow) {
-  const n = Number(row.linearDue)
-  if (!Number.isFinite(n) || n < 1) return false
-  const { Text } = ui
-  return <Text key="linear:due" dimColor wrap="truncate-end">{`↑ ${Math.floor(n)} Linear update${n === 1 ? '' : 's'} waiting to be sent`}</Text>
 }
 
 /** Called by register.tsx's single session.start: commands, the first read, the pane, the poll. */
@@ -584,7 +615,7 @@ export function install(on: On): void {
     const rootProps = { flexDirection: 'column', paddingX: 1, gap: isInline ? 0 : 1 } as const
     const status = <Button key="status" label="Status" onPress={() => act($, () => $.command.run({ command: 'cairn:status' }))} />
     const allAgents = await readAgents($)
-    const cards = allAgents.filter(c => c.status === 'working' || t - (c.endedAt ?? 0) < LINGER_MS[c.status])
+    const cards = shownCards(allAgents, t)
     const main = await readMain($)
     const idleSince = await readMainIdleSince($)
     const used = await readUsage($)
@@ -607,18 +638,20 @@ export function install(on: On): void {
     // Set by the plan view when its agents and other-plans lines merge into one row; the other-plans line then is not drawn alone.
     let othersFolded = false
     const version = await shownVersion($)
+    // Docked, the stage steps are the shown plan's; the rest of the bar is this session's whichever plan shows.
+    const dockedBar = (row: CairnPlanRow | undefined) => docked(
+      gitLine(gitState, activeMs, e.props.bodyColumns - 2),
+      [modelLine(used, e.props.bodyColumns - 2), limitsLine(used, t, e.props.bodyColumns - 2), planLine(used, planTotal, e.props.bodyColumns - 2)],
+      row === undefined ? [] : stageSteps(row.state, prText(row), e.props.bodyColumns - 2),
+      e.props.bodyColumns - 2,
+      isGrid,
+      version === undefined ? [] : [[{ text: `cairn ${version}`, dim: true }]],
+    )
     const barLines: BarLine[] = isInline
       ? step.length === 0
         ? []
         : [[...step, ...inlineUsage(used, planTotal, activeMs, e.props.bodyColumns - 2 - step.reduce((n, seg) => n + cells(seg.text), 0))]]
-      : docked(
-          gitLine(gitState, activeMs, e.props.bodyColumns - 2),
-          [modelLine(used, e.props.bodyColumns - 2), limitsLine(used, t, e.props.bodyColumns - 2), planLine(used, planTotal, e.props.bodyColumns - 2)],
-          here === undefined ? [] : stageSteps(here.state, prText(here), e.props.bodyColumns - 2),
-          e.props.bodyColumns - 2,
-          isGrid,
-          version === undefined ? [] : [[{ text: `cairn ${version}`, dim: true }]],
-        )
+      : dockedBar(here)
 
     /**
      * A tab's root with the bar at the bottom (FR-01). Docked, the engine scrolls the body, so the bar is
@@ -645,13 +678,11 @@ export function install(on: On): void {
     const planLines = async (row: CairnPlanRow) => {
       const s = row.state
       const tasks = tasksOf(s)
-      const drift = openDrift(s)
       const ready = row.ready
       const isPaused = !!s.paused
       const isTaskRunning = tasks.some(isRunningTask)
-      // While tasks are the work, they are what shows; an agent with no task of its own keeps its card.
       const isTasks = showsTasks(row)
-      const taskView: TaskView = { row, history: historyFor(row, v ?? {}), isMainIdle: main === null, agents: allAgents }
+      const work: PlanWork = { row, history: historyFor(row, v ?? {}), isMainIdle: main === null, agents: allAgents, main, idleSince }
       const loose = isTasks ? looseAgents(cards, tasks) : cards
       const buttons = (
         <Box key="buttons" flexDirection="row" gap={1}>
@@ -675,7 +706,7 @@ export function install(on: On): void {
         const fixedRows = 2 + handsOffRows(row, true) + (isPaused ? 1 : 0) + (approve ? 1 : 0) + 1 + barLines.length + waitingRows
         const room = INLINE_ROWS - fixedRows - othersRows
         othersFolded = room < 1
-        const running = isTasks ? taskLines(taskView, t) : []
+        const running = isTasks ? taskLines(work, t) : []
         const folded = othersFolded ? foldedLine(cx, loose, othersCount, running.length) : undefined
         const lines = folded === undefined ? agentLines(cx, main, loose, room, running) : []
         const rows = fixedRows + (othersFolded ? 0 : othersRows) + lines.length + (folded === undefined ? 0 : 1)
@@ -687,21 +718,12 @@ export function install(on: On): void {
       const header = planHeader(ui, row, accent, e.props.bodyColumns, t, v ?? {}, working)
       const opened = await readTaskFocus($)
       const task = opened === null ? undefined : tasks.find(x => x.id === opened)
-      if (task !== undefined) return [header, approve, ...taskDetail($, cx, taskView, task)]
+      if (task !== undefined) return [header, approve, ...taskDetail($, cx, work, task)]
 
       return [
         header,
         approve,
-        isTasks ? mainLine($, cx, main, idleSince) : mainCard($, cx, main, cards, idleSince),
-        ...(isTasks ? taskList($, cx, taskView) : []),
-        ...orderCards(loose).map(c => agentCard($, cx, c)),
-        linearDueLine(ui, row),
-        drift.length > 0 && (
-          <Box key="drift:box" flexDirection="column">
-            <Text key="drift" color="yellow">{`${drift.length} out-of-scope edit${drift.length === 1 ? "" : "s"}:`}</Text>
-            {drift.slice(0, DRIFT_SHOWN).map((d, i) => <Text key={`drift:${i}`} dimColor wrap="truncate-end">{`  ${clean(d.path ?? '?')}`}</Text>)}
-          </Box>
-        ),
+        ...planBody($, cx, work),
         buttons,
       ]
     }
@@ -753,9 +775,11 @@ export function install(on: On): void {
       if (lane !== undefined) {
         // A run brings its own plans back, read or not; a plan in none can be picked up from here.
         const onResume = inRunOf !== undefined || row === here || row?.state.milestone !== undefined ? undefined : () => act($, () => resumeOther($, lane.slug))
-        return frame(e, [tabs, ...laneDetail($, ui, inRunOf, lane, row, e.props.bodyColumns, t, v ?? {}, onResume)], barLines)
+        const session = (await read($, laneSession)) ?? undefined
+        const detail = await laneDetail($, { ui, nowMs: t, columns: cx.columns, isGrid }, { run: inRunOf, lane, row, session, times: v ?? {}, bodyColumns: e.props.bodyColumns, onResume })
+        return frame(e, [tabs, ...detail], dockedBar(row))
       }
-      return frame(e, [tabs, ...plansTab($, cx, { rows, runs, ...(here === undefined ? {} : { here: here.state.slug }), times: v ?? {}, isReading: (await read($, otherRuns)) === null })], barLines)
+      return frame(e, [tabs, ...plansTab(cx, { rows, runs, ...(here === undefined ? {} : { here: here.state.slug }), times: v ?? {}, isReading: (await read($, otherRuns)) === null, onOpen: slug => act($, () => openLane($, slug)) })], barLines)
     }
 
     if (!isInline && shownTab === 'records') {

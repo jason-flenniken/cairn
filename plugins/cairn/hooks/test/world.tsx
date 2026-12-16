@@ -83,6 +83,8 @@ export function world(on: On, init: WorldInit = {}) {
     milestone: undefined as Record<string, unknown> | undefined,
     /** Other runs in the repo, each answered when named. */
     otherMilestones: [] as Record<string, unknown>[],
+    /** `cairn milestone session <plan> --json` answers, by plan; a plan not here has no session to read. */
+    sessions: {} as Record<string, Record<string, unknown>>,
     mtimes: new Map<string, number>([[STATE, 1]]),
     runs: [] as string[][],
     /** Every `mkdir -p` the mod ran (the folder paths). */
@@ -163,6 +165,12 @@ export function world(on: On, init: WorldInit = {}) {
       return found === undefined
         ? answer(2, JSON.stringify({ ok: false, refused: 'no milestone run has been set up in this repo' }))
         : answer(0, JSON.stringify({ ok: true, message: '', ...found }))
+    }
+    if (args[0] === 'milestone' && args[1] === 'session') {
+      const found = w.sessions[args[2] as string]
+      return found === undefined
+        ? answer(2, JSON.stringify({ ok: false, refused: `${args[2]} has no session` }))
+        : answer(0, JSON.stringify({ ok: true, message: '', slug: args[2], ...found }))
     }
     if (args.join(' ') === 'status --json') {
       const here = w.rows.find(r => r.worktree === (e.init?.cwd ?? w.cwd))

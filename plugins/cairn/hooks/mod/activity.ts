@@ -5,6 +5,7 @@ import type { EngineInterface, On, SessionStartInput, Timer } from 'claude-code'
 import type { AgentCard } from '../../types/index.d.ts'
 import { estimateUsd } from './prices.ts'
 import { ledgerStep } from './ledger.ts'
+import { bashCall, briefOf, HANDBACK, last2, toolCall } from './call.ts'
 import { clean, fmtDuration, tokenCount } from './util.ts'
 
 // What the pane draws lives in $.state, so a hot reload keeps the cards.
@@ -58,8 +59,6 @@ const safe = async (work: () => Promise<unknown>): Promise<void> => {
   }
 }
 
-const last2 = (path: string) => path.split('/').filter(Boolean).slice(-2).join('/')
-
 /** The plain-words phrase for a tool call, as the card's current action. */
 export function phrase(e: Record<string, unknown>): string {
   const tool = String(e.tool)
@@ -88,68 +87,6 @@ export function phrase(e: Record<string, unknown>): string {
   }
   return tool.toLowerCase()
 }
-
-// Programs whose first bare word is a subcommand worth showing (`git commit`); for any other program that
-// word is a value (`cd x`, `echo secret`) and is never shown.
-const SUBCOMMANDS = new Set(['git', 'npm', 'pnpm', 'yarn', 'bun', 'npx', 'cargo', 'go', 'docker', 'kubectl', 'gh', 'cairn', 'make', 'brew', 'pip', 'pip3', 'systemctl'])
-const RUNNERS = new Set(['npm', 'pnpm', 'yarn', 'bun'])
-const PROGRAM = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/
-const BARE_WORD = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
-
-/**
- * What a Bash call shows: its program and, for a few programs, the subcommand, taken from the first command
- * only. Everything else (flags, values, paths, quoted text, URLs) is never shown, so a token can't reach the
- * screen. Empty when the command can't be read that safely.
- */
-function bashCall(command: string): string {
-  const first = command.split(/\|\||&&|[|;&\r\n]/)[0] ?? ''
-  const words = clean(first).split(/\s+/).filter(Boolean)
-  while (words[0] !== undefined && (ASSIGNMENT.test(words[0]) || words[0] === 'sudo')) {
-    // A quoted or escaped value may hold spaces, so the words after it can't be told apart from its text.
-    if (/["'\\`$]/.test(words[0])) return ''
-    words.shift()
-  }
-  const program = (words[0] ?? '').split('/').pop() ?? ''
-  if (!PROGRAM.test(program)) return ''
-  const sub = words[1]
-  if (!SUBCOMMANDS.has(program) || sub === undefined || !BARE_WORD.test(sub)) return program
-  const script = RUNNERS.has(program) && sub === 'run' && words[2] !== undefined && BARE_WORD.test(words[2]) ? ` ${words[2]}` : ''
-  return `${program} ${sub}${script}`
-}
-
-/** The tool call as `Tool arg` for a card's third row: the argument by tool, cleaned; the name alone when it has none (FR-05, FR-06). */
-export function toolCall(e: Record<string, unknown>): string {
-  const tool = clean(String(e.tool))
-  const text = (key: string) => (typeof e[key] === 'string' ? (e[key] as string) : '')
-  let arg: string
-  switch (tool) {
-    case 'Edit':
-    case 'Write':
-    case 'MultiEdit':
-    case 'NotebookEdit':
-    case 'Read':
-      arg = last2(clean(text('file_path') || text('notebook_path')))
-      break
-    case 'Grep':
-    case 'Glob':
-      arg = clean(text('pattern'))
-      break
-    case 'Agent':
-    case 'Task':
-      arg = clean(text('description'))
-      break
-    case 'Bash':
-      arg = bashCall(text('command'))
-      break
-    default:
-      arg = ''
-  }
-  return arg === '' ? tool : `${tool} ${arg}`
-}
-
-/** The file name of the brief an agent was started with, without `.md`: `<task id>-<role>` for a task's agent. */
-export const briefOf = (prompt: unknown): string | undefined => (typeof prompt === 'string' ? /\/briefs\/([\w.-]+)\.md\b/.exec(prompt)?.[1] : undefined)
 
 /** True while something moves on screen: the main session, a working card, or a finished card still lingering. */
 async function isBusy($: EngineInterface): Promise<boolean> {
@@ -182,6 +119,7 @@ type Call = { agentId?: string } & Record<string, unknown>
 /** A tool call is about to run: its card, or the main session, shows the phrase; a question to you shows as waiting. */
 export function before($: EngineInterface, e: Call): Promise<void> {
   return safe(async () => {
+    if (e.tool === HANDBACK) return
     const t = await $.clock.now()
     const action = phrase(e)
     const call = toolCall(e)
@@ -195,6 +133,7 @@ export function before($: EngineInterface, e: Call): Promise<void> {
 /** The call ended: a step for the card, and the main session goes back to thinking. */
 export function after($: EngineInterface, e: Call): Promise<void> {
   return safe(async () => {
+    if (e.tool === HANDBACK) return
     const t = await $.clock.now()
     const call = toolCall(e)
     // Overlapping calls: one that ends clears the card only when it is the call shown.

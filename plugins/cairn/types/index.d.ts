@@ -69,6 +69,8 @@ export type CairnLane = {
 /** A plan's background session as `cairn milestone status --json` reads it. */
 export type CairnLaneSession = {
   attempt: number
+  /** When it was launched. */
+  startedAt?: string
   log: string
   alive: boolean
   /** "orca" when the session runs in an Orca terminal; absent for one cairn started in the background. */
@@ -81,6 +83,15 @@ export type CairnLaneSession = {
   isBusy: boolean
   agents: { description: string; model?: string; finished: boolean; activity?: string }[]
   usd?: number
+}
+
+/** One plan's session in full, from `cairn milestone session <plan> --json`: read only while the Plans tab shows that plan. */
+export type CairnPlanSession = Pick<CairnLaneSession, 'attempt' | 'startedAt' | 'alive' | 'lastSeenSec' | 'activity' | 'isBusy'> & {
+  slug: string
+  /** When the pane read it, epoch ms. */
+  at: number
+  /** Every agent it started, in the shape this session's own agents have. */
+  agents: AgentCard[]
 }
 
 /** The run a session drives, as the pane last read it from `cairn milestone status <slug> --json`. */
@@ -357,6 +368,8 @@ declare module 'claude-code' {
       openRecord: string | null
       /** The plan the Plans tab shows in full in place of the list, by slug; null shows the list. */
       focusLane: string | null
+      /** The session of the plan the Plans tab shows in full, as last read; null before one is. */
+      laneSession: CairnPlanSession | null
       /** The task Now shows in full in place of the task list, by id; null shows the list. */
       focusTask: string | null
       /** Whether the repo's cairn config has a "linear" block; the Linear tab shows only then. */

@@ -1,4 +1,4 @@
-// The plan's tasks on the Now tab: each running one as a card with its steps, its time against what is usual, and
+// A plan's tasks, on the Now tab and in a plan opened from the Plans tab: each running one as a card with its steps, its time against what is usual, and
 // what its agents do; the waiting, merged and set-aside ones a line each. A press shows that task in full, agents included.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
@@ -21,8 +21,8 @@ export async function setTaskFocus($: EngineInterface, id: string | null): Promi
   if ((await read($, focusTask)) !== id) await update($, focusTask, () => id)
 }
 
-/** What the task views draw from: the plan's row, its history, whether the main session is idle, and the agents. */
-export type TaskView = { row: CairnPlanRow; history?: PlanHistory; isMainIdle: boolean; agents: AgentCard[] }
+/** What the task views draw from: the plan's row, its history, whether the main session is idle, and the agents (absent when nobody can say what they are: then nothing is said of them). */
+export type TaskView = { row: CairnPlanRow; history?: PlanHistory; isMainIdle: boolean; agents?: AgentCard[] }
 
 const AGENTS_SHOWN = 2
 const nameOf = (t: Task) => clean(t.name ?? t.id ?? '?')
@@ -56,7 +56,7 @@ export function taskOfAgent(c: AgentCard, tasks: Task[]): Task | undefined {
 const agentsOf = (v: TaskView, t: Task) => {
   const tasks = tasksOf(v.row.state)
   const from = Date.parse(t.startedAt ?? '') || 0
-  return v.agents.filter(c => taskOfAgent(c, tasks) === t && (c.status === 'working' || (c.endedAt ?? 0) >= from))
+  return (v.agents ?? []).filter(c => taskOfAgent(c, tasks) === t && (c.status === 'working' || (c.endedAt ?? 0) >= from))
 }
 
 /** How long a task has run, on the plan's work clock; NaN before it starts. */
@@ -111,6 +111,7 @@ function agentSeg(c: AgentCard, inner: number, withRole: boolean): Seg {
 
 /** What a running task's agents do, a line each; with none at work, the last one's end, or that nobody is on it. */
 function agentSegs(v: TaskView, t: Task, inner: number): Seg[] {
+  if (v.agents === undefined) return []
   const mine = agentsOf(v, t)
   const working = mine.filter(c => c.status === 'working')
   if (working.length > 0) {
@@ -284,6 +285,6 @@ export function taskDetail($: EngineInterface, cx: CardContext, v: TaskView, t: 
     section('waits', 'WAITS ON', waits),
     section('holds', 'HOLDS UP', holds),
     ...agents.map(c => agentCard($, cx, c)),
-    agents.length === 0 && isRunning(t) && <Text key="task:none" dimColor>No agent working on it.</Text>,
+    v.agents !== undefined && agents.length === 0 && isRunning(t) && <Text key="task:none" dimColor>No agent working on it.</Text>,
   ]
 }
