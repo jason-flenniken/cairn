@@ -355,7 +355,7 @@ fs.writeFileSync(path.join(proj, id + '.jsonl'),
   line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'npm test' } }] } }) +
   line({ type: 'cost-state', totalCostUSD: 1.25 }));
 fs.writeFileSync(path.join(proj, id, 'subagents', 'agent-a.meta.json'), JSON.stringify({ description: 'Build card form', model: 'sonnet', finished: false }));
-fs.writeFileSync(path.join(proj, id, 'subagents', 'agent-a.jsonl'), line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 'u1', name: 'Edit', input: { file_path: '/x/src/card.ts' } }] } }));
+fs.writeFileSync(path.join(proj, id, 'subagents', 'agent-a.jsonl'), line({ type: 'user', timestamp: new Date().toISOString(), message: { content: 'Brief: /x/briefs/card-form-build.md' } }) + line({ type: 'assistant', timestamp: new Date().toISOString(), message: { id: 'm1', model: 'claude-sonnet-5-5', usage: { input_tokens: 10, output_tokens: 5 }, content: [{ type: 'tool_use', id: 'u1', name: 'Edit', input: { file_path: '/x/src/card.ts' } }] } }));
 setTimeout(() => {}, 60000);
 `,
   );
@@ -371,6 +371,7 @@ test('milestone launch: the CLI starts the session, watches it, runs it once mor
   process.env.CAIRN_CLAUDE = fakeClaude(tools);
   process.env.CLAUDE_CONFIG_DIR = join(tools, 'config');
   try {
+    refused(repo, /has no session/, 'milestone', 'session', 'sav-110-receipts');
     const a = ok(repo, 'milestone', 'launch', 'sav-110-receipts').data as { pid: number; attempt: number; log: string; sessionId: string };
     assert.equal(a.attempt, 1);
     assert.match(a.log, /\.cairn\/work\/sav-110-receipts\/sessions\/1\.log$/);
@@ -380,7 +381,10 @@ test('milestone launch: the CLI starts the session, watches it, runs it once mor
     type S = { alive: boolean; activity?: string; agents: { description: string; activity?: string }[]; usd?: number };
     const lane = () => (ok(repo, 'milestone', 'status').data as { lanes: { slug: string; session?: S }[]; costUsd: number }).lanes.find((l) => l.slug === 'sav-110-receipts')!;
     const live = lane().session!;
-    assert.deepEqual([live.alive, live.activity, live.agents[0]?.description, live.agents[0]?.activity, live.usd], [true, 'Bash npm test', 'Build card form', 'Edit card.ts', 1.25]);
+    assert.deepEqual([live.alive, live.activity, live.agents[0]?.description, live.agents[0]?.activity, live.usd], [true, 'Bash npm test', 'Build card form', 'Edit src/card.ts', 1.25]);
+    const full = ok(repo, 'milestone', 'session', 'sav-110-receipts').data as { slug: string; attempt: number; alive: boolean; activity?: string; agents: Record<string, unknown>[] };
+    assert.deepEqual([full.slug, full.attempt, full.alive, full.activity], ['sav-110-receipts', 1, true, 'Bash npm test']);
+    assert.deepEqual([full.agents[0]?.agentId, full.agents[0]?.brief, full.agents[0]?.status, full.agents[0]?.call, full.agents[0]?.tokensLive], ['a', 'card-form-build', 'working', 'Edit src/card.ts', 15]);
     assert.equal((ok(repo, 'milestone', 'status').data as { startedAt?: string }).startedAt, record().approval?.at, 'the run counts from the brief approval');
 
     // Nothing to act on while the session runs: wait sleeps to its timeout. A plan already asking when it began is not news.

@@ -25,9 +25,17 @@ export const STATUS_COLOR = { running: '#ff8700', completed: 'green', failed: 'r
 /**
  * What every card draws with: the elements, the stage color, the time now, the card's width, the
  * shown plan's stage and task names, which place an agent in the process, and whether the surface draws
- * text as a grid of cells (the terminal; absent reads as one).
+ * text as a grid of cells (the terminal; absent reads as one). `other` is set when the cards are another session's:
+ * what to say of it beside its model, and what a press does, since its conversations are not this session's to view.
  */
-export type CardContext = { ui: Ui; nowMs: number; columns?: number; stage?: string; taskNames?: string[]; taskIssues?: Record<string, string[]>; isGrid?: boolean; model?: string }
+export type CardContext = { ui: Ui; other?: OtherSession; nowMs: number; columns?: number; stage?: string; taskNames?: string[]; taskIssues?: Record<string, string[]>; isGrid?: boolean; model?: string }
+
+export type OtherSession = { /** `attempt 2 · $12.40`. */ note: string; /** Its process is gone: what happens next, empty when nothing does. */ ended?: string; onPress: () => void }
+
+/** A press on a card: that agent's conversation, or the main one for no id; another session's has its own. */
+function pressOf($: EngineInterface, cx: CardContext, agentId?: string): () => void {
+  return cx.other?.onPress ?? (() => act($, () => viewPress($, agentId)))
+}
 
 /** What a role in an agent's "<Role> · <what>" description does; a review of a task or for security says which. */
 const ROLE_STEP: Record<string, string> = { Build: 'building', Review: 'review', Fix: 'fixing', Check: 'checking', Research: 'researching', Record: 'writing the record' }
@@ -107,7 +115,7 @@ function sides(left: string, right: string, inner: number, color: string): Seg[]
 
 /** One line of a card: a full-width press that views the agent. The press lands on the label's own cells, so the pieces fill the card. */
 function line($: EngineInterface, cx: CardContext, key: string, segs: Seg[], agentId: string | undefined) {
-  return pressLine(cx, key, segs, () => act($, () => viewPress($, agentId)))
+  return pressLine(cx, key, segs, pressOf($, cx, agentId))
 }
 
 /** A line of runs that is one press wherever on it the press lands. */
@@ -178,7 +186,7 @@ function flexCard($: EngineInterface, cx: CardContext, key: string, r: CardRows,
     <Box key={`${key}:card`} flexDirection="column" borderStyle="round" borderColor={r.color} paddingX={1}>
       {row(
         `${key}:head`,
-        <Button key={key} plain onPress={() => act($, () => viewPress($, agentId))}>
+        <Button key={key} plain onPress={pressOf($, cx, agentId)}>
           <Text bold wrap="truncate-end">{title}</Text>
         </Button>,
         r.footer !== '' && <Text key="footer" dimColor wrap="truncate-end">{r.footer}</Text>,
@@ -240,26 +248,37 @@ function agentCounts(cards: AgentCard[]): string {
  */
 export function mainCard($: EngineInterface, cx: CardContext, main: Main, cards: AgentCard[], idleSince = 0) {
   const { nowMs } = cx
-  const base = { title: 'Main session', left: '', line2: cx.model === undefined ? '' : clean(cx.model), footer: agentCounts(cards), line3Dim: true }
+  const base = { title: 'Main session', left: '', line2: [cx.model, cx.other?.note].filter(Boolean).map(x => clean(x as string)).join(' · '), footer: agentCounts(cards), line3Dim: true }
+  if (cx.other?.ended !== undefined) return cardRows($, cx, 'main', { ...base, color: endedColor(cx.other.ended), right: '○ session ended', line3: cx.other.ended })
   if (main === null) return cardRows($, cx, 'main', { ...base, color: STATUS_COLOR.idle, right: idleSince > 0 ? `○ idle ${fmtClock(nowMs - idleSince)}` : '○ idle', line3: '' })
-  if (main.isWaiting) return cardRows($, cx, 'main', { ...base, color: STATUS_COLOR.waiting, right: `◷ waiting for you ${fmtClock(nowMs - main.since)}`, line3: 'answer in the chat' })
+  if (main.isWaiting) return cardRows($, cx, 'main', { ...base, color: STATUS_COLOR.waiting, right: `◷ waiting for you ${fmtClock(nowMs - main.since)}`, line3: answerIn(cx) })
   return cardRows($, cx, 'main', { ...base, color: STATUS_COLOR.running, right: `● working ${fmtClock(nowMs - (main.turnAt ?? main.since))}`, line3: main.call ?? main.lastCall ?? clean(main.action), line3Dim: main.call === undefined })
 }
+
+/** An ended session that runs again is worth a look; one that is done is not. */
+const endedColor = (next: string) => (next === '' ? STATUS_COLOR.idle : STATUS_COLOR.waiting)
+
+const answerIn = (cx: CardContext) => (cx.other === undefined ? 'answer in the chat' : 'answer in its session')
 
 /** The main session on one line, over the task cards: `Main session · ● working 2:18 · Bash npm`; all yellow while it waits for you. A press views its conversation. */
 export function mainLine($: EngineInterface, cx: CardContext, main: Main, idleSince = 0) {
   const { Box, Button, Text } = cx.ui
   const { nowMs } = cx
   const label = 'Main session'
-  const said: Seg[] = main === null
+  const said: Seg[] = cx.other?.ended !== undefined
+    ? [{ text: ['○ session ended', cx.other.ended].filter(Boolean).join(' · '), color: endedColor(cx.other.ended) }]
+    : main === null
     ? [{ text: `○ idle${idleSince > 0 ? ` ${fmtClock(nowMs - idleSince)}` : ''}`, isDim: true }]
     : main.isWaiting
-      ? [{ text: `◷ waiting for you ${fmtClock(nowMs - main.since)} · answer in the chat`, color: STATUS_COLOR.waiting }]
+      ? [{ text: `◷ waiting for you ${fmtClock(nowMs - main.since)} · ${answerIn(cx)}`, color: STATUS_COLOR.waiting }]
       : [{ text: '●', color: STATUS_COLOR.running }, { text: ` working ${fmtClock(nowMs - (main.turnAt ?? main.since))}` }, { text: ` · ${main.call ?? main.lastCall ?? clean(main.action)}`, isDim: true }]
+  const note = cx.other === undefined || cx.other.note === '' ? '' : ` · ${clean(cx.other.note)}`
+  // What it does comes first: the note is left out where the line is too narrow for both.
+  if (note !== '' && (cx.isGrid === false || cells(label) + 3 + said.reduce((n, g) => n + cells(g.text), 0) + cells(note) <= (cx.columns ?? CARD_COLUMNS))) said.push({ text: note, isDim: true })
   if (cx.isGrid !== false) return line($, cx, 'main', fitSegs([{ text: `${label} · `, ...(main?.isWaiting ? { color: STATUS_COLOR.waiting } : {}) }, ...said], cx.columns ?? CARD_COLUMNS), undefined)
   return (
     <Box key="main:row" flexDirection="row" gap={1}>
-      <Button key="main" plain onPress={() => act($, () => viewPress($))}><Text wrap="truncate-end">{label}</Text></Button>
+      <Button key="main" plain onPress={pressOf($, cx)}><Text wrap="truncate-end">{label}</Text></Button>
       <Text key="main:said" wrap="truncate-end">{said.map((g, i) => <Text key={i} color={g.color} dimColor={g.isDim}>{g.text}</Text>)}</Text>
     </Box>
   )

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'claude-code/testing'
-import { drawn, MAIN, screen, mount, mountAs, NOW, plan, row, start, task, world, WT, type Row } from './world.tsx'
+import { drawn, MAIN, PANE_PROPS, screen, mount, mountAs, NOW, plan, row, start, task, world, WT, type Row } from './world.tsx'
 
 // A run of three plans: checkout building (two tickets, one built), receipts waiting on it, profile landed.
 const CHECKOUT_WT = '/repo/.claude/worktrees/feature-sav-100-checkout'
@@ -143,15 +143,17 @@ describe('a session that drives a milestone run', () => {
     expect(lines.join('\n')).toContain('▸ SAV-100 Checkout  Build 1/2')
   })
 
-  test('pressing a lane shows its plan in full: every task, its ticket and where it is; Back shows the lanes again', async ($, on) => {
+  test('pressing a lane shows its plan in full: a card for the running task with its ticket, a line for the merged one; Back shows the lanes again', async ($, on) => {
     await driving($, on)
     const ui = await mount($, 'terminal')
     await ui.press({ key: 'lane:sav-100-checkout' })
-    const text = await drawn(ui)
-    expect(text).toContain('TASKS')
-    expect(text).toContain('✓ card form  SAV-101')
-    expect(text).toContain('◐ pay button  SAV-102 · build')
+    const text = await screen(ui)
+    expect(text).toMatch(/╭ pay button ─+ SAV-102 ─╮ │ ● build ── ○ review ── ○ merge/)
+    expect(text).toContain('✓ card form')
     expect(text).not.toContain('WAITING ON')
+    // No session of it is known, so nothing is said of one.
+    expect(text).not.toContain('Main session')
+    expect(text).not.toContain('no agent working')
     await ui.press({ key: 'lane:back' })
     expect(await drawn(ui)).toContain('WAITING ON SAV-100')
   })
@@ -182,7 +184,7 @@ describe('a session that drives a milestone run', () => {
     await driving($, on)
     const ui = await mount($, 'terminal')
     await ui.press({ key: 'lane:sav-100-checkout:0' })
-    expect(await drawn(ui)).toContain('TASKS')
+    expect(await drawn(ui)).toContain('╭ pay button')
   })
 
   test('from the plan in full, Open plan opens its plan document', async ($, on) => {
@@ -217,7 +219,7 @@ describe('a session that drives a milestone run', () => {
     await $.tool.call({ tool: 'Bash', command: 'cairn milestone next' })
     await clock.advance(2_000)
     const text = await drawn(ui)
-    expect(text).not.toContain('TASKS')
+    expect(text).not.toContain('╭ pay button')
     expect(text).toContain('M1 Payments')
   })
 })
@@ -329,14 +331,14 @@ describe('a run with sessions the CLI launched', () => {
     expect(await drawn(await mount($, 'terminal'))).toContain('● Build card form · Edit card.ts · +1 agents')
   })
 
-  test('in full, the session line and every working agent with its model', async ($, on) => {
-    await live($, on, withSession())
-    const ui = await mount($, 'terminal')
+  test('in full, until its agents are read, the main session as the run has it and no word on agents', async ($, on) => {
+    await live($, on, withSession({ attempt: 2 }))
+    const ui = await mountAs($, { bodyColumns: 90 })
     await ui.press({ key: 'lane:sav-100-checkout' })
-    const text = await drawn(ui)
-    expect(text).toContain('attempt 1 · running · last call 4s ago · $2.10')
-    expect(text).toContain('↳ Bash npm test · 4s')
-    expect(text).toContain('● Build card form (sonnet) · Edit card.ts')
+    const text = await screen(ui)
+    expect(text).toMatch(/Main session · ● working \d+:\d\d · Bash npm test · attempt 2 · \$2\.10/)
+    expect(text).toContain('╭ pay button')
+    expect(text).not.toContain('no agent working')
   })
 
   test('inline, the agents are left out: one line per plan', async ($, on) => {
@@ -389,7 +391,7 @@ describe('a run with sessions the CLI launched', () => {
     await live($, on, withSession({ host: 'orca', alive: false }))
     const ui = await mount($, 'terminal')
     await ui.press({ key: 'lane:sav-100-checkout' })
-    expect(await drawn(ui)).toContain('SESSION')
+    expect(await screen(ui)).toContain('Main session · ○ session ended · runs again next')
     expect(await ui.find({ type: 'Button', key: 'lane:orca' })).toBeFalsy()
   })
 
@@ -472,8 +474,8 @@ describe('a plan held with a draft pull request', () => {
     expect(text).toContain('NOT DONE (2)')
     expect(text).toContain('✗ topic page loads under 1s · proof red on CI')
     expect(text).toContain('✗ empty state copy')
-    expect(text).toContain('◐ topic list  SAV-240 · fixing r2')
-    expect(text).toContain('◐ topic page  SAV-241 · blocked')
+    expect(await screen(ui)).toMatch(/╭ topic list ─+ SAV-240 ─╮ │ ✓ build ── ● fix, round 2 ── ○ merge/)
+    expect(await screen(ui)).toMatch(/✗ topic page +set aside/)
     expect(text).toContain('BLOCKS')
     expect(text).toContain('SAV-40')
   })
@@ -486,5 +488,197 @@ describe('a plan held with a draft pull request', () => {
     const text = await drawn(await mountAs($, { placement: 'inline' }))
     expect(text).toContain('▸ SAV-39 Topics  held · draft PR · 2 not done')
     expect(text).not.toContain('NOT DONE')
+  })
+})
+
+// What `cairn milestone session` reads from a plan's own session, drawn as that session draws it.
+describe('a plan in full, with its session read', () => {
+  const MIN = 60_000
+  const iso = (msAgo: number) => new Date(NOW - msAgo).toISOString()
+  const agent = (n: number, over: Record<string, unknown> = {}) => ({
+    agentId: `a${n}`, number: n, title: 'Build · pay button', type: 'cairn:implementer', model: 'claude-sonnet-5-5', startedAt: NOW - 5 * MIN,
+    steps: 14, status: 'working', brief: 't2-build', call: 'Edit src/pay.ts', tokensLive: 41_000, usd: 0.42, ...over,
+  })
+  const read = (over: Record<string, unknown> = {}) => ({ attempt: 1, startedAt: iso(20 * MIN), alive: true, lastSeenSec: 4, activity: 'Bash npm test', isBusy: true, agents: [agent(1)], ...over })
+  const building = () => {
+    const r = checkout() as any
+    r.state.phases[0].tasks[0] = task('t1', 'card form', { status: 'done', startedAt: iso(18 * MIN), doneAt: iso(8 * MIN) })
+    r.state.phases[0].tasks[1] = task('t2', 'pay button', { status: 'in_progress', substep: 'implementing', startedAt: iso(6 * MIN) })
+    return r as Row
+  }
+  const reviewing = () => {
+    const r = building() as any
+    r.state.stage = 'review'
+    r.state.phases[0].status = 'done'
+    r.state.phases[0].tasks[1] = task('t2', 'pay button', { status: 'done', startedAt: iso(12 * MIN), doneAt: iso(6 * MIN) })
+    return r as Row
+  }
+  const launched = (host?: string) => ({
+    ...RUN, lanes: RUN.lanes.map(l => (l.where === 'running' ? { ...l, usd: 2.1, session: { attempt: 1, log: '/x/1.log', alive: true, isBusy: true, lastSeenSec: 4, activity: 'Bash npm test', agents: [], ...(host === undefined ? {} : { host }) } } : l)),
+  })
+  async function opened($: any, on: any, r: Row, session: Record<string, unknown>, run: Record<string, unknown> = launched()) {
+    const made = world(on, { cwd: MAIN, rows: [r] })
+    made.w.milestone = run
+    made.w.sessions['sav-100-checkout'] = session
+    made.w.pane = 'shown'
+    await start($, MAIN)
+    await $.tool.call({ tool: 'Bash', command: 'cairn milestone next' })
+    await made.clock.advance(2_000)
+    const ui = await mountAs($, { bodyColumns: 90 })
+    await ui.press({ key: 'lane:sav-100-checkout' })
+    await made.clock.settle()
+    return { ...made, ui }
+  }
+  const keys = async (ui: any): Promise<string[]> => (await ui.findAll({ type: 'Button' })).map((b: { key: string }) => b.key)
+
+  test('in Build: the main session on a line, and the running task as a card with its agent', async ($, on) => {
+    const { ui } = await opened($, on, building(), read())
+    const text = await screen(ui)
+    expect(text).toMatch(/Main session · ● working 20:0\d · Bash npm test · \$2\.10/)
+    expect(text).toMatch(/╭ pay button ─+ SAV-102 ─╮ .* 14 steps · \$0\.42 · Edit src\/pay\.ts/)
+    expect(text).toMatch(/✓ card form +10m/)
+    // The bar steps are this plan's.
+    expect(text).toContain('● Build 1/1')
+    expect(await keys(ui)).not.toContain('pause')
+    expect(await keys(ui)).not.toContain('stop')
+    expect((await keys(ui)).some(k => /approve/i.test(k))).toBe(false)
+    await ui.unmount()
+  })
+
+  test('a task opens in place with its agents, and each Back goes one step out', async ($, on) => {
+    const { ui } = await opened($, on, building(), read())
+    await ui.press({ key: 'task:t2' })
+    const text = await screen(ui)
+    expect(text).toContain('SAV-100 Checkout · Build')
+    expect(text).toMatch(/╭ 1 · SAV-102 Pay button ─/)
+    expect(await keys(ui)).not.toContain('lane:back')
+    await ui.press({ key: 'task:back' })
+    expect(await screen(ui)).toContain('✓ card form')
+    await ui.press({ key: 'lane:back' })
+    expect(await screen(ui)).toContain('WAITING ON SAV-100')
+    await ui.unmount()
+  })
+
+  test('a task left open does not open in the next plan pressed, though its id is the same', async ($, on) => {
+    const { ui, w, clock } = await opened($, on, building(), read())
+    await ui.press({ key: 'task:t2' })
+    // The plan goes while its task is open: the list is back, and the plan pressed next shows whole.
+    w.milestone = { ...launched(), lanes: [] }
+    w.rows = []
+    w.mtimes.set('/repo/.git/refs/heads/feature', 2)
+    await clock.advance(12_000)
+    expect(await keys(ui)).not.toContain('task:back')
+    w.milestone = launched()
+    w.rows = [building()]
+    w.mtimes.set('/repo/.git/refs/heads/feature', 3)
+    w.mtimes.set('/repo/.git/cairn/milestones/m1.json', 3)
+    await clock.advance(12_000)
+    await ui.press({ key: 'lane:sav-100-checkout' })
+    expect(await keys(ui)).toContain('lane:back')
+    await ui.unmount()
+  })
+
+  test('in Review: cards for the main session and the agent at work, the tasks under them, nothing from an hour ago', async ($, on) => {
+    const { ui } = await opened($, on, reviewing(), read({ agents: [
+      agent(1, { title: 'Review · whole branch', type: 'cairn:branch-reviewer', brief: undefined, status: 'done', call: undefined, startedAt: NOW - 70 * MIN, endedAt: NOW - 60 * MIN, durationMs: 10 * MIN }),
+      agent(2, { title: 'Fix · whole branch', brief: 'branch-fix-1' }),
+    ] }))
+    const text = await screen(ui)
+    expect(text).toMatch(/╭ Main session ─.*● working 20:0\d.*\$2\.10.*╭ 2 · Whole branch ─.*Review · fixing.*Edit src\/pay\.ts.*✓ card form.*✓ pay button/)
+    expect(text).not.toContain('╭ 1 · Whole branch')
+    await ui.unmount()
+  })
+
+  test('an agent whose session died did not finish, and the main session says it runs again', async ($, on) => {
+    const { ui } = await opened($, on, reviewing(), read({ alive: false, isBusy: false, agents: [agent(1, { title: 'Fix · whole branch', status: 'failed', call: undefined, endedAt: NOW, durationMs: 5 * MIN })] }))
+    const text = await screen(ui)
+    expect(text).toMatch(/○ session ended.*runs again next/)
+    expect(text).toContain('✗ failed 5:00')
+    await ui.unmount()
+  })
+
+  test('a question waiting in its session shows as one, answered there', async ($, on) => {
+    const r = reviewing() as any
+    r.state.step = { stage: 'review', name: 'asking', at: iso(3 * MIN) }
+    const { ui } = await opened($, on, r, read())
+    expect(await screen(ui)).toMatch(/◷ waiting for you 3:0\d.*answer in its session/)
+    await ui.unmount()
+  })
+
+  test('a press on a card shows its Orca terminal, never this session\'s conversation', async ($, on) => {
+    const { ui, w, clock } = await opened($, on, reviewing(), read(), launched('orca'))
+    await ui.press({ key: 'main' })
+    await ui.press({ key: 'agent:a1:activity' })
+    await clock.settle()
+    expect(w.runs.filter(a => a.join(' ') === 'milestone open sav-100-checkout --run m1').length).toBe(2)
+    expect(w.views).toEqual([])
+    await ui.unmount()
+  })
+
+  test('outside Orca, a press says where its output is', async ($, on) => {
+    const { ui, w, clock } = await opened($, on, reviewing(), read())
+    await ui.press({ key: 'main' })
+    await clock.settle()
+    expect(w.toasts.some(t => t.includes('/x/1.log'))).toBe(true)
+    expect(w.views).toEqual([])
+    await ui.unmount()
+  })
+
+  test('it is read again every few seconds while it shows, and not once Back is pressed; a failed read keeps the last', async ($, on) => {
+    const { ui, w, clock } = await opened($, on, building(), read())
+    const reads = () => w.runs.filter(a => a[1] === 'session').length
+    expect(reads()).toBe(1)
+    w.sessions['sav-100-checkout'] = read({ agents: [agent(1, { call: 'Bash npm test' })] })
+    await clock.advance(4_000)
+    expect(reads()).toBe(2)
+    expect(await screen(ui)).toContain('$0.42 · Bash npm test')
+    delete w.sessions['sav-100-checkout']
+    await clock.advance(4_000)
+    expect(await screen(ui)).toContain('$0.42 · Bash npm test')
+    await ui.press({ key: 'lane:back' })
+    const before = reads()
+    await clock.advance(12_000)
+    expect(reads()).toBe(before)
+    await ui.unmount()
+  })
+
+  test('the pane behind another reads nothing', async ($, on) => {
+    const { ui, w, clock } = await opened($, on, building(), read())
+    const reads = () => w.runs.filter(a => a[1] === 'session').length
+    w.pane = 'behind'
+    await clock.advance(12_000)
+    expect(reads()).toBe(1)
+    w.pane = 'shown'
+    await clock.advance(2_000)
+    expect(reads()).toBe(2)
+    await ui.unmount()
+  })
+
+  test('its tasks read the same as on the Now tab of the session that works on it', async ($, on) => {
+    const { w, clock } = world(on, { cwd: CHECKOUT_WT, rows: [building()] })
+    w.milestone = launched()
+    await start($, CHECKOUT_WT)
+    await clock.advance(2_000)
+    const own = await mountAs($, { bodyColumns: 90 })
+    const tasks = async (ui: any) => (await ui.findAll({ type: 'Button' })).filter((b: { key: string }) => /^task:t\d/.test(b.key) && !b.key.includes(':agent')).map((b: any) => b.label ?? b.text)
+    const onNow = await tasks(own)
+    expect(onNow.length).toBeGreaterThan(3)
+    await own.press({ key: 'tab:plans' })
+    await clock.settle()
+    await own.press({ key: 'lane:sav-100-checkout' })
+    await clock.settle()
+    expect(await tasks(own)).toEqual(onNow)
+    await own.unmount()
+  })
+
+  test('off a grid of cells, the cards are drawn with the engine\'s own border', async ($, on) => {
+    const { ui, clock } = await opened($, on, reviewing(), read())
+    await ui.unmount()
+    const desk = await $.ui.mount({ plugin: 'cairn', surface: 'desktop', component: 'Pane', requestId: 'cairn', props: PANE_PROPS })
+    await clock.settle()
+    const text = await drawn(desk)
+    expect(text).toContain('Main session')
+    expect(text).not.toContain('╭')
+    await desk.unmount()
   })
 })

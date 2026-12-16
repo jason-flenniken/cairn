@@ -4,6 +4,8 @@
 import { closeSync, existsSync, fstatSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { briefOf, HANDBACK, toolCall } from '../../hooks/mod/call.ts';
+import { estimateUsd, type PriceUsage } from '../../hooks/mod/prices.ts';
 
 /** One launch of a plan's session, as the run record keeps it. */
 export interface Attempt {
@@ -34,11 +36,33 @@ export interface SessionView {
   alive: boolean;
   /** Seconds since the transcript last changed; undefined with no transcript. */
   lastSeenSec?: number;
-  /** The last tool call: `Bash npm test`, `Edit auth.ts`. */
+  /** The last tool call, worded as on the pane's cards: `Bash npm test`, `Edit src/auth.ts`. */
   activity?: string;
   /** True when the last tool call has no result yet: a long test run is quiet but busy. */
   isBusy: boolean;
   agents: SessionAgent[];
+  usd?: number;
+}
+
+/** A subagent read from its whole transcript, in the shape of the pane's agent card (`AgentCard` in types/index.d.ts). */
+export interface AgentDetail {
+  agentId: string;
+  /** Its place in the order they started, from 1. */
+  number: number;
+  title: string;
+  type: string;
+  model: string;
+  startedAt: number;
+  steps: number;
+  /** The tool call under way; the last one that ended. */
+  call?: string;
+  lastCall?: string;
+  status: 'working' | 'done' | 'failed';
+  brief?: string;
+  endedAt?: number;
+  durationMs?: number;
+  tokens?: number;
+  tokensLive?: number;
   usd?: number;
 }
 
@@ -73,7 +97,7 @@ const parse = (line: string): Record<string, unknown> | undefined => {
 
 const base = (p: string) => p.split('/').filter(Boolean).at(-1) ?? p;
 
-/** A tool call in a few words: its name, then the part of its input that says what it touches. */
+/** A tool call for a session's own log and terminal: its name, then the part of its input that says what it touches. The pane words it with `toolCall`, which never shows a command's arguments. */
 export function toolPhrase(name: string, input: unknown): string {
   const i = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>;
   const str = (k: string) => (typeof i[k] === 'string' ? (i[k] as string) : undefined);
@@ -95,7 +119,7 @@ export function readLines(lines: readonly string[]): { activity?: string; isBusy
     if (!Array.isArray(content)) continue;
     for (const b of content as Record<string, unknown>[]) {
       if (o.type === 'assistant' && b.type === 'tool_use' && typeof b.name === 'string') {
-        activity = toolPhrase(b.name, b.input);
+        activity = toolCall({ ...(b.input as Record<string, unknown> | null), tool: b.name });
         openId = typeof b.id === 'string' ? b.id : undefined;
       }
       if (o.type === 'user' && b.type === 'tool_result' && b.tool_use_id === openId) openId = undefined;
@@ -169,9 +193,14 @@ function agentsOf(transcript: string): SessionAgent[] {
 
 /** Where a launched session stands, now. */
 export function readSession(a: Attempt, nowMs = Date.now()): SessionView {
-  const alive = isAlive(a);
   const transcript = transcriptOf(a.sessionId);
-  if (transcript === undefined) return { alive, isBusy: false, agents: [] };
+  return { ...readHead(a, nowMs, transcript), agents: transcript === undefined ? [] : agentsOf(transcript) };
+}
+
+/** The session itself, without its subagents. */
+export function readHead(a: Pick<Attempt, 'sessionId' | 'pid'>, nowMs = Date.now(), transcript = transcriptOf(a.sessionId)): Omit<SessionView, 'agents'> {
+  const alive = isAlive(a);
+  if (transcript === undefined) return { alive, isBusy: false };
   let mtime: number | undefined;
   try {
     mtime = statSync(transcript).mtimeMs;
@@ -184,7 +213,120 @@ export function readSession(a: Attempt, nowMs = Date.now()): SessionView {
     ...(mtime === undefined ? {} : { lastSeenSec: Math.max(0, Math.round((nowMs - mtime) / 1000)) }),
     ...(read.activity === undefined ? {} : { activity: read.activity }),
     isBusy: alive && read.isBusy,
-    agents: agentsOf(transcript),
     ...(read.usd === undefined ? {} : { usd: read.usd }),
   };
+}
+
+/** What one subagent's transcript says: when it was asked, its calls, its brief, and what it used. */
+export function readAgentLines(lines: readonly string[]): Pick<AgentDetail, 'steps' | 'call' | 'lastCall' | 'brief' | 'usd'> & { startedAt?: number; lastAt?: number; model?: string; tokens?: number } {
+  let startedAt: number | undefined;
+  let lastAt: number | undefined;
+  let model: string | undefined;
+  let brief: string | undefined;
+  let lastCall: string | undefined;
+  let steps = 0;
+  const open = new Map<string, string>();
+  const handbacks = new Set<string>();
+  let messageId: unknown;
+  const usage = new Map<string, { model: string; usage: PriceUsage }>();
+  for (const line of lines) {
+    // Most of a transcript is request records: only the turns are worth parsing.
+    if (!line.includes('"type":"assistant"') && !line.includes('"type":"user"')) continue;
+    const o = parse(line);
+    if (o === undefined || (o.type !== 'assistant' && o.type !== 'user')) continue;
+    const at = Date.parse(String(o.timestamp));
+    if (!Number.isNaN(at)) lastAt = at;
+    const m = (o.message ?? {}) as { id?: unknown; model?: unknown; usage?: unknown; content?: unknown };
+    const blocks = (Array.isArray(m.content) ? m.content : typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : []) as Record<string, unknown>[];
+    if (o.type === 'user') {
+      for (const b of blocks) {
+        if (b.type === 'text' && typeof b.text === 'string') {
+          // The first prompt starts it: the lines before carry what it was handed, with older times.
+          if (startedAt === undefined && !Number.isNaN(at)) startedAt = at;
+          brief ??= briefOf(b.text);
+        }
+        if (b.type !== 'tool_result') continue;
+        const id = String(b.tool_use_id);
+        if (handbacks.has(id)) continue;
+        steps++;
+        lastCall = open.get(id) ?? lastCall;
+        open.delete(id);
+      }
+      continue;
+    }
+    // A new message means the calls before it are over, whatever became of their results.
+    if (m.id !== messageId) open.clear();
+    messageId = m.id;
+    if (typeof m.model === 'string' && !m.model.startsWith('<')) model = m.model;
+    // One message is written on several lines, each with its usage so far: the last one stands for it.
+    if (typeof m.id === 'string' && typeof m.usage === 'object' && m.usage !== null) usage.set(m.id, { model: model ?? '', usage: m.usage as PriceUsage });
+    for (const b of blocks) {
+      if (b.type !== 'tool_use' || typeof b.name !== 'string') continue;
+      if (b.name === HANDBACK) handbacks.add(String(b.id));
+      else open.set(String(b.id), toolCall({ ...(b.input as Record<string, unknown> | null), tool: b.name }));
+    }
+  }
+  const used = [...usage.values()];
+  const costs = used.map((u) => estimateUsd(u.model, u.usage));
+  const call = [...open.values()].at(-1);
+  return {
+    steps,
+    ...(startedAt === undefined ? {} : { startedAt }),
+    ...(lastAt === undefined ? {} : { lastAt }),
+    ...(model === undefined ? {} : { model }),
+    ...(brief === undefined ? {} : { brief }),
+    ...(call === undefined ? {} : { call }),
+    ...(lastCall === undefined ? {} : { lastCall }),
+    ...(used.length === 0 ? {} : { tokens: used.reduce((n, u) => n + (u.usage.input_tokens ?? 0) + (u.usage.output_tokens ?? 0), 0) }),
+    // As on the pane's own cards: a model with no price shows tokens only.
+    ...(costs.every((c) => c === undefined) ? {} : { usd: costs.reduce<number>((n, c) => n + (c ?? 0), 0) }),
+  };
+}
+
+/**
+ * Every subagent of a launched session in full, for the one plan the pane shows in full. It reads whole transcripts,
+ * which `readSession` (every plan of a run, every few seconds) must not.
+ */
+export function readAgents(a: Pick<Attempt, 'sessionId' | 'pid'>): AgentDetail[] {
+  const transcript = transcriptOf(a.sessionId);
+  if (transcript === undefined) return [];
+  const alive = isAlive(a);
+  const dir = join(transcript.replace(/\.jsonl$/, ''), 'subagents');
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir).filter((f) => f.endsWith('.meta.json'));
+  } catch {
+    return [];
+  }
+  const found = names.flatMap((name): AgentDetail[] => {
+    const stem = name.replace(/\.meta\.json$/, '');
+    let meta: Record<string, unknown> | undefined;
+    let lines: string[] = [];
+    try {
+      meta = parse(readFileSync(join(dir, name), 'utf8'));
+      lines = readFileSync(join(dir, `${stem}.jsonl`), 'utf8').split('\n');
+    } catch {
+      // Being written, or gone: what could be read is what there is.
+    }
+    if (meta === undefined) return [];
+    const { startedAt, lastAt, model, tokens, call, lastCall, ...rest } = readAgentLines(lines);
+    // Not asked anything yet: there is no time to show it by.
+    if (startedAt === undefined) return [];
+    const type = typeof meta.agentType === 'string' ? meta.agentType : 'agent';
+    const base = {
+      agentId: stem.replace(/^agent-/, ''),
+      number: 0,
+      title: typeof meta.description === 'string' ? meta.description : type,
+      type,
+      model: model ?? (typeof meta.model === 'string' ? meta.model : ''),
+      startedAt,
+      ...rest,
+    };
+    if (meta.finished !== true && alive) return [{ ...base, status: 'working', ...(call === undefined ? {} : { call }), ...(lastCall === undefined ? {} : { lastCall }), ...(tokens === undefined ? {} : { tokensLive: tokens }) }];
+    const endedAt = lastAt ?? startedAt;
+    const last = call ?? lastCall;
+    // Cut off with its session: it did not finish.
+    return [{ ...base, status: meta.finished === true ? 'done' : 'failed', endedAt, durationMs: Math.max(0, endedAt - startedAt), ...(last === undefined ? {} : { lastCall: last }), ...(tokens === undefined ? {} : { tokens }) }];
+  });
+  return found.sort((x, y) => x.startedAt - y.startedAt || x.agentId.localeCompare(y.agentId)).map((x, i) => ({ ...x, number: i + 1 }));
 }

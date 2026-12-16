@@ -3,6 +3,9 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
 import type { BarLine } from './bar.tsx'
+import { clean } from './call.ts'
+
+export { clean }
 
 // The running cairn's version, read once from its plugin.json.
 const pluginVer = atom({ plugin: 'cairn', key: 'pluginVersion' } as const, null as string | null)
@@ -24,16 +27,6 @@ export async function pluginVersion($: EngineInterface): Promise<string | undefi
   } catch {
     return undefined
   }
-}
-
-// ESC sequences (CSI, OSC, any other two-byte one), then C0/C1 controls, then bidi overrides and isolates and
-// the left/right marks. ASCII escapes only: a literal invisible character in source hides what it does.
-const ESCAPES = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\u001b[\s\S]?/g
-const INVISIBLES = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\u200e\u200f]/g
-
-/** Outside text made safe to draw: no control characters, escape sequences or bidi overrides/isolates (FR-07). */
-export function clean(text: string): string {
-  return text.replace(ESCAPES, '').replace(INVISIBLES, '')
 }
 
 /** East Asian wide and fullwidth characters: two cells each. */

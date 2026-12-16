@@ -43,11 +43,10 @@ export type LaneLine = {
 }
 
 /** A session quiet this long, with no tool call waiting on its result, reads as quiet. */
-const QUIET_SEC = 300
-const AGENTS_SHOWN = 3
+export const QUIET_SEC = 300
 
 /** `4s`, `7m`, `2h`. */
-export function age(sec: number): string {
+function age(sec: number): string {
   return sec < 60 ? `${Math.round(sec)}s` : sec < 3600 ? `${Math.floor(sec / 60)}m` : `${Math.floor(sec / 3600)}h`
 }
 
@@ -62,16 +61,7 @@ export function sessionText(se: CairnLaneSession | undefined): { text: string; c
 }
 
 /** The agents still working in a live session. */
-export const workingAgents = (se: CairnLaneSession | undefined) => (se?.alive === true ? se.agents : []).filter(a => !a.finished)
-
-/** One line per working agent, `● Build card form (sonnet) · Edit card.ts`; at most `most`, then a count. */
-export function agentLines(se: CairnLaneSession | undefined, most = AGENTS_SHOWN, withModel = false): string[] | undefined {
-  const working = workingAgents(se)
-  if (working.length === 0) return undefined
-  const shown = working.slice(0, most).map(a =>
-    `● ${clean(a.description)}${withModel && a.model !== undefined ? ` (${clean(a.model)})` : ''}${a.activity === undefined ? '' : ` · ${clean(a.activity)}`}`)
-  return working.length > most ? [...shown, `+${working.length - most} more agents`] : shown
-}
+const workingAgents = (se: CairnLaneSession | undefined) => (se?.alive === true ? se.agents : []).filter(a => !a.finished)
 
 /** The key a plan row is known by in Linear: its epic, else its one ticket. */
 export function keyOfRow(r: CairnPlanRow): string | undefined {
@@ -146,10 +136,11 @@ function heldText(l: CairnLane, r: CairnPlanRow | undefined): Pick<LaneLine, 'te
 export function liveLine(se: CairnLaneSession | undefined): { text: string; color?: string } | undefined {
   const live = sessionText(se)
   const working = workingAgents(se)
+  const first = working[0]
   // A quiet or ended session says so even with agents listed: it is what needs seeing.
-  if (live?.color !== undefined || working.length === 0) return live === undefined || live.text === '' ? undefined : { text: `↳ ${live.text}`, ...(live.color === undefined ? {} : { color: live.color }) }
-  const first = agentLines(se, 1)?.[0] as string
-  return { text: working.length > 1 ? `${first} · +${working.length - 1} agents` : first }
+  if (live?.color !== undefined || first === undefined) return live === undefined || live.text === '' ? undefined : { text: `↳ ${live.text}`, ...(live.color === undefined ? {} : { color: live.color }) }
+  const text = `● ${clean(first.description)}${first.activity === undefined ? '' : ` · ${clean(first.activity)}`}`
+  return { text: working.length > 1 ? `${text} · +${working.length - 1} agents` : text }
 }
 
 /** The run's plans as lines, in the order the run moves them, each joined to its plan row when it has one. */

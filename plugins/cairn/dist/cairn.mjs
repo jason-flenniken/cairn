@@ -16423,6 +16423,86 @@ ${r.texts[k]?.trim() || "(no description)"}`))
 import { closeSync as closeSync4, existsSync as existsSync22, fstatSync as fstatSync2, openSync as openSync4, readdirSync as readdirSync9, readFileSync as readFileSync11, readSync as readSync2, statSync as statSync3 } from "node:fs";
 import { homedir } from "node:os";
 import { join as join30 } from "node:path";
+
+// plugins/cairn/hooks/mod/call.ts
+var ESCAPES = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\u001b[\s\S]?/g;
+var INVISIBLES = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\u200e\u200f]/g;
+function clean2(text) {
+  return text.replace(ESCAPES, "").replace(INVISIBLES, "");
+}
+var last2 = (path) => path.split("/").filter(Boolean).slice(-2).join("/");
+var SUBCOMMANDS = /* @__PURE__ */ new Set(["git", "npm", "pnpm", "yarn", "bun", "npx", "cargo", "go", "docker", "kubectl", "gh", "cairn", "make", "brew", "pip", "pip3", "systemctl"]);
+var RUNNERS = /* @__PURE__ */ new Set(["npm", "pnpm", "yarn", "bun"]);
+var PROGRAM = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
+var BARE_WORD = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/;
+var ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+function bashCall(command) {
+  const first = command.split(/\|\||&&|[|;&\r\n]/)[0] ?? "";
+  const words = clean2(first).split(/\s+/).filter(Boolean);
+  while (words[0] !== void 0 && (ASSIGNMENT.test(words[0]) || words[0] === "sudo")) {
+    if (/["'\\`$]/.test(words[0])) return "";
+    words.shift();
+  }
+  const program = (words[0] ?? "").split("/").pop() ?? "";
+  if (!PROGRAM.test(program)) return "";
+  const sub = words[1];
+  if (!SUBCOMMANDS.has(program) || sub === void 0 || !BARE_WORD.test(sub)) return program;
+  const script = RUNNERS.has(program) && sub === "run" && words[2] !== void 0 && BARE_WORD.test(words[2]) ? ` ${words[2]}` : "";
+  return `${program} ${sub}${script}`;
+}
+var HANDBACK = "SubagentHandback";
+function toolCall(e) {
+  const tool = clean2(String(e.tool));
+  const text = (key2) => typeof e[key2] === "string" ? e[key2] : "";
+  let arg;
+  switch (tool) {
+    case "Edit":
+    case "Write":
+    case "MultiEdit":
+    case "NotebookEdit":
+    case "Read":
+      arg = last2(clean2(text("file_path") || text("notebook_path")));
+      break;
+    case "Grep":
+    case "Glob":
+      arg = clean2(text("pattern"));
+      break;
+    case "Agent":
+    case "Task":
+      arg = clean2(text("description"));
+      break;
+    case "Bash":
+      arg = bashCall(text("command"));
+      break;
+    default:
+      arg = "";
+  }
+  return arg === "" ? tool : `${tool} ${arg}`;
+}
+var briefOf = (prompt) => typeof prompt === "string" ? /\/briefs\/([\w.-]+)\.md\b/.exec(prompt)?.[1] : void 0;
+
+// plugins/cairn/hooks/mod/prices.ts
+var price = (input, output) => ({ input, output, cacheRead: input * 0.1, cacheWrite: input * 1.25 });
+var OPUS = price(5, 25);
+var OPUS_4_0 = price(15, 75);
+var SONNET = price(3, 15);
+var HAIKU = price(1, 5);
+var HAIKU_3_5 = price(0.8, 4);
+function priceOf(model) {
+  const id = model.toLowerCase().replace(/\[.*\]$/, "");
+  if (id.includes("opus")) return /opus-4(-1)?(-\d{8})?$|3-opus/.test(id) ? OPUS_4_0 : OPUS;
+  if (id.includes("sonnet")) return SONNET;
+  if (id.includes("haiku")) return /3-5-haiku|haiku-3-5/.test(id) ? HAIKU_3_5 : HAIKU;
+  return void 0;
+}
+function estimateUsd(model, usage) {
+  const p = priceOf(model);
+  if (p === void 0) return void 0;
+  const perToken = (rate, tokens) => (tokens ?? 0) * rate / 1e6;
+  return perToken(p.input, usage.input_tokens) + perToken(p.output, usage.output_tokens) + perToken(p.cacheRead, usage.cache_read_input_tokens) + perToken(p.cacheWrite, usage.cache_creation_input_tokens);
+}
+
+// plugins/cairn/cli/src/sessions.ts
 var TAIL_BYTES = 64 * 1024;
 function tailLines(file, bytes = TAIL_BYTES) {
   let fd;
@@ -16468,7 +16548,7 @@ function readLines(lines) {
     if (!Array.isArray(content)) continue;
     for (const b of content) {
       if (o.type === "assistant" && b.type === "tool_use" && typeof b.name === "string") {
-        activity = toolPhrase(b.name, b.input);
+        activity = toolCall({ ...b.input, tool: b.name });
         openId = typeof b.id === "string" ? b.id : void 0;
       }
       if (o.type === "user" && b.type === "tool_result" && b.tool_use_id === openId) openId = void 0;
@@ -16527,9 +16607,12 @@ function agentsOf(transcript) {
   });
 }
 function readSession(a, nowMs = Date.now()) {
-  const alive = isAlive(a);
   const transcript = transcriptOf(a.sessionId);
-  if (transcript === void 0) return { alive, isBusy: false, agents: [] };
+  return { ...readHead(a, nowMs, transcript), agents: transcript === void 0 ? [] : agentsOf(transcript) };
+}
+function readHead(a, nowMs = Date.now(), transcript = transcriptOf(a.sessionId)) {
+  const alive = isAlive(a);
+  if (transcript === void 0) return { alive, isBusy: false };
   let mtime;
   try {
     mtime = statSync3(transcript).mtimeMs;
@@ -16541,9 +16624,108 @@ function readSession(a, nowMs = Date.now()) {
     ...mtime === void 0 ? {} : { lastSeenSec: Math.max(0, Math.round((nowMs - mtime) / 1e3)) },
     ...read.activity === void 0 ? {} : { activity: read.activity },
     isBusy: alive && read.isBusy,
-    agents: agentsOf(transcript),
     ...read.usd === void 0 ? {} : { usd: read.usd }
   };
+}
+function readAgentLines(lines) {
+  let startedAt;
+  let lastAt;
+  let model;
+  let brief;
+  let lastCall;
+  let steps = 0;
+  const open = /* @__PURE__ */ new Map();
+  const handbacks = /* @__PURE__ */ new Set();
+  let messageId;
+  const usage = /* @__PURE__ */ new Map();
+  for (const line of lines) {
+    if (!line.includes('"type":"assistant"') && !line.includes('"type":"user"')) continue;
+    const o = parse8(line);
+    if (o === void 0 || o.type !== "assistant" && o.type !== "user") continue;
+    const at = Date.parse(String(o.timestamp));
+    if (!Number.isNaN(at)) lastAt = at;
+    const m = o.message ?? {};
+    const blocks = Array.isArray(m.content) ? m.content : typeof m.content === "string" ? [{ type: "text", text: m.content }] : [];
+    if (o.type === "user") {
+      for (const b of blocks) {
+        if (b.type === "text" && typeof b.text === "string") {
+          if (startedAt === void 0 && !Number.isNaN(at)) startedAt = at;
+          brief ??= briefOf(b.text);
+        }
+        if (b.type !== "tool_result") continue;
+        const id = String(b.tool_use_id);
+        if (handbacks.has(id)) continue;
+        steps++;
+        lastCall = open.get(id) ?? lastCall;
+        open.delete(id);
+      }
+      continue;
+    }
+    if (m.id !== messageId) open.clear();
+    messageId = m.id;
+    if (typeof m.model === "string" && !m.model.startsWith("<")) model = m.model;
+    if (typeof m.id === "string" && typeof m.usage === "object" && m.usage !== null) usage.set(m.id, { model: model ?? "", usage: m.usage });
+    for (const b of blocks) {
+      if (b.type !== "tool_use" || typeof b.name !== "string") continue;
+      if (b.name === HANDBACK) handbacks.add(String(b.id));
+      else open.set(String(b.id), toolCall({ ...b.input, tool: b.name }));
+    }
+  }
+  const used = [...usage.values()];
+  const costs = used.map((u) => estimateUsd(u.model, u.usage));
+  const call = [...open.values()].at(-1);
+  return {
+    steps,
+    ...startedAt === void 0 ? {} : { startedAt },
+    ...lastAt === void 0 ? {} : { lastAt },
+    ...model === void 0 ? {} : { model },
+    ...brief === void 0 ? {} : { brief },
+    ...call === void 0 ? {} : { call },
+    ...lastCall === void 0 ? {} : { lastCall },
+    ...used.length === 0 ? {} : { tokens: used.reduce((n2, u) => n2 + (u.usage.input_tokens ?? 0) + (u.usage.output_tokens ?? 0), 0) },
+    // As on the pane's own cards: a model with no price shows tokens only.
+    ...costs.every((c) => c === void 0) ? {} : { usd: costs.reduce((n2, c) => n2 + (c ?? 0), 0) }
+  };
+}
+function readAgents(a) {
+  const transcript = transcriptOf(a.sessionId);
+  if (transcript === void 0) return [];
+  const alive = isAlive(a);
+  const dir = join30(transcript.replace(/\.jsonl$/, ""), "subagents");
+  let names = [];
+  try {
+    names = readdirSync9(dir).filter((f) => f.endsWith(".meta.json"));
+  } catch {
+    return [];
+  }
+  const found = names.flatMap((name) => {
+    const stem = name.replace(/\.meta\.json$/, "");
+    let meta;
+    let lines = [];
+    try {
+      meta = parse8(readFileSync11(join30(dir, name), "utf8"));
+      lines = readFileSync11(join30(dir, `${stem}.jsonl`), "utf8").split("\n");
+    } catch {
+    }
+    if (meta === void 0) return [];
+    const { startedAt, lastAt, model, tokens, call, lastCall, ...rest } = readAgentLines(lines);
+    if (startedAt === void 0) return [];
+    const type = typeof meta.agentType === "string" ? meta.agentType : "agent";
+    const base3 = {
+      agentId: stem.replace(/^agent-/, ""),
+      number: 0,
+      title: typeof meta.description === "string" ? meta.description : type,
+      type,
+      model: model ?? (typeof meta.model === "string" ? meta.model : ""),
+      startedAt,
+      ...rest
+    };
+    if (meta.finished !== true && alive) return [{ ...base3, status: "working", ...call === void 0 ? {} : { call }, ...lastCall === void 0 ? {} : { lastCall }, ...tokens === void 0 ? {} : { tokensLive: tokens } }];
+    const endedAt = lastAt ?? startedAt;
+    const last = call ?? lastCall;
+    return [{ ...base3, status: meta.finished === true ? "done" : "failed", endedAt, durationMs: Math.max(0, endedAt - startedAt), ...last === void 0 ? {} : { lastCall: last }, ...tokens === void 0 ? {} : { tokens } }];
+  });
+  return found.sort((x, y) => x.startedAt - y.startedAt || x.agentId.localeCompare(y.agentId)).map((x, i) => ({ ...x, number: i + 1 }));
 }
 
 // plugins/cairn/cli/src/commands/milestone-page.ts
@@ -16678,7 +16860,7 @@ function keepPage(ctx, r) {
 var USAGE6 = `usage: cairn milestone new (--file <path> | stdin) --level mvp|standard|polished [--proofs | --no-proofs] [--summary] [--slug <slug>]
   | page [<slug>] [--summary | --no-summary | --link <url>]
   | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | launch <plan> [--run <slug>] [--call "\u2026"] | wait [<slug>] [--timeout <sec>] | land <plan> [--run <slug>]
-  | open <plan> [--run <slug>] | feed <log file> (stdin)
+  | open <plan> [--run <slug>] | session <plan> [--run <slug>] [--json] | feed <log file> (stdin)
   | hold <plan> --why "\u2026" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
 var dirOf2 = (ctx) => join32(commonDir(ctx.top), "cairn", "milestones");
 var fileOf = (ctx, slug) => join32(dirOf2(ctx), `${slug}.json`);
@@ -16758,6 +16940,8 @@ function cmdMilestone(ctx, sub, arg, opts, io) {
       return wait(ctx, arg, opts);
     case "open":
       return openInOrca(ctx, arg, run3);
+    case "session":
+      return session(ctx, arg, run3);
     case "feed":
       return feed(arg);
     case "hold":
@@ -17040,8 +17224,8 @@ function lanesOf(r, rows2, sessions = /* @__PURE__ */ new Map()) {
       const pr = s.pullRequest;
       return pr.draft ? { ...base3, ...at, where: "held", why: `its pull request is a draft with ${pr.notDone ?? "something"} not done (${pr.url})`, url: pr.url } : { ...base3, ...at, where: "toLand", url: pr.url };
     }
-    const session = sessions.get(p.slug);
-    if (s && row?.worktree) return s.paused ? { ...base3, ...at, where: "held", why: "the plan is paused" } : { ...base3, ...at, where: "running", ...session ? { session } : {} };
+    const session2 = sessions.get(p.slug);
+    if (s && row?.worktree) return s.paused ? { ...base3, ...at, where: "held", why: "the plan is paused" } : { ...base3, ...at, where: "running", ...session2 ? { session: session2 } : {} };
     if (p.waitsOn.length) return { ...base3, where: "waiting", on: p.waitsOn };
     const after2 = p.after.filter((a) => !landedBy.has(a));
     return after2.length ? { ...base3, where: "waiting", on: after2 } : { ...base3, where: "canStart" };
@@ -17102,7 +17286,7 @@ function view(ctx, r, persist = true) {
       ends.push({ sessionId: a.sessionId, ...seen.usd !== void 0 ? { usd: seen.usd } : {} });
       if (persist && a.host && a.terminal && hostNamed(a.host).stopped(a.terminal) === true) closed.add(a.plan);
     }
-    sessions.set(a.plan, { ...seen, attempt: a.n, log: a.log, ...a.host ? { host: a.host } : {} });
+    sessions.set(a.plan, { ...seen, attempt: a.n, startedAt: a.startedAt, log: a.log, ...a.host ? { host: a.host } : {} });
   }
   const holds = [];
   for (const l of lanesOf(r, rows2, sessions)) {
@@ -17300,6 +17484,18 @@ function feed(log2) {
   const t = feedLine(rest + dec.end());
   if (t !== void 0) say(t);
   return { message: "" };
+}
+function session(ctx, arg, run3) {
+  const r = load(ctx, run3);
+  const plan2 = planOf(r, arg);
+  const a = latest(r).get(plan2.slug);
+  if (!a) throw new Refusal(`${plan2.slug} has no session: cairn has not launched one`, [`cairn milestone launch ${plan2.slug}`]);
+  const agents = readAgents(a);
+  const said = agents.map((x) => `- ${x.title}: ${x.status}, ${x.steps} step${x.steps === 1 ? "" : "s"}${x.call ?? x.lastCall ? ` \xB7 ${x.call ?? x.lastCall}` : ""}`);
+  return {
+    message: [`${plan2.slug}'s session (run ${a.n}): ${agents.length} agent${agents.length === 1 ? "" : "s"}`, ...said].join("\n"),
+    data: { slug: plan2.slug, run: r.slug, attempt: a.n, startedAt: a.startedAt, ...readHead(a), agents }
+  };
 }
 function openInOrca(ctx, arg, run3) {
   const r = load(ctx, run3);

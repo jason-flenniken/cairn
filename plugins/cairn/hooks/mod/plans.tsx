@@ -2,15 +2,14 @@
 // under the run's progress, grouped by what they want; the rest come after. A plan being worked on or waiting on the
 // person is a card with its stage steps; the others are a line each. A press shows the plan in full (lane.tsx).
 // Read only: a plan is approved in its own session.
-import type { EngineInterface } from 'claude-code'
 import type { CairnLane, CairnMilestoneRun, CairnPlanRow } from '../../types/index.d.ts'
 import { bottomBorder, fitSegs, pressLine, STATUS_COLOR, topBorder, type CardContext, type Seg } from './cards.tsx'
 import { isActive, isAsking, prRange, stageTime, taskSteps, tasksOf, type Times } from './header.tsx'
-import { grouped, keyOfRow, laneHead, liveLine, money, runLanes, setFocus, tasksFor, type LaneLine } from './lanes.tsx'
-import { act, cells, clean, fitting, fmtDuration } from './util.ts'
+import { grouped, keyOfRow, laneHead, liveLine, money, runLanes, tasksFor, type LaneLine } from './lanes.tsx'
+import { cells, clean, fitting, fmtDuration } from './util.ts'
 
 /** What the tab draws from: every plan, the runs to show (the one this session drives first), and the session's own plan. */
-export type PlansView = { rows: readonly CairnPlanRow[]; runs: readonly CairnMilestoneRun[]; here?: string; times: Times; /** The runs have not been read yet. */ isReading?: boolean }
+export type PlansView = { rows: readonly CairnPlanRow[]; runs: readonly CairnMilestoneRun[]; here?: string; times: Times; /** The runs have not been read yet. */ isReading?: boolean; /** Shows that plan in full. */ onOpen: (slug: string) => void }
 
 const STEPS = ['plan', 'build', 'check', 'review', 'PR'] as const
 const STEP_AT: Record<string, number> = { discover: 0, repro: 0, prd: 0, plan: 0, execute: 1, verify: 2, review: 3, ship: 4, learn: 4, closed: 4 }
@@ -79,7 +78,7 @@ function timeText(v: PlansView, r: CairnPlanRow | undefined, usd: number | undef
 }
 
 /** A plan as a card: its key and title in the border, its stage steps, what it does or wants, and its times. */
-function planCard($: EngineInterface, cx: CardContext, v: PlansView, l: CairnLane, line: LaneLine, r: CairnPlanRow | undefined) {
+function planCard(cx: CardContext, v: PlansView, l: CairnLane, line: LaneLine, r: CairnPlanRow | undefined) {
   const { Box, Button, Text } = cx.ui
   const key = `lane:${l.slug}`
   const isHeld = l.where === 'held'
@@ -96,7 +95,7 @@ function planCard($: EngineInterface, cx: CardContext, v: PlansView, l: CairnLan
   const rows = [planSteps(r?.state.stage ?? l.stage, { done: tasks.filter(t => t.status === 'done').length, of: tasks.length }, inner, isHeld), ...said.filter(s => s.text !== '').map(s => [s])]
   const title = `${line.key === undefined ? '' : `${line.key} `}${line.name}`
   const corner = l.slug === v.here ? 'this session' : ''
-  const press = () => act($, () => setFocus($, l.slug))
+  const press = () => v.onOpen(l.slug)
   if (cx.isGrid === false) {
     return (
       <Box key={`${key}:card`} flexDirection="column" borderStyle="round" borderColor={color} paddingX={1}>
@@ -119,13 +118,13 @@ function planCard($: EngineInterface, cx: CardContext, v: PlansView, l: CairnLan
 }
 
 /** A plan on one line: `▸ SAV-271 Focus page`. */
-function planRow($: EngineInterface, cx: CardContext, l: LaneLine) {
+function planRow(cx: CardContext, v: PlansView, l: LaneLine) {
   const { Button, Text } = cx.ui
   const columns = cx.columns ?? 46
   const text = laneHead(l, columns)
   // Padded to the pane's width: a press lands only where the button's own text is drawn.
   return (
-    <Button key={`lane:${l.slug}`} plain onPress={() => act($, () => setFocus($, l.slug))}>
+    <Button key={`lane:${l.slug}`} plain onPress={() => v.onOpen(l.slug)}>
       <Text dimColor wrap="truncate-end">{`${text}${cx.isGrid === false ? '' : ' '.repeat(Math.max(0, columns - cells(text)))}`}</Text>
     </Button>
   )
@@ -173,7 +172,7 @@ export function runProgress(cx: CardContext, run: CairnMilestoneRun, rows: reado
 }
 
 /** The tab: each run's progress and its plans by what they want, then the plans in no run. */
-export function plansTab($: EngineInterface, cx: CardContext, v: PlansView) {
+export function plansTab(cx: CardContext, v: PlansView) {
   const { Box, Text } = cx.ui
   const head = (key: string, text: string) => <Text key={`group:${key}`} bold dimColor wrap="truncate-end">{text}</Text>
   const rowOf = (slug: string) => v.rows.find(r => r.state.slug === slug)
@@ -182,10 +181,10 @@ export function plansTab($: EngineInterface, cx: CardContext, v: PlansView) {
     const lines = grouped(runLanes(run, v.rows)).filter(l => runOf(l.slug, v.rows, v.runs) === run)
     const laneOf = (l: LaneLine) => run.lanes.find(x => x.slug === l.slug) as CairnLane
     const cards = (key: string, text: string, mine: LaneLine[]) => mine.length === 0 ? [] : [
-      <Box key={`${run.slug}:${key}`} flexDirection="column">{head(key, text)}{mine.map(l => planCard($, cx, v, laneOf(l), l, rowOf(l.slug)))}</Box>,
+      <Box key={`${run.slug}:${key}`} flexDirection="column">{head(key, text)}{mine.map(l => planCard(cx, v, laneOf(l), l, rowOf(l.slug)))}</Box>,
     ]
     const rows = (key: string, text: string, mine: LaneLine[]) => mine.length === 0 ? [] : [
-      <Box key={`${run.slug}:${key}`} flexDirection="column">{head(key, text)}{mine.map(l => planRow($, cx, { ...l, text: '' }))}</Box>,
+      <Box key={`${run.slug}:${key}`} flexDirection="column">{head(key, text)}{mine.map(l => planRow(cx, v, { ...l, text: '' }))}</Box>,
     ]
     const waiting = lines.filter(l => l.group === 'waiting')
     const landed = lines.filter(l => l.group === 'landed')
@@ -219,8 +218,8 @@ export function plansTab($: EngineInterface, cx: CardContext, v: PlansView) {
     loose.length > 0 && (
       <Box key="loose" flexDirection="column">
         {(v.runs.length > 0 || isWaitingForRuns) && head('loose', 'NOT IN A MILESTONE')}
-        {asCards.map(r => planCard($, cx, v, looseLane(r), lineOf(r), r))}
-        {asRows.map(r => planRow($, cx, lineOf(r)))}
+        {asCards.map(r => planCard(cx, v, looseLane(r), lineOf(r), r))}
+        {asRows.map(r => planRow(cx, v, lineOf(r)))}
       </Box>
     ),
     v.runs.length === 0 && all.length === 0 && <Text key="none" dimColor>No plan in progress. Start one with /cairn:new.</Text>,
