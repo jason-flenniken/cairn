@@ -1,7 +1,7 @@
 // The doc viewer (FR-13..FR-15): the whole document in place of the tab's content, with its title, Back,
 // and Approve while the document is waiting on approval. It only draws text; nothing in the text acts.
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, RenderChildren } from 'claude-code'
 import type { Ui } from './header.tsx'
 import { message } from './util.ts'
 
@@ -35,8 +35,8 @@ export async function closeDoc($: EngineInterface, pane: string): Promise<void> 
   void scrollToStart($, pane)
 }
 
-/** The viewer's children: title, Back, Approve when `onApprove` is given, then the whole document. */
-export async function docViewer($: EngineInterface, pane: string, ui: Ui, doc: Doc, onApprove: (() => void) | undefined, extra?: string) {
+/** The viewer's children: title, Back, Approve when `onApprove` is given, how the approval is going (`note`), then the whole document. */
+export async function docViewer($: EngineInterface, pane: string, ui: Ui, doc: Doc, onApprove: (() => void) | undefined, extra?: string, note?: RenderChildren) {
   const { Box, Button, Markdown, Text } = ui
   const text = await $.fs.read(doc.file).catch((err: unknown) => `Could not read ${doc.file}: ${message(err)}`)
   return [
@@ -45,6 +45,7 @@ export async function docViewer($: EngineInterface, pane: string, ui: Ui, doc: D
       <Button key="back" label="Back" onPress={() => void closeDoc($, pane).catch(err => $.ui.toast(`cairn: ${message(err)}`))} />
       {onApprove !== undefined && <Button key="approve" label="Approve" variant="primary" onPress={onApprove} />}
     </Box>,
+    note,
     <Markdown key="document" text={text} />,
     extra !== undefined && <Markdown key="followups" text={extra} />,
   ]

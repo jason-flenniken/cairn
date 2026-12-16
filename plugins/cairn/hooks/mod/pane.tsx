@@ -4,12 +4,13 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, On, ProcessRunInit, RenderChildren, SessionStartInput, Timer } from 'claude-code'
 import type { CairnBoard, CairnMilestoneRun, CairnPlanRow, CairnPlanState, CairnRecord, CairnView } from '../../types/index.d.ts'
 import { LINGER_MS, readAgents, readFeed, readMain, readMainIdleSince, readTick } from './activity.ts'
-import { approvalCard, approvePress, confirmAndApprove, confirmAndSetLevel, INLINE_WAITING, readBackCard, waitingBlock } from './approval.tsx'
-import { levelOrStandard, readReadBack } from './approve.ts'
+import { approvalCard, approveLine, approvePress, confirmAndApprove, confirmAndSetLevel, INLINE_WAITING, readBackCard, waitingBlock } from './approval.tsx'
+import { approveAs, levelOrStandard, readReadBack, settleApproveNote } from './approve.ts'
 import { isWorking, readActive, startActive, trackActive } from './active.ts'
 import { activeStep, Bar, stageSteps, type BarLine } from './bar.tsx'
 import { agentCard, agentLines, foldedLine, mainCard, mainLine, orderCards, type CardContext } from './cards.tsx'
 import { cairn } from './cli.ts'
+import { isPersons } from './coldwake.ts'
 import { closeDoc, docViewer, openDoc, readDoc, scrollToStart } from './doc.tsx'
 import { gitLine, readGit, startGit, trackGit } from './git.ts'
 import { linearRows, stripControl } from './linear.tsx'
@@ -18,6 +19,7 @@ import { commonDir } from './heartbeat.ts'
 import { act, cells, clean, message, pluginVersion, shownVersion } from './util.ts'
 import { flushWakes, hasWakes, pause, plan, resume, stopNow, turnRunning, wakeChat } from './pause.ts'
 import { lastOwnPlan, ownPlan, ownRun } from './own.ts'
+import { readAll } from './rows.ts'
 import { laneRows, readFocus, runHead, runLanes, setFocus } from './lanes.tsx'
 import { looseLane, plansTab, runOf, runProgress } from './plans.tsx'
 import { laneDetail } from './lane.tsx'
@@ -63,7 +65,7 @@ const COMMANDS = [
   { name: 'cairn-pane', description: 'Show or hide the cairn pane: on, off, or with no word, toggle. The choice sticks across sessions.' },
   {
     name: 'cairn-approve',
-    description: 'Approve this cairn plan\'s PRD, after a confirm.',
+    description: 'Approve this cairn plan\'s PRD.',
     argumentHint: '[prd]',
   },
   { name: 'cairn-level', description: 'Change this cairn plan\'s depth level (MVP, Standard or Polished), after a menu.' },
@@ -98,13 +100,13 @@ let readFailure: string | undefined
 
 /** Every plan from the CLI with what the finished ones say about times, or undefined when the read failed. */
 async function readPlans($: EngineInterface): Promise<Pick<CairnView, 'plans' | 'history'> | undefined> {
-  const r = await cairn($, ['status', '--all', '--json'], quick).catch(() => undefined)
-  if (r?.exitCode !== 0 || r.json?.ok !== true || !Array.isArray(r.json.plans)) {
-    readFailure = r?.isCut === true ? 'the list of plans is too long to read' : 'reading the plans failed'
+  const r = await readAll($)
+  if (r.rows === undefined) {
+    readFailure = r.why
     return undefined
   }
   const history = r.json.history
-  return { plans: list<CairnPlanRow>(r.json.plans).filter(p => typeof p.state?.slug === 'string'), ...(typeof history === 'object' && history !== null ? { history } : {}) }
+  return { plans: r.rows, ...(typeof history === 'object' && history !== null ? { history } : {}) }
 }
 
 /** Reads `cairn records --json` into the Records tab; a failed read keeps what was there. */
@@ -314,6 +316,7 @@ async function refresh($: EngineInterface): Promise<boolean> {
   // The session's own plan only: with several plans running, a guess would show (and approve) another session's.
   const next: CairnView = { ...found, here: await ownPlan($, plans), readAt: await $.clock.now() }
   await update($, view, () => next)
+  await settleApproveNote($, plans.find(p => p.state.slug === next.here)?.ready === undefined ? undefined : next.here)
   // Waited for only the first time, since it decides which tab opens: a run takes the CLI seconds to read.
   const runRead = once('run', () => fetchRun($))
   if ((await read($, run))?.slug !== (await ownRun($))) await runRead
@@ -471,22 +474,26 @@ async function togglePane($: EngineInterface, arg: string): Promise<string> {
   return openPane($)
 }
 
-/** /cairn-approve [kind]: the stop waiting on the session's plan, resolved by `cairn status --json`. */
-async function approveCommand($: EngineInterface, arg: string): Promise<string> {
+/**
+ * /cairn-approve [kind]: the stop waiting on the session's plan, resolved by `cairn status --json`. Typed by the
+ * person, the command is the approval; run by anything else, such as another plugin, it is confirmed first.
+ */
+async function approveCommand($: EngineInterface, arg: string, isTyped: boolean): Promise<string> {
   if (arg !== '' && !KINDS.includes(arg)) return `cairn: "${arg}" is not an approval; the PRD is the only one (use prd, or no word).`
   const found = await plan($)
-  if (typeof found === 'string') return 'cairn: this session is not in a plan, so nothing was approved.'
+  if (typeof found === 'string') return `cairn: ${found}; nothing was approved.`
   const state = found.state as CairnPlanState
   const waiting = found.ready?.kind
   if (waiting === undefined) return `cairn: nothing is ready for approval on ${state.slug}.`
   if (arg !== '' && arg !== waiting) return `cairn: ${state.slug} is waiting for ${waiting} approval, not ${arg}; nothing was approved.`
-  return (await confirmAndApprove($, state.slug, waiting, '/cairn-approve')) ?? `cairn: ${state.slug} ${waiting} is already approved.`
+  const said = isTyped ? await approveAs($, state.slug, waiting, '/cairn-approve') : await confirmAndApprove($, state.slug, waiting, '/cairn-approve')
+  return said ?? `cairn: ${state.slug} ${waiting} is already approved.`
 }
 
 /** /cairn-level: asks which level for the session's plan; the menu offers only what the CLI would accept. */
 async function levelCommand($: EngineInterface): Promise<string> {
   const found = await plan($)
-  if (typeof found === 'string') return 'cairn: this session is not in a plan, so the level was not changed.'
+  if (typeof found === 'string') return `cairn: ${found}; the level was not changed.`
   const state = found.state as CairnPlanState
   const current = levelOrStandard(state.level)
   const hasStarted = tasksOf(state).some(x => typeof x.startedAt === 'string')
@@ -538,7 +545,7 @@ export function install(on: On): void {
     if (e.origin.kind === 'person') await $.store.set(PANE_PREF, 'off').catch(() => undefined)
     return next(e)
   })
-  on('command.run', { command: 'cairn-approve' }, async ($, e) => asOutput(await approveCommand($, (e.args ?? '').trim()).catch(message)))
+  on('command.run', { command: 'cairn-approve' }, async ($, e) => asOutput(await approveCommand($, (e.args ?? '').trim(), isPersons(e.origin)).catch(message)))
   on('command.run', { command: 'cairn-level' }, async ($, e) => asOutput(await levelCommand($).catch(message)))
   // The bar sits at the window's last rows, so every move of the window draws it again there.
   on('ui.scroll', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
@@ -722,14 +729,16 @@ export function install(on: On): void {
       // Approve shows only on the session's own plan's document; another plan's is read here and approved in its session.
       const owner = v?.plans.find(r => r.ready?.file === doc.file && r.state.slug === v.here)
       const waiting = owner?.ready
+      const going = owner === undefined ? undefined : await approveLine($, ui, owner.state.slug)
       const followUps = doc.kind === 'record' ? (await read($, records))?.find(x => x.record === doc.file)?.followUps.filter(f => f.status === 'open') ?? [] : []
       return frame(e, await docViewer(
         $, PANE, ui, doc,
-        // An approval that went through closes the viewer, so the tab it was opened from shows again; a cancel keeps it open.
-        waiting === undefined || owner === undefined ? undefined : () => act($, async () => {
+        // An approval that went through closes the viewer, so the tab it was opened from shows again; a refusal keeps it open.
+        waiting === undefined || owner === undefined || going?.isSettled === true ? undefined : () => act($, async () => {
           if (await approvePress($, owner.state.slug, waiting.kind)) await closeDoc($, PANE)
         }),
         followUps.length > 0 ? `**Follow-ups**\n\n${followUps.map(f => `- ${f.text} (${f.area})`).join('\n')}` : undefined,
+        going?.line,
       ), barLines)
     }
 

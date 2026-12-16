@@ -1,6 +1,6 @@
 # Running without asking
 
-After the user approves the PRD, the run is hands-off. You never ask and never wait. The run ends in an open pull request, and the user reads there what you did. The goal is fixed: the PRD (requirements and "done when") and the proofs. You choose how to reach it. You never change what it is.
+After the user approves the PRD, the run is hands-off. You never ask and never wait, with one exception: the goal itself changed (see "What is the user's"). The run ends in an open pull request, and the user reads there what you did. The goal is fixed: the PRD (requirements and "done when") and the proofs. You choose how to reach it. You never change what it is.
 
 ## A choice about how to build: decide, and record it
 Take the default and record it. The pull request lists each one under "Calls made for you".
@@ -25,9 +25,9 @@ When a requirement, a proof, a green suite or a review finding is still unmet af
 - Hide a gap. A gap you do not record is a lie in the pull request.
 
 ## What is the user's
-Only three things, and none of them is a question mid-run:
+Only three things, and only the second may be a question mid-run:
 - The PRD approval, before the run starts.
-- An edit to the PRD. If notes change a requirement, edit `prd.md` and get the PRD approved again.
+- An edit to the PRD: the tickets were edited after the approval, or the user asked in the chat for a change to what is built. Follow `procedures/prd.md`, "Tickets edited after the approval": one question for all the edits, and its answer is the approval. With no answer, build what was approved and record the edits as left out.
 - The merge. Merging the pull request is the sign-off.
 
 Everything else in the run is yours to decide. Do not ask in plain text, with a menu, or by ending your turn on a question. A message with no question in it ends the run: the pull request link, whether it is ready or a draft, and how many calls were made and how much is not done.

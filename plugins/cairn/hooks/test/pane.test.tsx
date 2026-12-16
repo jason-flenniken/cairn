@@ -3,7 +3,7 @@ import type { On } from 'claude-code'
 import { phrase } from '../mod/activity.ts'
 import { fmtDuration } from '../mod/util.ts'
 import {
-  claim, command, drawn, MAIN, mount, mountAs, plan, ready, row, SURFACES, start, STATE, task, until, withLevel, world, WT, type Row, screen } from './world.tsx'
+  claim, command, drawn, MAIN, mount, mountAs, plan, ready, row, SURFACES, shellOk, start, STATE, task, until, withLevel, world, WT, type Row, screen } from './world.tsx'
 
 const isCardPress = (key: string) => key === 'approval' || key.startsWith('main') || key.startsWith('agent:') || key.startsWith('task:')
 const isTab = (key: string) => key.startsWith('tab:')
@@ -637,16 +637,30 @@ const SHIP_STOP = plan({ stage: 'execute', approvals: { prd: { via: 'human' } } 
 const shipRow = () => row(SHIP_STOP, WT, undefined, ready('prd'))
 
 describe('pane buttons (FR-05, FR-12, FR-17)', () => {
-  test('Approve confirms with the mod\'s fixed wording, then approves once through the secret path', async ($, on) => {
+  test('Approve approves once through the secret path, with no dialog', async ($, on) => {
     const { w, ran, clock } = world(on, { rows: [shipRow()] })
     await start($, WT)
     const ui = await mount($, 'terminal')
     await ui.press({ key: 'approve' })
     await until(clock, () => ran('approve').length > 0 && w.toasts.length > 0)
-    expect(w.asked).toEqual([{ question: 'Approve the PRD of plan shop?', options: ['Cancel', 'Approve'] }])
+    expect(w.asked).toEqual([])
     expect(ran('approve')).toEqual([['approve', 'prd']])
     expect(w.secrets).toHaveLength(1)
     expect(w.toasts.join('\n')).toMatch(/prd approved/)
+    // Until the plans are read again the card says so, with no button left to press.
+    expect(await drawn(ui)).toContain('Approved')
+    expect(await ui.find({ key: 'approve' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test('two presses in a row run one approval', async ($, on) => {
+    const { w, ran, clock } = world(on, { rows: [shipRow()] })
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    await Promise.all([ui.press({ key: 'approve' }), ui.press({ key: 'approve' }).catch(() => undefined)])
+    await until(clock, () => w.toasts.length > 0)
+    await clock.settle()
+    expect(ran('approve')).toEqual([['approve', 'prd']])
     await ui.unmount()
   })
 
@@ -661,16 +675,42 @@ describe('pane buttons (FR-05, FR-12, FR-17)', () => {
     await ui.unmount()
   })
 
-  test('cancelling or dismissing the confirm approves nothing', async ($, on) => {
-    const { w, ran } = world(on, { rows: [shipRow()], answer: 'Cancel' })
+  test('an approval that is refused says why on the card, with the button still there', async ($, on) => {
+    const { w, ran, clock } = world(on, { rows: [row(plan({ stage: 'prd' }), WT, undefined, ready('prd'))] })
     await start($, WT)
     const ui = await mount($, 'terminal')
+    w.rows = [row(plan({ stage: 'prd' }), WT)]
     await ui.press({ key: 'approve' })
-    w.answer = undefined
-    await ui.press({ key: 'approve' })
-    expect(w.asked).toHaveLength(2)
+    await until(clock, () => w.toasts.length > 0)
     expect(ran('approve')).toEqual([])
-    expect(w.toasts.join('\n')).toMatch(/not approved/)
+    expect(await drawn(ui)).toContain('Not approved: plan "shop" is not waiting for prd approval')
+    expect(await ui.find({ key: 'approve' })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('with the list of plans cut short, Approve still approves: the plan is read by itself', async ($, on) => {
+    const { w, ran, clock } = world(on, { rows: [shipRow()] })
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    w.isCut = true
+    await ui.press({ key: 'approve' })
+    await until(clock, () => w.toasts.length > 0)
+    expect(ran('approve')).toEqual([['approve', 'prd']])
+    expect(w.toasts.join('\n')).toMatch(/prd approved/)
+    await ui.unmount()
+  })
+
+  test('with neither the list nor the plan readable, Approve says the read failed, not that there is no plan', async ($, on) => {
+    const { w, ran, clock } = world(on, { rows: [shipRow()] })
+    await start($, WT)
+    const ui = await mount($, 'terminal')
+    w.isCut = true
+    w.rows = []
+    await ui.press({ key: 'approve' })
+    await until(clock, () => w.toasts.length > 0)
+    expect(ran('approve')).toEqual([])
+    expect(w.toasts.join('\n')).toContain('the list of plans is too long to read, so nothing was approved')
+    expect(w.toasts.join('\n')).not.toMatch(/no plan/)
     await ui.unmount()
   })
 
@@ -715,29 +755,24 @@ describe('pane buttons (FR-05, FR-12, FR-17)', () => {
     await ui.unmount()
   })
 
-  test('Approve while the chat asks something else asks nothing and says to answer that first', async ($, on) => {
+  test('Approve while the chat asks something else approves, and leaves that question open', async ($, on) => {
     const { w, ran, clock } = world(on, { rows: [shipRow()] })
     await start($, WT)
     const ui = await mount($, 'terminal')
     w.holdAsks = true
+    let isAnswered = false
     const other = $.tool.call({
       tool: 'AskUserQuestion',
       questions: [{ question: 'Which template first?', header: 'Pick', multiSelect: false, options: [{ label: 'Clinical', description: 'a' }, { label: 'Modern', description: 'b' }] }],
-    } as never)
+    } as never).then(() => { isAnswered = true })
     await until(clock, () => w.asked.length > 0)
     await ui.press({ key: 'approve' })
     await until(clock, () => w.toasts.length > 0)
     expect(w.asked).toHaveLength(1)
-    expect(ran('approve')).toEqual([])
-    expect(w.toasts.join('\n')).toMatch(/answer the open question first/)
-    // Once that question is answered, the button confirms as usual.
-    w.holdAsks = false
+    expect(ran('approve')).toEqual([['approve', 'prd']])
+    expect(isAnswered).toBe(false)
     w.release.forEach(r => r())
     await other
-    await ui.press({ key: 'approve' })
-    await until(clock, () => ran('approve').length > 0)
-    expect(w.asked.at(-1)?.question).toBe('Approve the PRD of plan shop?')
-    expect(ran('approve')).toEqual([['approve', 'prd']])
     await ui.unmount()
   })
 
@@ -827,13 +862,45 @@ describe('/cairn-approve (FR-05)', () => {
     expect(ran('approve')).toEqual([])
   })
 
-  test('with no kind it confirms, then approves the stop waiting on this plan', async ($, on) => {
+  test('typed by the person, it approves the stop waiting on this plan with no dialog', async ($, on) => {
     const { w, ran } = world(on, { rows: [row(plan({ stage: 'prd' }), WT, undefined, ready('prd'))] })
     await start($, WT)
     const out = await command($, 'cairn-approve')
-    expect(w.asked.map(a => a.question)).toEqual(['Approve the PRD of plan shop?'])
+    expect(w.asked).toEqual([])
     expect(ran('approve')).toEqual([['approve', 'prd']])
     expect(out.text).toMatch(/prd approved/)
+  })
+
+  test('run by anything but the person, it confirms first, Cancel on top', async ($, on) => {
+    const { w, ran } = world(on, { rows: [row(plan({ stage: 'prd' }), WT, undefined, ready('prd'))], answer: 'Cancel' })
+    await start($, WT)
+    const run = () => $.command.run({ command: 'cairn-approve', args: '', origin: { kind: 'plugin', name: 'other' } } as never) as Promise<{ text?: string }>
+    expect((await run()).text).toMatch(/not approved/)
+    expect(w.asked).toEqual([{ question: 'Approve the PRD of plan shop?', options: ['Cancel', 'Approve'] }])
+    expect(ran('approve')).toEqual([])
+    w.answer = 'Approve'
+    expect((await run()).text).toMatch(/prd approved/)
+  })
+
+  test('from a folder that is not the plan\'s, with the list cut short, it finds the plan by its branch', async ($, on) => {
+    const { w, ran } = world(on, { cwd: MAIN, rows: [row(plan({ stage: 'prd' }), WT, undefined, ready('prd'))] })
+    shellOk(on)
+    await claim($)
+    w.isCut = true
+    w.worktrees = `worktree /repo\nHEAD a\nbranch refs/heads/main\n\nworktree ${WT}\nHEAD b\nbranch refs/heads/feature/shop\n\n`
+    const out = await command($, 'cairn-approve')
+    expect(out.text).toMatch(/prd approved/)
+    expect(ran('approve')).toEqual([['approve', 'prd']])
+    expect(w.approveCwds).toEqual([WT])
+  })
+
+  test('with nothing readable it says the read failed', async ($, on) => {
+    const { w, ran } = world(on, { cwd: MAIN, rows: [row(plan({ stage: 'prd' }), WT, undefined, ready('prd'))] })
+    await start($, MAIN)
+    w.isCut = true
+    const out = await command($, 'cairn-approve')
+    expect(out.text).toContain('the list of plans is too long to read; nothing was approved')
+    expect(ran('approve')).toEqual([])
   })
 
   test('a kind other than prd refuses: the PRD is the only approval', async ($, on) => {
@@ -856,7 +923,7 @@ describe('/cairn-approve (FR-05)', () => {
     const { ran } = world(on, { cwd: MAIN, rows: [row(plan({ stage: 'closed' }), WT)] })
     await start($, MAIN)
     const out = await command($, 'cairn-approve')
-    expect(out.text).toMatch(/not in a plan/)
+    expect(out.text).toMatch(/no plan of this session's own here/)
     expect(ran('approve')).toEqual([])
   })
 })
@@ -1453,7 +1520,7 @@ describe('/cairn-level (KTD5)', () => {
     const { ran } = world(on, { cwd: MAIN, rows: [row(plan({ stage: 'closed' }), WT)] })
     await start($, MAIN)
     const out = await command($, 'cairn-level')
-    expect(out.text).toMatch(/not in a plan/)
+    expect(out.text).toMatch(/no plan of this session's own here/)
     expect(ran('level')).toEqual([])
   })
 })

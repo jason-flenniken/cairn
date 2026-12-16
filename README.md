@@ -346,7 +346,7 @@ It has five tabs, **Now**, **Plans**, **History**, **Records**, and **Changelog*
 
 - **Header:** the plan, its stage and its level. Below it, a progress bar of tasks merged, how long the current stage has run, and a rough range to the pull request: `27m building · PR in roughly 45m–1h45m`. The range covers everything left, from the tasks still to build through Check, Review and Ship, and is learned from this repo's own finished plans: how long tasks of each size took, and how far off the same estimate was on them. It's a range because one number would be a false promise; about half the time the real answer falls inside it. There's none until five plans have finished, while the plan is paused, or once the pull request is open.
 - **Waiting on you:** a yellow box, only when something needs you.
-  - At the PRD it shows the document's summary (and where the visual brief is, when you asked for one) with **Read all**, which opens the full document in the pane, and **Approve**. Approve asks you to confirm, then records the approval the same way answering in the chat does. The model can't approve for you: the mod blocks it from running the approval itself.
+  - At the PRD it shows the document's summary (and where the visual brief is, when you asked for one) with **Read all**, which opens the full document in the pane, and **Approve**. The chat asks the same question; one click in either place records the approval and closes the other. If the approval can't be recorded, the box says why. The model can't approve for you: the mod blocks it from running the approval itself.
   - After the PRD, a run shows **Hands-off** and its current step instead. When the pull request is open, the pane says **PR ready** or **PR draft** with a link.
   - During discovery it shows the read-back card while "Is this right?" is open in the chat, with buttons that answer it.
   - Below this plan's content it also lists every other plan that waits on you. A plan with a PRD ready shows its title and **Open** (the document in the pane, read only). It is approved in its own session, never from this one, so sessions running different plans never approve each other's. A plan whose agent asked a question in its own session shows "waiting for you in its session" and the folder to go to, with no buttons: the question can only be answered there. The status line counts them ("2 plans wait on you"). Plans with nothing waiting are only counted.
@@ -388,7 +388,7 @@ Along the bottom of every tab:
 | Command | What it does |
 |---|---|
 | `/cairn-pane [on\|off]` | Show, hide, or toggle the pane |
-| `/cairn-approve` | Approve the PRD the plan is waiting on, after a confirm |
+| `/cairn-approve` | Approve the PRD the plan is waiting on |
 | `/cairn-level` | Change the plan's depth level from a menu |
 | `/cairn-pause-mod` | Pause once running work reaches a safe point |
 | `/cairn-pause-now` | Stop the running turn and pause now |
@@ -417,8 +417,9 @@ You give one approval: the PRD. It fixes the goal. Everything after it runs with
 
 The approval has to come from you, not from the model. Only you can provide either form of proof:
 
-- **Menu, pane or `/cairn-approve` (the usual way).** cairn asks with a menu, and the mod records the approval when *you* choose an option starting with "Approve", or type something like "approve", "yes", or "lgtm". Answers the model fills in itself, dialogs that time out while you're away, and menus inside subagents never count. The pane's Approve button and `/cairn-approve` work the same way.
-- **Stops you may walk away from end the turn.** At the PRD approval, cairn shows its summary and the answers it takes, then stops talking. Approve in the pane (or `/cairn-approve`) and the run carries on; reply instead (for example "approve" or "revise: ...") and cairn asks the one approval menu then, so the approval still comes from your pick. Nothing is held open while you're away, which is what makes the fresh start below possible.
+- **Menu, pane or `/cairn-approve` (the usual way).** cairn asks with a menu, and the mod records the approval when *you* choose an option starting with "Approve", or type something like "approve", "yes", or "lgtm". Answers the model fills in itself, dialogs that time out while you're away, and menus inside subagents never count. The pane's Approve button and `/cairn-approve` work the same way, with no second question. So does a message that only says "approve", "approved" or "lgtm" while the PRD waits.
+- **You can walk away from the question.** cairn asks in the chat and in the pane as soon as the PRD is ready. If nobody answers within 50 minutes, the chat question closes with nothing approved, because answering it much later would re-send the whole conversation at full price. Approve in the pane, run `/cairn-approve` or reply "approve" whenever you're back, and the run carries on.
+- **Tickets edited mid-build get one question.** When Linear tickets change after you approved the PRD, cairn writes the edits into the PRD and asks once, listing what differs. "Approve the changes" is the approval. Tasks the edits don't touch keep building; if you don't answer, cairn builds what you approved and the pull request lists the edits it left out.
 - **Terminal (fallback).** When the mod isn't running, run `cairn approve prd --human` in your own terminal and press Enter. You don't type the plan's name.
 
 A milestone run is the one case with a different approval: you approve its brief once, and that approval stands in for the PRD approval of every plan in the run (see [A whole milestone at once](#a-whole-milestone-at-once)). It takes the same proof (the approval menu, or the terminal when the mod isn't running), and the model is refused `cairn milestone approve` the same way.

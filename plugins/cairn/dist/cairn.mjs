@@ -8527,7 +8527,7 @@ function requireHumanProof(kind, opts, io, action = "approve") {
   throw new Refusal("approvals come from the user, and this command has no proof that one did", [
     `the user answers "Approve (Recommended)" in the approval menu tagged [cairn:approve ${kind} ${slug}]`,
     `or the user runs, in their own terminal: ${cmd}`,
-    "or the user presses Approve in the cairn pane (or runs /cairn:approve)"
+    "or the user presses Approve in the cairn pane (or runs /cairn-approve)"
   ]);
 }
 var goalSet = (s) => !!s.approvals.prd || !!s.repro || !!s.intent;

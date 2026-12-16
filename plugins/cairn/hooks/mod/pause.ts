@@ -4,6 +4,7 @@ import { turnComplete, turnStart } from './activity.ts'
 import type { CairnReady as Ready } from '../../types/index.d.ts'
 import { cairn } from './cli.ts'
 import { ownPlan } from './own.ts'
+import { readFor } from './rows.ts'
 import { markGitStale } from './git.ts'
 import { coldCheck, freshStart, isRestarting, stampTurn } from './coldwake.ts'
 
@@ -137,15 +138,15 @@ type Plan = { state: PlanState; worktree: string; ready?: Ready; dir?: string }
 export async function plan($: EngineInterface): Promise<Plan | string> {
   const r = await cairn($, ['status', '--json'], quick)
   const json = r.json as { state?: PlanState; planWorktree?: string; planDir?: string; ready?: Ready } | undefined
-  const all = await cairn($, ['status', '--all', '--json'], quick)
-  const rows = Array.isArray(all.json?.plans) ? (all.json.plans as { state: PlanState; worktree?: string; ready?: Ready; dir?: string }[]) : []
-  const listed = all.exitCode === 0 ? rows.filter(p => typeof p.state?.slug === 'string') : []
+  const { rows, why } = await readFor($, [])
+  const listed = (rows ?? []) as { state: PlanState; worktree?: string; ready?: Ready; dir?: string }[]
   const own = listed.length === 0 ? undefined : await ownPlan($, listed)
   if (r.exitCode === 0 && json?.state !== undefined && json.planWorktree !== undefined) {
     // The folder's plan, unless the session already works on another: then it is that session's to act on.
     if (own !== undefined && own !== json.state.slug) return `this session works on ${own}, not ${json.state.slug}`
     return { state: json.state, worktree: json.planWorktree, ready: json.ready, dir: json.planDir }
   }
+  if (why !== undefined) return why
   const picked = listed.find(p => p.state.slug === own)
   if (picked?.worktree === undefined) return `no plan of this session's own here: ${said(r) || 'open Claude Code in a plan worktree'}`
   return { state: picked.state, worktree: picked.worktree, ready: picked.ready, dir: picked.dir }

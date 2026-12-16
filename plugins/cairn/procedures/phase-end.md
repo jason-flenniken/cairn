@@ -18,7 +18,7 @@ When `cairn status --json` shows `state.linear`, first re-read the plan's issues
 - A new blocker: it is a real dependency (`cairn linear depends <KEY> --on <KEY> --reason "…"`, then follow `procedures/execute-cases.md`, "A task is blocked"), or it does not hold the plan up (`cairn linear ack <id> --as noted --note "<why>"`). Do not release the blocked issue: that drops part of the PRD.
 - A new sub-issue: leave it for a later plan (`cairn linear ack <id> --as later`). Pulling it in would change the PRD, which is the user's.
 The pull request lists what you chose. When `cairn phase finish` still refuses because a change is not handled and you have chosen, run it again with `--call "<what you chose for each change, and why>"`.
-Links removed in Linear are only noted. When it lists an issue's text as noted (the description changed after the PRD was approved), re-read `issues/<KEY>.md` in the plan folder and check the PRD against it; tell the user in a line if a requirement no longer matches. This does not block the phase.
+Links removed in Linear are only noted. When it lists an issue's text as noted (the description changed after the PRD was approved), re-read `issues/<KEY>.md` in the plan folder and check the PRD against it. When a requirement no longer matches, follow `procedures/prd.md`, "Tickets edited after the approval": it settles all the edits at once, with the one question a run may ask. When every requirement still matches, carry on without a word. Neither blocks the phase.
 
 Run `cd <plan worktree> && cairn phase finish`.
 

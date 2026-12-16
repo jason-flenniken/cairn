@@ -37,7 +37,8 @@ test('each approval procedure has its tagged menu, Approve (Recommended) first, 
     for (const tag of tags) {
       assert.ok(kinds.includes(tag[1]), `${name}: tag kind "${tag[1]}" matches the procedure`);
       const after = src.slice(tag.index + tag[0].length);
-      const approve = after.indexOf('Approve (Recommended)');
+      // "Approve the changes" when tickets were edited mid-build; any label starting "Approve" counts as the approval.
+      const approve = after.search(/Approve(?: the changes)? \(Recommended\)/);
       assert.ok(approve >= 0, `${name}: Approve (Recommended) follows the tag`);
       const before = after.slice(0, approve);
       for (const label of OTHER_LABELS)
@@ -93,4 +94,28 @@ test('autonomy.md says what to decide, what to record as not done, and what is t
   for (const needle of ['cairn decide "Assumed:', '--call "', '--not-done "', 'blocked --note "set aside:', 'cairn prove add', 'PRD approval', 'The merge'])
     assert.ok(src.includes(needle), needle);
   assert.doesNotMatch(src, /The one stop|Still a stop/);
+});
+
+test('the PRD approval is asked in the chat right away, and an unanswered question is not asked again', () => {
+  const step = read('prd').split('## 3. Stop for approval')[1]!.split('\n## ')[0]!;
+  assert.match(step, /ask right away, in the same turn/);
+  assert.match(step, /- True: ask with AskUserQuestion, one question\. The question text includes `\[cairn:approve prd <slug>\]`/);
+  assert.match(step, /\*\*No answer:\*\* the question closes by itself after 50 minutes[\s\S]*Do not ask again[\s\S]*end your turn/);
+  assert.match(step, /run `cairn status --json` before anything else/);
+  assert.doesNotMatch(step, /Do not hold an AskUserQuestion open/);
+  assert.match(step, /`ready` is still there, the approval was not recorded: ask the tagged question again/);
+});
+
+test('tickets edited mid-build: one question, its answer is the approval, and no answer builds what was approved', () => {
+  const part = read('prd').split('## Tickets edited after the approval')[1]!;
+  assert.match(part, /Never ask whether to take the edits in and then ask for the PRD approval as well/);
+  assert.match(part, /`\[cairn:approve prd <slug>\]`/);
+  // The mod counts a label that starts with "Approve" as the approval.
+  assert.match(part, /- Approve the changes \(Recommended\)\n {3}- Keep the approved PRD/);
+  const order = ['start every ready task', 'Copy the approved `prd.md`', 'Ask one AskUserQuestion', 'cairn plan load --replan --call', 'put the copy back', 'cairn decide "Ticket edits left out'];
+  for (let i = 1; i < order.length; i++) assert.ok(part.indexOf(order[i - 1]!) >= 0 && part.indexOf(order[i - 1]!) < part.indexOf(order[i]!), order[i]);
+  assert.match(part, /never ask again about the same edits/);
+  assert.match(part, /do not ask at all[^\n]*`state\.milestone` is set[^\n]*`modActive` is false/);
+  assert.match(read('phase-end'), /follow `procedures\/prd\.md`, "Tickets edited after the approval"/);
+  assert.match(read('../references/autonomy'), /Follow `procedures\/prd\.md`, "Tickets edited after the approval": one question for all the edits/);
 });
