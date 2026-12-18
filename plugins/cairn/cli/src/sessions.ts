@@ -198,8 +198,7 @@ export function readSession(a: Attempt, nowMs = Date.now()): SessionView {
 }
 
 /** The session itself, without its subagents. */
-export function readHead(a: Pick<Attempt, 'sessionId' | 'pid'>, nowMs = Date.now(), transcript = transcriptOf(a.sessionId)): Omit<SessionView, 'agents'> {
-  const alive = isAlive(a);
+export function readHead(a: Pick<Attempt, 'sessionId' | 'pid'>, nowMs = Date.now(), transcript = transcriptOf(a.sessionId), alive = isAlive(a)): Omit<SessionView, 'agents'> {
   if (transcript === undefined) return { alive, isBusy: false };
   let mtime: number | undefined;
   try {
@@ -285,12 +284,12 @@ export function readAgentLines(lines: readonly string[]): Pick<AgentDetail, 'ste
 
 /**
  * Every subagent of a launched session in full, for the one plan the pane shows in full. It reads whole transcripts,
- * which `readSession` (every plan of a run, every few seconds) must not.
+ * which `readSession` (every plan of a run, every few seconds) must not. `alive` defaults to the launch's pid; a session found
+ * with no pid of its own (the web view's) passes what its transcript's age says.
  */
-export function readAgents(a: Pick<Attempt, 'sessionId' | 'pid'>): AgentDetail[] {
+export function readAgents(a: Pick<Attempt, 'sessionId' | 'pid'>, alive = isAlive(a)): AgentDetail[] {
   const transcript = transcriptOf(a.sessionId);
   if (transcript === undefined) return [];
-  const alive = isAlive(a);
   const dir = join(transcript.replace(/\.jsonl$/, ''), 'subagents');
   let names: string[] = [];
   try {

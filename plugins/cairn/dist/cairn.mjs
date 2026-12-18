@@ -16610,8 +16610,7 @@ function readSession(a, nowMs = Date.now()) {
   const transcript = transcriptOf(a.sessionId);
   return { ...readHead(a, nowMs, transcript), agents: transcript === void 0 ? [] : agentsOf(transcript) };
 }
-function readHead(a, nowMs = Date.now(), transcript = transcriptOf(a.sessionId)) {
-  const alive = isAlive(a);
+function readHead(a, nowMs = Date.now(), transcript = transcriptOf(a.sessionId), alive = isAlive(a)) {
   if (transcript === void 0) return { alive, isBusy: false };
   let mtime;
   try {
@@ -16687,10 +16686,9 @@ function readAgentLines(lines) {
     ...costs.every((c) => c === void 0) ? {} : { usd: costs.reduce((n2, c) => n2 + (c ?? 0), 0) }
   };
 }
-function readAgents(a) {
+function readAgents(a, alive = isAlive(a)) {
   const transcript = transcriptOf(a.sessionId);
   if (transcript === void 0) return [];
-  const alive = isAlive(a);
   const dir = join30(transcript.replace(/\.jsonl$/, ""), "subagents");
   let names = [];
   try {

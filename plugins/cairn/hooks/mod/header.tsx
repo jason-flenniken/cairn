@@ -1,27 +1,20 @@
 // The plan header the pane draws over Now (FR-09) with how far it is from its pull request, the status line `$.ui.status` shows (FR-11),
 // and the plan-reading helpers the other pane modules share.
 import type { Elements, EngineInterface, RenderSurface } from 'claude-code'
-import type { CairnPlanRow, CairnPlanState, CairnView } from '../../types/index.d.ts'
+import type { CairnPlanRow, CairnView } from '../../types/index.d.ts'
 import { readAgents } from './activity.ts'
-import { planRange, rangeText, type EstTask } from './estimate.ts'
-import { clean, fmtDuration } from './util.ts'
+import { buildStep, handsOffLines, LATE_STAGES, lateTail, prRange, prText, stageOf, stageTime, taskSteps, tasksOf, waitingOn, isActive } from './plan-text.ts'
+import { clean } from './util.ts'
+
+// The words a plan's row says live in plan-text.ts, which the CLI's web view shares; the pane modules keep importing them from here.
+export {
+  buildStep, handsOffLines, historyFor, isActive, isAsking, lateTail, list, phaseAt, phasesOf, prRange, prText,
+  STAGE_LABEL, stageOf, stageTime, taskSteps, tasksOf, waitingOn,
+} from './plan-text.ts'
+export type { Phase, Task, Times } from './plan-text.ts'
 
 /** The element table a render hook resolved, as the pane modules draw with it. */
 export type Ui = Elements[RenderSurface]
-
-export type Task = EstTask & {
-  worktree?: string
-  /** Where a running task is: implementing, reviewing, fixing, merging or blocked. */
-  substep?: string
-  /** How many times its review sent it back for fixes. */
-  fixRound?: number
-}
-export type Phase = { name?: string; status?: string; tasks?: unknown; verdict?: { result?: string } }
-
-export const STAGE_LABEL: Record<string, string> = {
-  discover: 'Discover', repro: 'Repro', prd: 'PRD', plan: 'Plan', execute: 'Build', verify: 'Check',
-  review: 'Review', ship: 'Ship', learn: 'Learn', closed: 'Closed',
-}
 
 /** One color per stage: the header, progress bar and borders of working cards use it. */
 export const STAGE_COLOR: Record<string, string> = {
@@ -29,98 +22,8 @@ export const STAGE_COLOR: Record<string, string> = {
   review: 'magentaBright', ship: 'cyanBright', learn: 'blueBright', closed: 'gray',
 }
 
-/** The stages after Build: the phases are finished, so the header shows the stage and its step instead. */
-const LATE_STAGES = ['verify', 'review', 'ship', 'learn']
-
-/** What the header reads beside the plan's own row: what finished plans say about times, and when the rows were read. */
-export type Times = Pick<CairnView, 'history' | 'readAt'>
-
-/** What a finished-plans history says about a plan of this one's level; undefined with too few finished plans. */
-export const historyFor = (row: CairnPlanRow, times: Times) => times.history?.[row.state.level ?? 'standard']
-
-/** `45m–1h45m`: how long until the plan's pull request; undefined when there is nothing honest to say. */
-export function prRange(row: CairnPlanRow, times: Times, nowMs: number): string | undefined {
-  const range = planRange(row.state, historyFor(row, times), nowMs, row.maxParallel)
-  return range === undefined ? undefined : rangeText(range)
-}
-
-const STAGE_DOING: Record<string, string> = { plan: 'planning', execute: 'building', verify: 'checking', review: 'in review', ship: 'shipping' }
-
-/** `27m building`: the time in the current stage, which goes on counting from when the CLI gave it. */
-export function stageTime(row: CairnPlanRow, times: Times, nowMs: number): string | undefined {
-  const stage = row.state.stage ?? ''
-  const ms = row.timing?.[stage]
-  if (typeof ms !== 'number' || stage === 'closed') return undefined
-  const since = row.state.paused || times.readAt === undefined ? 0 : Math.max(0, nowMs - times.readAt)
-  return `${fmtDuration(ms + since, true)} ${STAGE_DOING[stage] ?? `in ${STAGE_LABEL[stage] ?? stage}`}`
-}
-
-/** After Build: " · fixing 3 findings", then " · 2 running" while agents work. */
-export function lateTail(row: CairnPlanRow, running: number): string {
-  if (!LATE_STAGES.includes(row.state.stage ?? '')) return ''
-  const step = row.stepText
-  return `${step !== undefined ? ` · ${step}` : ''}${running > 0 ? ` · ${running} running` : ''}`
-}
-
-/**
- * The hands-off lines under the plan title: "Hands-off · <step>" once the PRD is approved and the plan is not closed
- * (a PRD edited since waits on the person, so it is not hands-off), and the pull request as the CLI recorded it:
- * "PR ready: <url>", or "PR draft · 2 not done: <url>" (the count is the recorded not-done entries; "PR draft: <url>" when none).
- */
-export function handsOffLines(row: CairnPlanRow): string[] {
-  const s = row.state
-  const lines: string[] = []
-  const isFixing = s.track === 'fix' && s.stage !== 'discover' && s.stage !== 'repro'
-  if (s.stage !== 'closed' && row.ready?.kind !== 'prd' && (Boolean(s.approvals?.prd) || isFixing)) {
-    lines.push(row.stepText !== undefined && row.stepText !== '' ? `Hands-off · ${row.stepText}` : 'Hands-off')
-  }
-  const pr = s.pullRequest
-  if (pr !== undefined && pr !== null && typeof pr.url === 'string') {
-    const n = typeof pr.notDone === 'number' ? pr.notDone : Array.isArray(s.notDone) ? s.notDone.length : 0
-    lines.push(pr.draft === true ? `PR draft${n > 0 ? ` · ${n} not done` : ''}: ${pr.url}` : `PR ready: ${pr.url}`)
-  }
-  return lines
-}
-
-/** How many rows those lines take: inline they share one. */
+/** How many rows the hands-off lines take: inline they share one. */
 export const handsOffRows = (row: CairnPlanRow, isInline: boolean) => (isInline ? Math.min(1, handsOffLines(row).length) : handsOffLines(row).length)
-
-/** What a task's substep reads as in the header. */
-const TASK_STEP: Record<string, string> = { implementing: 'building', reviewing: 'in review', fixing: 'fixing', merging: 'merging', blocked: 'blocked' }
-
-/**
- * "1 fixing · 2 in review": where the started, unfinished tasks are, so a done count that holds still
- * (a task counts only once it merges) still shows the work moving. Empty when no task reports a step.
- */
-export function taskSteps(tasks: Task[]): string {
-  const counts = new Map<string, number>()
-  for (const t of tasks) {
-    if (t.status === 'done' || typeof t.substep !== 'string' || t.substep === '') continue
-    const step = TASK_STEP[t.substep] ?? clean(t.substep)
-    counts.set(step, (counts.get(step) ?? 0) + 1)
-  }
-  return [...counts].map(([step, n]) => `${n} ${step}`).join(' · ')
-}
-
-/** In Build: " · wrapping up phase", the CLI's step for the stage, after the phase text. */
-function buildStep(row: CairnPlanRow): string {
-  return row.state.stage === 'execute' && row.stepText !== undefined && row.stepText !== '' ? ` · ${row.stepText}` : ''
-}
-
-export const list = <T,>(x: unknown): T[] => (Array.isArray(x) ? (x.filter(v => v !== null && typeof v === 'object') as T[]) : [])
-export const phasesOf = (s: CairnPlanState) => list<Phase>(s.phases)
-export const tasksOf = (s: CairnPlanState) => phasesOf(s).flatMap(p => list<Task>(p.tasks))
-/** The index of the phase being built: the first not done; -1 once every phase is done. */
-export const phaseAt = (s: CairnPlanState) => phasesOf(s).findIndex(p => p.status !== 'done')
-export const stageOf = (s: CairnPlanState, pr?: string) => `${STAGE_LABEL[s.stage ?? ''] ?? String(s.stage ?? '?')}${pr === undefined ? '' : ` · ${pr}`}`
-/** How the plan's pull request stands, as the CLI worded it; undefined before there is one. */
-export const prText = (r: CairnPlanRow): string | undefined => r.prLabel ?? (r.prOpen === true ? 'PR open' : undefined)
-export const isActive = (r: CairnPlanRow) => r.state.stage !== 'closed'
-/** True while the plan's agent has put a question to the person that only its own session can take. */
-export const isAsking = (r: CairnPlanRow) => r.state.step?.name === 'asking' && r.state.step.stage === r.state.stage
-/** The plans other than `here` that want the person: a document waits on approval, or the plan asks in its own session. */
-export const waitingOn = (plans: CairnPlanRow[], here: string | undefined) =>
-  plans.filter(r => r.state.slug !== here && (r.ready !== undefined || (isActive(r) && isAsking(r))))
 
 /** `cairn · Build 9/19 tasks · 1 fixing · PR in ~45m–1h45m`; away from a plan, how many are active. */
 export async function statusLine($: EngineInterface, v: CairnView): Promise<string | undefined> {
@@ -149,7 +52,7 @@ export async function statusLine($: EngineInterface, v: CairnView): Promise<stri
  * The plan's title, stage and level over its progress bar and its times, in one Box so a gap never splits them. Inline
  * has no row for the times: the bar's label ends with the time to the pull request.
  */
-export function planHeader(ui: Ui, row: CairnPlanRow, accent: string, bodyColumns: number, nowMs: number, times: Times, running = 0, isInline = false) {
+export function planHeader(ui: Ui, row: CairnPlanRow, accent: string, bodyColumns: number, nowMs: number, times: Pick<CairnView, 'history' | 'readAt'>, running = 0, isInline = false) {
   const { Box, Text } = ui
   const s = row.state
   const tasks = tasksOf(s)
