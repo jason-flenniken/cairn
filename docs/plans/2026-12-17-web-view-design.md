@@ -1,6 +1,6 @@
 # A cairn web view for chat-mode sessions (exploration)
 
-Status: spike, 2026-12-17. Branch `jason-flenniken/web-view-spike`.
+Status: built as 0.56.0 (2026-12-17), branch `jason-flenniken/web-view-spike`. Steps 1–4 below are the exploration; "What 0.56.0 built" at the end is what shipped and where it differs from the spike.
 
 ## Why
 
@@ -97,3 +97,19 @@ Not checked: the page open in a browser beside a Claude Desktop or Orca chat ses
 - Approval in the browser: a separate design first.
 
 Still open: how browser approval would prove a person pressed it (its own design, after v1).
+
+## What 0.56.0 built
+
+Decided after the spike: the server is started by hand (`cairn serve`, `/cairn:web`), never by a hook, because cairn is a public plugin and nothing should start in the background for people who did not ask.
+
+- `cairn serve [<repo path>…] [--port N]`, `serve status`, `serve stop`; `--foreground` is what the background start runs. Code: `web.ts` (data), `web-page.ts` (HTML), `commands/serve.ts` (server and command). The spike file `serve.ts` is gone.
+- Finding a plan's session, done exactly: Claude Code gives every command it runs the session's id (`CLAUDE_CODE_SESSION_ID`, checked to match the session's transcript), so every `cairn` command notes "session X ran cairn in folder Y" under `~/.cairn/web/sessions/`. A plan's session is the one that last ran cairn in its worktree or a task worktree. That covers the orchestrator at the repo root (`cd <worktree> && cairn …`), works in any Claude Code-based client with or without the mod, and needs no hook. The spike's root-transcript pattern match is gone; the newest transcript started in the plan's worktree stays as the fallback. Liveness: the transcript or the note under 2 minutes old. Codex sets no session id, so a Codex plan shows without its session.
+- Opt-in on disk too: nothing is written under `~/.cairn` until `cairn serve` has run once on the machine (it makes `~/.cairn/web/`). After that, session start adds a repo that uses cairn to the list and, while the server runs, tells the session the URL.
+- Only commands that change something note a session. The pane runs `status`, `records`, `linear board` and `milestone status|session|open` for every plan; had those counted, a session that only shows a plan would become its session (the spike's mistake again).
+- The run file is trusted only while it is newer than the last boot and its pid is still a `serve --foreground` process (by `ps`), so a file left by a restart never blocks a start, and `serve stop` never signals an unrelated process.
+- Every CLI test file loads `test/no-auto-gc.ts`, which points `CAIRN_HOME` at a temp folder and drops the session id, so `node --test <file>` from inside a Claude session leaves `~/.cairn` alone too (checked with a scratch `HOME`).
+- Tests (`cli/test/web.test.ts`): nothing written before opt-in; read-only commands don't note; a stale or reused pid is neither the server nor stopped; session notes (id check, 30 s throttle, 14-day pruning), the repo list and id clashes, session start, every page and the JSON, escaping, the localhost/GET/bad-path/unknown guards, the session lookup (note ahead of folder, from the repo root), the change check moving on a subagent write, and `serve`/`serve status` reusing the running server. 
+
+Known limit: each status re-read (about 0.6 s per repo) runs on the server's one thread, so a page can stall briefly while it runs.
+
+Not done here: pages for milestone runs, the Linear board and the changelog (data exists; drawing only), and approval from the browser (its own design).

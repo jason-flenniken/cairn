@@ -17,6 +17,8 @@ import { unsettledSafe, unsettledText } from './settle.ts';
 import { workDirIfUsed } from './brief.ts';
 import { contextLine } from './context.ts';
 import { bashVerdict, pathProtected, WHY } from '../../../hooks/mod/guard-rules.ts';
+import { addRepo, runningServer, webInUse } from '../web.ts';
+import type { Ctx } from '../locate.ts';
 
 interface HookInput {
   cwd?: string;
@@ -132,14 +134,32 @@ function settleLine(ctx: ReturnType<typeof context>): string {
   return text ? `cairn: ${text} /cairn:next checks them.` : '';
 }
 
+/**
+ * Once the web view is in use on this machine, a repo that uses cairn joins its list at session start, so `cairn serve`
+ * shows it without being run in it; while the server runs, the session hears where it is. Never throws: the page is extra.
+ */
+function webLine(ctx: Ctx): string {
+  try {
+    const usesCairn = ctx.plan !== undefined || ['.cairn', '.sdlc', 'docs/cairn', 'docs/sdlc'].some((d) => existsSync(join(ctx.mainRoot, d)));
+    // Nothing is written under ~/.cairn until someone has run `cairn serve` on this machine.
+    if (!usesCairn || !webInUse()) return '';
+    addRepo(ctx.mainRoot);
+    const r = runningServer();
+    return r === undefined ? '' : `cairn web view (every plan, live, read-only): http://localhost:${r.port}/`;
+  } catch {
+    return '';
+  }
+}
+
 export function hookSessionStart(input: HookInput): string {
   exportPath();
   const ctx = context(input.cwd ?? process.cwd());
   const owed = settleLine(ctx);
+  const web = webLine(ctx);
   if (ctx.plan?.dir && existsSync(join(ctx.plan.dir, 'state.json'))) {
     const pc = planCtx(ctx);
     const s = loadState(pc.plan.dir);
-    if (s.stage === 'closed') return startOut('', owed, indexFor(ctx), contextLine(ctx.top));
+    if (s.stage === 'closed') return startOut('', owed, indexFor(ctx), contextLine(ctx.top), web);
     const lines = [`cairn: ${summary(s)}`, `Next: ${nextFor(s).text} The user runs /cairn:next to continue.`, ...warnings(pc, s).map((w) => `Warning: ${w}`)];
     const queued = pendingCount(s);
     if (queued) lines.push(`${queued} Linear update${queued === 1 ? '' : 's'} waiting to be sent; /cairn:next sends them first.`);
@@ -149,14 +169,14 @@ export function hookSessionStart(input: HookInput): string {
       const sl = findTask(s, ctx.task);
       if (sl) lines.push(`This worktree is task "${sl.name}". Touch only: ${sl.scope.join(', ')}. Never edit ${DOCS_DIRS.find((d) => planRelOf(pc.plan).startsWith(`${d}/`)) ?? DOCS_DIR}/.`);
     }
-    return startOut(lines.join('\n'), owed, indexFor(ctx), contextLine(ctx.top));
+    return startOut(lines.join('\n'), owed, indexFor(ctx), contextLine(ctx.top), web);
   }
   const active = listPlans(ctx).filter((r) => r.state.stage !== 'closed');
   if (!active.length) {
     const legacy = legacyLayout(ctx.mainRoot);
-    return startOut(legacy.length ? `cairn: this repo still uses ${legacy.join(' and ')}; run \`cairn migrate\` on main to move them.` : '', owed, indexFor(ctx), contextLine(ctx.top));
+    return startOut(legacy.length ? `cairn: this repo still uses ${legacy.join(' and ')}; run \`cairn migrate\` on main to move them.` : '', owed, indexFor(ctx), contextLine(ctx.top), web);
   }
-  return startOut([`cairn: ${active.length} active plan(s) in this repo:`, ...active.map((r) => `- ${summary(r.state)}`), 'The user can resume one with /cairn:resume <slug> or start another with /cairn:new.'].join('\n'), owed, indexFor(ctx), contextLine(ctx.top));
+  return startOut([`cairn: ${active.length} active plan(s) in this repo:`, ...active.map((r) => `- ${summary(r.state)}`), 'The user can resume one with /cairn:resume <slug> or start another with /cairn:new.'].join('\n'), owed, indexFor(ctx), contextLine(ctx.top), web);
 }
 
 /** A reply that says it is about to do the next step: "Next: I'm reading…", "Starting it now", "I'll begin the interview". */

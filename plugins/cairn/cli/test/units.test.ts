@@ -1,3 +1,4 @@
+import './no-auto-gc.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { globToRegex, matchesAny, scopesOverlap } from '../src/glob.ts';
