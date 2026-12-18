@@ -145,6 +145,7 @@ When you're unsure what to do, run **`/cairn:next`**. It does the one correct ne
 | `/cairn:board <project or KEY>` | Shows how a Linear project is moving across plans: done, in a plan, ready, blocked. |
 | `/cairn:milestone "<milestone>"` | Builds a whole Linear milestone as one run: one brief to approve, a plan per epic landing on a milestone branch, one pull request at the end. |
 | `/cairn:init` | Sets a repo up for cairn or refreshes that setup: the commands it runs, a short verified project context block in `CLAUDE.md`, and a starting `REVIEW.md`. See [Project memory](#project-memory). |
+| `/cairn:web [stop]` | Opens the web view: every plan on this machine in a browser page, live and read-only. For sessions without the pane, such as a chat client. See [The web view](#the-web-view). |
 | `/cairn:suggestions` | Lists recommended follow-ups from every plan. Turn one into a fix, add it to the current plan, or dismiss it. |
 | `/cairn:direction` | An on-demand on-track check: compares the code to the PRD and reports green, yellow, or red per requirement. |
 | `/cairn:product` | Writes the whole-app product PRD (`docs/cairn/product/`) that every plan inherits. |
@@ -395,6 +396,17 @@ Along the bottom of every tab:
 | `/cairn-resume-mod [plan]` | Resume a paused plan, here or after `/clear` |
 
 With no plan running, the pane still shows the agent cards and how to start a plan. The status line under the prompt carries a one-line version.
+
+## The web view
+
+The pane exists only in a Claude Code terminal. A session held in Claude Desktop's chat, Orca's chat view or another client gets the same picture from the web view: `/cairn:web` (or `cairn serve` in a terminal) starts one small page server for the whole machine and prints its address, `http://localhost:4747/` by default.
+
+- **Every plan, every repo.** What waits on you comes first, then each repo's active plans with their stage, progress, pull request and time estimate. Open a plan to see its tasks, its session and the agents working, with their current step, run time and cost.
+- **Live.** The page updates within about two seconds of a change and its clocks tick, so it can sit beside the chat.
+- **Read-only, on this machine only.** It answers only `localhost` and changes nothing. Approve in the chat, or with `cairn approve prd --human`.
+- **Which repos.** Once you have run it, session start adds each repo that uses cairn; `cairn serve <path>` adds another. Until you run it, cairn writes nothing to `~/.cairn`. It runs until `cairn serve stop` (or `/cairn:web stop`) or a restart; `cairn serve status` says where it is.
+
+A plan's session is the one that last ran a cairn command inside the plan, found from the session id Claude Code gives every command it runs. A Codex session shows the plan but not its session.
 
 ## Recommended follow-ups
 

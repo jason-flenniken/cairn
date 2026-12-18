@@ -313,8 +313,8 @@ var require_directives = __commonJS({
               if (parts.length < 2)
                 return false;
             }
-            const [handle, prefix] = parts;
-            this.tags[handle] = prefix;
+            const [handle2, prefix] = parts;
+            this.tags[handle2] = prefix;
             return true;
           }
           case "%YAML": {
@@ -361,10 +361,10 @@ var require_directives = __commonJS({
             onError("Verbatim tags must end with a >");
           return verbatim;
         }
-        const [, handle, suffix] = source.match(/^(.*!)([^!]*)$/s);
+        const [, handle2, suffix] = source.match(/^(.*!)([^!]*)$/s);
         if (!suffix)
           onError(`The ${source} tag has no suffix`);
-        const prefix = this.tags[handle];
+        const prefix = this.tags[handle2];
         if (prefix) {
           try {
             return prefix + decodeURIComponent(suffix);
@@ -373,7 +373,7 @@ var require_directives = __commonJS({
             return null;
           }
         }
-        if (handle === "!")
+        if (handle2 === "!")
           return source;
         onError(`Could not resolve tag: ${source}`);
         return null;
@@ -383,9 +383,9 @@ var require_directives = __commonJS({
        * taking into account current tag prefixes and defaults.
        */
       tagString(tag) {
-        for (const [handle, prefix] of Object.entries(this.tags)) {
+        for (const [handle2, prefix] of Object.entries(this.tags)) {
           if (tag.startsWith(prefix))
-            return handle + escapeTagName(tag.substring(prefix.length));
+            return handle2 + escapeTagName(tag.substring(prefix.length));
         }
         return tag[0] === "!" ? tag : `!<${tag}>`;
       }
@@ -402,11 +402,11 @@ var require_directives = __commonJS({
           tagNames = Object.keys(tags);
         } else
           tagNames = [];
-        for (const [handle, prefix] of tagEntries) {
-          if (handle === "!!" && prefix === "tag:yaml.org,2002:")
+        for (const [handle2, prefix] of tagEntries) {
+          if (handle2 === "!!" && prefix === "tag:yaml.org,2002:")
             continue;
           if (!doc || tagNames.some((tn) => tn.startsWith(prefix)))
-            lines.push(`%TAG ${handle} ${prefix}`);
+            lines.push(`%TAG ${handle2} ${prefix}`);
         }
         return lines.join("\n");
       }
@@ -3769,7 +3769,7 @@ ${pointer}
 var require_resolve_props = __commonJS({
   "node_modules/yaml/dist/compose/resolve-props.js"(exports) {
     "use strict";
-    function resolveProps(tokens, { flow, indicator, next: next2, offset, onError, parentIndent, startOnNewline }) {
+    function resolveProps(tokens2, { flow, indicator, next: next2, offset, onError, parentIndent, startOnNewline }) {
       let spaceBefore = false;
       let atNewline = startOnNewline;
       let hasSpace = startOnNewline;
@@ -3784,7 +3784,7 @@ var require_resolve_props = __commonJS({
       let comma = null;
       let found = null;
       let start3 = null;
-      for (const token of tokens) {
+      for (const token of tokens2) {
         if (reqSpace) {
           if (token.type !== "space" && token.type !== "newline" && token.type !== "comma")
             onError(token.offset, "MISSING_CHAR", "Tags and anchors must be separated from the next token by white space");
@@ -3875,7 +3875,7 @@ var require_resolve_props = __commonJS({
             hasSpace = false;
         }
       }
-      const last = tokens[tokens.length - 1];
+      const last = tokens2[tokens2.length - 1];
       const end = last ? last.offset + last.source.length : offset;
       if (reqSpace && next2 && next2.type !== "space" && next2.type !== "newline" && next2.type !== "comma" && (next2.type !== "scalar" || next2.source !== "")) {
         onError(next2.offset, "MISSING_CHAR", "Tags and anchors must be separated from the next token by white space");
@@ -5215,8 +5215,8 @@ ${cb}` : comment;
        * @param forceDoc - If the stream contains no document, still emit a final document including any comments and directives that would be applied to a subsequent document.
        * @param endOffset - Should be set if `forceDoc` is also set, to set the document range end and to indicate errors correctly.
        */
-      *compose(tokens, forceDoc = false, endOffset = -1) {
-        for (const token of tokens)
+      *compose(tokens2, forceDoc = false, endOffset = -1) {
+        for (const token of tokens2)
           yield* this.next(token);
         yield* this.end(forceDoc, endOffset);
       }
@@ -6345,15 +6345,15 @@ var require_parser = __commonJS({
     var node_process = __require("process");
     var cst = require_cst();
     var lexer = require_lexer();
-    function includesToken(list4, type) {
-      for (let i = 0; i < list4.length; ++i)
-        if (list4[i].type === type)
+    function includesToken(list5, type) {
+      for (let i = 0; i < list5.length; ++i)
+        if (list5[i].type === type)
           return true;
       return false;
     }
-    function findNonEmptyIndex(list4) {
-      for (let i = 0; i < list4.length; ++i) {
-        switch (list4[i].type) {
+    function findNonEmptyIndex(list5) {
+      for (let i = 0; i < list5.length; ++i) {
+        switch (list5[i].type) {
           case "space":
           case "comment":
           case "newline":
@@ -7362,8 +7362,8 @@ var require_dist = __commonJS({
 });
 
 // plugins/cairn/cli/src/main.ts
-import { readFileSync as readFileSync12 } from "node:fs";
-import { resolve as resolve4 } from "node:path";
+import { readFileSync as readFileSync13 } from "node:fs";
+import { resolve as resolve5 } from "node:path";
 
 // plugins/cairn/cli/src/locate.ts
 import { existsSync as existsSync2, readdirSync, readFileSync as readFileSync3 } from "node:fs";
@@ -7522,14 +7522,14 @@ function gitOk(args, cwd) {
 }
 function worktrees(cwd) {
   const out = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd, encoding: "utf8" });
-  const list4 = [];
+  const list5 = [];
   for (const block2 of out.split("\n\n")) {
     const path = block2.match(/^worktree (.+)$/m)?.[1];
     if (!path) continue;
     const branch = block2.match(/^branch refs\/heads\/(.+)$/m)?.[1];
-    list4.push({ path, branch });
+    list5.push({ path, branch });
   }
-  return list4;
+  return list5;
 }
 var currentBranch = (cwd) => git(["rev-parse", "--abbrev-ref", "HEAD"], cwd);
 var topLevel = (cwd) => git(["rev-parse", "--show-toplevel"], cwd);
@@ -7615,7 +7615,7 @@ function mergeState(cwd, branch, base3, planRel2) {
 }
 var prCacheFile = (mainRoot) => join2(commonDir(mainRoot), "cairn-pr-state.json");
 var PR_CACHE_TTL_MS = 6e4;
-var prUrl = (url) => url && /^https:\/\/[^\s/]+\/[^\s/]+\/[^\s/]+\/pull\/\d+$/.test(url) ? url : void 0;
+var prUrl = (url2) => url2 && /^https:\/\/[^\s/]+\/[^\s/]+\/[^\s/]+\/pull\/\d+$/.test(url2) ? url2 : void 0;
 var prKey = (pr) => prUrl(pr.url) ?? pr.branch;
 function readPrCache(file) {
   try {
@@ -8872,7 +8872,7 @@ function linearConfig(cfg) {
   return l;
 }
 var isDone = (i) => !!i?.stateType && LINEAR_DONE_TYPES.includes(i.stateType);
-var workspaceOf = (url) => url?.match(/^https:\/\/linear\.app\/([^/\s]+)\//)?.[1]?.toLowerCase();
+var workspaceOf = (url2) => url2?.match(/^https:\/\/linear\.app\/([^/\s]+)\//)?.[1]?.toLowerCase();
 function requireWorkspace(cfg, stored, actual) {
   const got = actual.toLowerCase();
   const want = cfg?.workspace?.toLowerCase();
@@ -9135,9 +9135,9 @@ function issueRequirements(prdMd, keys) {
     for (const m of line.matchAll(TAG))
       for (const k of m[1].split(",").map((x) => x.trim()))
         if (wanted.has(k)) {
-          const list4 = out.get(k) ?? [];
-          if (!list4.includes(fr)) list4.push(fr);
-          out.set(k, list4);
+          const list5 = out.get(k) ?? [];
+          if (!list5.includes(fr)) list5.push(fr);
+          out.set(k, list5);
         }
   }
   return out;
@@ -9174,9 +9174,9 @@ function outsideBlockers(l, taken = takenIssues(l)) {
       if (!inPlan.has(b) && !isDone(byKey.get(b)) && !out.some((x) => x.key === i.key && x.blocker === b)) out.push({ key: i.key, blocker: b });
   return out;
 }
-function blockersText(list4, note = () => "") {
+function blockersText(list5, note = () => "") {
   const by = /* @__PURE__ */ new Map();
-  for (const x of list4) by.set(x.blocker, [...by.get(x.blocker) ?? [], x.key]);
+  for (const x of list5) by.set(x.blocker, [...by.get(x.blocker) ?? [], x.key]);
   return [...by].map(([b, ks]) => `${b}${note(b)} (blocks ${ks.join(", ")})`).join("; ");
 }
 function prdLinearProblems(l, prdMd) {
@@ -9829,12 +9829,12 @@ function ticketsOf2(s) {
     for (let p = i.parent; p && byKey.has(p) && d < 50; p = byKey.get(p).parent) d++;
     return d;
   };
-  const { url } = prRefOf(s);
+  const { url: url2 } = prRefOf(s);
   return {
     slug: s.slug,
     title: s.title,
     branch: s.branch,
-    ...url ? { pr: url } : {},
+    ...url2 ? { pr: url2 } : {},
     at: s.pullRequest?.at ?? s.updated,
     built: leaves.filter(done).map(ticket),
     unbuilt: leaves.filter((i) => !done(i)).map(ticket),
@@ -9909,10 +9909,10 @@ function unsettledSafe(ctx, look = "recent", slug) {
 }
 var n = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 var SAID = { merged: "merged", closed: "closed without merging", reopened: "reopened" };
-function unsettledText(list4) {
-  if (!list4.length) return void 0;
-  if (list4.length === 1) return `${list4[0].plan.title}'s pull request was ${SAID[list4[0].outcome]}, and its Linear tickets have not been checked since.`;
-  return `${list4.length} plans' pull requests merged or closed, and their Linear tickets have not been checked since.`;
+function unsettledText(list5) {
+  if (!list5.length) return void 0;
+  if (list5.length === 1) return `${list5[0].plan.title}'s pull request was ${SAID[list5[0].outcome]}, and its Linear tickets have not been checked since.`;
+  return `${list5.length} plans' pull requests merged or closed, and their Linear tickets have not been checked since.`;
 }
 function busyTickets(ctx) {
   const holders = [];
@@ -9986,9 +9986,9 @@ function settle(ctx, arg, opts) {
   const slug = arg ?? ctx.plan?.slug;
   const cfg = linearConfig(loadConfig(ctx.plan?.worktree, ctx.top, ctx.mainRoot));
   if (!cfg) return { message: "Linear is not set up for this repo, so there are no tickets to check.", data: { plans: [], read: { issues: [], epics: [] } } };
-  const list4 = unsettled(ctx, opts.read ? "recent" : "fresh", slug);
-  if (!opts.read) return listing(opts.all ? list4 : list4.slice(0, AT_ONCE), slug, opts.all ? 0 : Math.max(0, list4.length - AT_ONCE));
-  if (!list4.length) return { message: "Nothing left to check.", data: { plans: [], moves: [] } };
+  const list5 = unsettled(ctx, opts.read ? "recent" : "fresh", slug);
+  if (!opts.read) return listing(opts.all ? list5 : list5.slice(0, AT_ONCE), slug, opts.all ? 0 : Math.max(0, list5.length - AT_ONCE));
+  if (!list5.length) return { message: "Nothing left to check.", data: { plans: [], moves: [] } };
   const raw = parseJson(inputText(ctx, opts), "the tickets read from Linear");
   const { missing: gone = [], ...doc } = raw;
   if (!Array.isArray(gone) || gone.some((k) => typeof k !== "string")) throw new CliError("missing must be a list of ticket keys");
@@ -10000,9 +10000,9 @@ function settle(ctx, arg, opts) {
   const read = new Map([...known, ...issues].map((i) => [i.key, i]));
   const spaces = new Set(none ? [String(opts.workspace)] : issues.map((i) => workspaceOf(i.url)));
   if (spaces.has(void 0)) throw new Refusal("every ticket read needs its url: it shows which Linear workspace it is in", ['read them with get_issue or list_issues and pass each "url"']);
-  const stored = list4.flatMap(({ plan: plan2 }) => [...plan2.built, ...plan2.unbuilt, ...plan2.epics].filter((t) => read.has(t.key) || missing.has(t.key)).map((t) => t.url));
+  const stored = list5.flatMap(({ plan: plan2 }) => [...plan2.built, ...plan2.unbuilt, ...plan2.epics].filter((t) => read.has(t.key) || missing.has(t.key)).map((t) => t.url));
   for (const w of spaces) requireWorkspace(cfg, stored, w);
-  const about = list4.filter(({ plan: plan2 }) => [...plan2.built, ...plan2.unbuilt, ...plan2.epics].some((t) => read.has(t.key) || missing.has(t.key)));
+  const about = list5.filter(({ plan: plan2 }) => [...plan2.built, ...plan2.unbuilt, ...plan2.epics].some((t) => read.has(t.key) || missing.has(t.key)));
   if (!about.length) return { message: "None of these tickets belongs to a plan that still needs checking.", data: { plans: [], moves: [] } };
   const ledger = readLedger(ctx);
   const busy = busyTickets(ctx);
@@ -10049,18 +10049,18 @@ function settle(ctx, arg, opts) {
     data: { plans: done.map((d) => ({ slug: d.plan.slug, title: d.plan.title, outcome: d.outcome, settled: d.settled, exceptions: d.exceptions, unread: d.unread })), moves }
   };
 }
-function listing(list4, slug, more) {
-  if (!list4.length) return { message: slug ? `${slug}: nothing to check. Its pull request is still open, or its tickets were checked already.` : "Every merged or closed plan has had its tickets checked.", data: { plans: [], read: { issues: [], epics: [] } } };
-  const epics = [...new Set(list4.flatMap((u) => u.plan.epics.map((e) => e.key)))];
-  const issues = [...new Set(list4.flatMap((u) => [...[...u.plan.built, ...u.plan.unbuilt].map((t) => t.key), ...u.plan.epics.flatMap((e) => e.kids)]))].filter((k) => !epics.includes(k));
+function listing(list5, slug, more) {
+  if (!list5.length) return { message: slug ? `${slug}: nothing to check. Its pull request is still open, or its tickets were checked already.` : "Every merged or closed plan has had its tickets checked.", data: { plans: [], read: { issues: [], epics: [] } } };
+  const epics = [...new Set(list5.flatMap((u) => u.plan.epics.map((e) => e.key)))];
+  const issues = [...new Set(list5.flatMap((u) => [...[...u.plan.built, ...u.plan.unbuilt].map((t) => t.key), ...u.plan.epics.flatMap((e) => e.kids)]))].filter((k) => !epics.includes(k));
   return {
     message: [
-      `${n(list4.length, "plan")} to check in Linear:`,
-      ...list4.map((u) => `  ${u.plan.title} (${u.plan.slug}): ${SAID[u.outcome]}. Tickets: ${keysText([...u.plan.built, ...u.plan.unbuilt]) || "none"}${u.plan.epics.length ? `; epics: ${keysText(u.plan.epics)}` : ""}`),
+      `${n(list5.length, "plan")} to check in Linear:`,
+      ...list5.map((u) => `  ${u.plan.title} (${u.plan.slug}): ${SAID[u.outcome]}. Tickets: ${keysText([...u.plan.built, ...u.plan.unbuilt]) || "none"}${u.plan.epics.length ? `; epics: ${keysText(u.plan.epics)}` : ""}`),
       ...more ? [`${n(more, "older plan")} after these: run this again once these are checked.`] : [],
       `Read them from Linear (each epic with all its sub-issues), then pipe them to: cairn linear settle${slug ? ` ${slug}` : ""} --read`
     ].join("\n"),
-    data: { plans: list4.map((u) => ({ slug: u.plan.slug, title: u.plan.title, outcome: u.outcome, pr: u.plan.pr ?? null })), more, read: { issues, epics } }
+    data: { plans: list5.map((u) => ({ slug: u.plan.slug, title: u.plan.title, outcome: u.outcome, pr: u.plan.pr ?? null })), more, read: { issues, epics } }
   };
 }
 
@@ -10170,8 +10170,8 @@ function shapeOf(issues, known = [], milestone) {
   const order = new Map(issues.map((i, n2) => [i.key, n2]));
   const scoped = issues.filter((i) => !parents.has(i.key) && !isDone(i) && (milestone === void 0 || i.milestone === milestone));
   const inScope = new Set(scoped.map((i) => i.key));
-  const measure = (list4) => {
-    const byKey = new Map([...known, ...list4].map((i) => [i.key, i]));
+  const measure = (list5) => {
+    const byKey = new Map([...known, ...list5].map((i) => [i.key, i]));
     const top = (k) => {
       let cur = k;
       for (let p = byKey.get(cur)?.parent, n2 = 0; p && parents.has(p) && n2 < 50; p = byKey.get(cur)?.parent, n2++) cur = p;
@@ -10527,7 +10527,7 @@ function pending(ctx, opts = {}) {
       ]);
     requireWorkspace(linearConfig(pc.cfg), [...link2.issues, ...link2.known].map((i) => i.url), opts.workspace);
   }
-  const list4 = opts.claim ? mutate(pc, void 0, (x) => {
+  const list5 = opts.claim ? mutate(pc, void 0, (x) => {
     const at = Date.now();
     const mine = unsent(linkOf(x)).filter((w) => !w.needsApproval && !claimedNow(w, at));
     for (const w of mine) {
@@ -10536,8 +10536,8 @@ function pending(ctx, opts = {}) {
     }
     return mine;
   }) : unsent(linkOf(s));
-  const lines = list4.length ? [`${list4.length} Linear update${list4.length === 1 ? "" : "s"} to send${opts.claim ? " (claimed for 10 minutes)" : ""}:`, ...list4.map((w) => `  ${w.id} ${WRITE_TOOL[w.kind]} ${w.target}${w.needsApproval ? " (ask the user first)" : ""}${w.held ? ` (held: ${w.held.note})` : ""}${w.retry ? " (retry: check Linear for it first)" : ""}: ${w.why}`)] : ["Nothing to send to Linear."];
-  return { message: lines.join("\n"), data: { pending: list4.map((w) => ({ ...w, tool: WRITE_TOOL[w.kind] })), ...probe ? { probe } : {} } };
+  const lines = list5.length ? [`${list5.length} Linear update${list5.length === 1 ? "" : "s"} to send${opts.claim ? " (claimed for 10 minutes)" : ""}:`, ...list5.map((w) => `  ${w.id} ${WRITE_TOOL[w.kind]} ${w.target}${w.needsApproval ? " (ask the user first)" : ""}${w.held ? ` (held: ${w.held.note})` : ""}${w.retry ? " (retry: check Linear for it first)" : ""}: ${w.why}`)] : ["Nothing to send to Linear."];
+  return { message: lines.join("\n"), data: { pending: list5.map((w) => ({ ...w, tool: WRITE_TOOL[w.kind] })), ...probe ? { probe } : {} } };
 }
 function closingKeys(pc, s) {
   const l = s.linear;
@@ -11166,7 +11166,7 @@ function parseProofs(md, prdMd, planMd, worktree, alone = false) {
   if (!Array.isArray(raw)) return { warnings: [], list: [], notProvable: [], problems: ["cairn-proofs needs a `proofs:` list"] };
   const reqs = new Set(prdIds(prdMd));
   const seen = /* @__PURE__ */ new Set();
-  const list4 = [];
+  const list5 = [];
   const warnings2 = [];
   raw.forEach((r, i) => {
     const id = String(r?.id ?? "");
@@ -11194,7 +11194,7 @@ function parseProofs(md, prdMd, planMd, worktree, alone = false) {
     if (timeout !== void 0 && !(typeof timeout === "number" && timeout > 0)) problems.push(`${where}: \`timeout\` must be a number of minutes, like 5`);
     if (run3 && files?.length && !files.some((f) => run3.includes(f) || run3.includes(f.split("/").pop())))
       warnings2.push(`${where}: \`run\` names none of its files (${files.join(", ")}). A filter by a bare word can match other files, or the worktree's own path: run the file by its path`);
-    list4.push({
+    list5.push({
       id,
       covers: covers ?? [],
       run: run3,
@@ -11211,23 +11211,23 @@ function parseProofs(md, prdMd, planMd, worktree, alone = false) {
     if (!m[2].trim() || /^<.*>$/.test(m[2].trim())) problems.push(`${m[1]} is listed as not provable with no reason`);
     else notProvable.push({ id: m[1], reason: m[2].trim() });
   }
-  const covered = /* @__PURE__ */ new Set([...list4.flatMap((p) => p.covers), ...notProvable.map((n2) => n2.id)]);
+  const covered = /* @__PURE__ */ new Set([...list5.flatMap((p) => p.covers), ...notProvable.map((n2) => n2.id)]);
   const deferred = new Set(ids(sections(planMd).get("deferred requirements")));
   const open = [...reqs].filter((r) => !covered.has(r) && !deferred.has(r));
   if (open.length) (alone ? warnings2 : problems).push(`no proof covers ${open.join(", ")}: add a proof, or list it under ## Not provable with a reason`);
-  for (const p of list4)
+  for (const p of list5)
     if (p.covers.length && p.expect !== "pass" && p.covers.every((c) => deferred.has(c)))
       problems.push(`proof "${p.id}" covers only ${p.covers.join(", ")}, which plan.md defers: drop the proof, or build the requirement`);
-  return { warnings: warnings2, list: list4, notProvable, problems, ...server === "shared" ? { sharedServer: true } : {} };
+  return { warnings: warnings2, list: list5, notProvable, problems, ...server === "shared" ? { sharedServer: true } : {} };
 }
 function mergeProofs(prev, next2, hash) {
   const old = new Map((prev?.list ?? []).map((p) => [p.id, p]));
-  const list4 = next2.list.map((p) => {
+  const list5 = next2.list.map((p) => {
     const o = old.get(p.id);
     return o ? { ...p, ...o.lock ? { lock: o.lock } : {}, ...o.seenRed ? { seenRed: o.seenRed } : {}, ...o.last ? { last: o.last } : {}, ...o.added ? { added: o.added } : {}, ...o.retired ? { retired: o.retired } : {} } : p;
   });
-  for (const o of prev?.list ?? []) if (o.added && !list4.some((p) => p.id === o.id)) list4.push(o);
-  return { ...prev?.required ? { required: true } : {}, hash, list: list4, notProvable: next2.notProvable, ...next2.sharedServer ? { sharedServer: true } : {} };
+  for (const o of prev?.list ?? []) if (o.added && !list5.some((p) => p.id === o.id)) list5.push(o);
+  return { ...prev?.required ? { required: true } : {}, hash, list: list5, notProvable: next2.notProvable, ...next2.sharedServer ? { sharedServer: true } : {} };
 }
 function filesHash(worktree, files) {
   const h = createHash3("sha256");
@@ -11242,7 +11242,7 @@ function filesHash(worktree, files) {
 var proofsRequired = (s) => !!s.endProofs?.required && s.track === "feature";
 var proofsActive = (s) => proofsRequired(s) || !!s.endProofs?.list.length;
 var lockedFiles = (ep) => [...new Set((ep?.list ?? []).filter((p) => p.lock).flatMap((p) => p.files))];
-var replacementOf = (list4, id) => list4.find((p) => p.added?.corrects === id && !p.retired);
+var replacementOf = (list5, id) => list5.find((p) => p.added?.corrects === id && !p.retired);
 var tasksFor = (p, tasks) => tasks.filter((t) => t.covers.some((c) => p.covers.includes(c)));
 var isDue = (p, tasks) => tasksFor(p, tasks).every((t) => t.status === "done");
 function proofsOfTask(ep, t, tasks) {
@@ -11481,9 +11481,9 @@ function recordTestRun(pc, t, task) {
   }
   t.log = testLog(pc, t.output ?? "");
   t.failing = failingLines(t.output ?? "");
-  const { log: logFile, failing } = t;
+  const { log: logFile2, failing } = t;
   mutate(pc, void 0, (s) => {
-    s.lastRed = { at: now(), log: logFile, failing, ...task ? { task } : {} };
+    s.lastRed = { at: now(), log: logFile2, failing, ...task ? { task } : {} };
   });
   return t;
 }
@@ -11631,8 +11631,8 @@ function cmdReview(ctx, action, target, path) {
   const must = findings.filter((f) => (f.label === "Critical" || f.label === "Required") && !f.preExisting);
   const ride = findings.filter((f) => f.label !== "FYI" && !must.includes(f));
   const stillOpen = parsePrior(md).filter((p) => p.open);
-  const said = md.match(/^\s*[*_]*Verdict[*_]*\s*:[*_]*\s*(PASS|FIX)/im)?.[1]?.toUpperCase();
-  if (said === "FIX" && !must.length && !stillOpen.length)
+  const said2 = md.match(/^\s*[*_]*Verdict[*_]*\s*:[*_]*\s*(PASS|FIX)/im)?.[1]?.toUpperCase();
+  if (said2 === "FIX" && !must.length && !stillOpen.length)
     throw new Refusal(`the report at ${path} says FIX but has no Critical or Required finding line to record`, ['the reviewer lists each blocking finding as "N. Critical|Required | <area> | <class> | path:line | problem | proposed fix"']);
   const security = isSecurityReport(path);
   const from = security ? "security-review" : target === "branch" ? "branch-review" : "task-review";
@@ -11801,8 +11801,8 @@ function restack(pc) {
   return landed ? `moved onto ${target} after ${st.slug} merged` : `merged ${behind} new commit${behind === 1 ? "" : "s"} from ${st.slug}`;
 }
 function prBase(cwd, s) {
-  const { url, branch } = prRefOf(s);
-  const what = prUrl(url) ?? (safeRef(cwd, branch) ? branch : void 0);
+  const { url: url2, branch } = prRefOf(s);
+  const what = prUrl(url2) ?? (safeRef(cwd, branch) ? branch : void 0);
   if (!what) return void 0;
   const gh3 = (args) => spawnSync3("gh", args, { cwd, encoding: "utf8", timeout: 2e4, env: { ...process.env, GH_PROMPT_DISABLED: "1" } });
   const r = gh3(["pr", "view", what, "--json", "baseRefName", "-q", ".baseRefName"]);
@@ -11869,10 +11869,10 @@ function cmdMergeCheck(ctx, _opts) {
     log(s, "merge checked", `${merged2 ? `${target} merged` : `up to date with ${target}`}${tests ? ", tests pass" : ""}`);
   });
   const head = git(["rev-parse", "HEAD"], wt);
-  const said = merged2 ? `${target} had moved ${merged2.behind} commit${merged2.behind === 1 ? "" : "s"}: merged it in cleanly.` : `Up to date with ${target}.`;
+  const said2 = merged2 ? `${target} had moved ${merged2.behind} commit${merged2.behind === 1 ? "" : "s"}: merged it in cleanly.` : `Up to date with ${target}.`;
   const testSaid = tests ? ` The tests pass (${tests.tail}).` : !untested ? " Tests passed on this code at the last check." : "";
   return {
-    message: [`${said}${testSaid}`, ...notes, `Checked ${head}. Push the plan branch, then merge with: gh pr merge <PR> --merge --match-head-commit ${head}`].join("\n"),
+    message: [`${said2}${testSaid}`, ...notes, `Checked ${head}. Push the plan branch, then merge with: gh pr merge <PR> --merge --match-head-commit ${head}`].join("\n"),
     data: { head, base: baseRef, merged: !!merged2, behind: merged2?.behind ?? 0, tests: tests ? tests.tail : null, notes }
   };
 }
@@ -12373,9 +12373,9 @@ function parseBuilt(yaml, items, undone) {
     else if (built.by.has(it.n)) r.problems.push(`${it.n} (${it.title}) is judged twice`);
     else built.by.set(it.n, outcome);
   };
-  const list4 = doc.built ?? [];
-  if (!Array.isArray(list4)) r.problems.push(`${file}: \`built\` must be a list of numbers, like [1, 2, 5]`);
-  else list4.forEach((n2) => judge2(n2, "`built`", { as: "built" }));
+  const list5 = doc.built ?? [];
+  if (!Array.isArray(list5)) r.problems.push(`${file}: \`built\` must be a list of numbers, like [1, 2, 5]`);
+  else list5.forEach((n2) => judge2(n2, "`built`", { as: "built" }));
   r.list(doc, "changed", file).forEach((c, i) => {
     const at = `changed #${i + 1}`;
     r.keys(c, ["n", "now", "why"], at);
@@ -12583,7 +12583,7 @@ function pageParts(by) {
       const it = item(title, b.label, b.covers, [b.note, b.detail].filter(Boolean).join(". "), b.mark, expect && (!!b.mark || b.covers.length > 0));
       const told = by?.get(it.n);
       const was = told?.as === "built" && !items[it.n - 1].expect ? void 0 : told;
-      const said2 = was ? { built: "built", changed: "built differently", missing: "not built" }[was.as] : "";
+      const said3 = was ? { built: "built", changed: "built differently", missing: "not built" }[was.as] : "";
       about.push({ n: it.n, box: b });
       const [x, y, w] = [at.x(b), at.y(b), at.w(b)];
       const shape2 = b.question ? `<polygon class="box" points="${x + 18},${y} ${x + w - 18},${y} ${x + w},${y + BOX_H / 2} ${x + w - 18},${y + BOX_H} ${x + 18},${y + BOX_H} ${x},${y + BOX_H / 2}"/>` : `<rect class="box" x="${x}" y="${y}" width="${w}" height="${BOX_H}" rx="5"/>`;
@@ -12592,10 +12592,10 @@ function pageParts(by) {
       const top = y + (BOX_H - height) / 2 + 13;
       const text = rows2.map((r, i) => `<text class="t" x="${x + w / 2}" y="${top + i * 17}" text-anchor="middle">${esc(r)}</text>`).join("");
       const note = b.note ? `<text class="s" x="${x + w / 2}" y="${top + rows2.length * 17 - 1}" text-anchor="middle">${esc(b.note)}</text>` : "";
-      return `<g class="press${b.mark ? ` ${b.mark}` : ""}${was ? ` was-${was.as}` : ""}" aria-label="${esc([`${it.n}`, b.label, b.note, b.mark ? MARK_LABEL[b.mark] : "", said2].filter(Boolean).join(", "))}" ${it.attrs}>${shape2}<text class="i" x="${x + (b.question ? 20 : 6)}" y="${y + 12}">${it.n}</text>${said2 ? `<text class="w" x="${x + w - (b.question ? 20 : 6)}" y="${y + 12}" text-anchor="end">${said2}</text>` : ""}${text}${note}</g>`;
+      return `<g class="press${b.mark ? ` ${b.mark}` : ""}${was ? ` was-${was.as}` : ""}" aria-label="${esc([`${it.n}`, b.label, b.note, b.mark ? MARK_LABEL[b.mark] : "", said3].filter(Boolean).join(", "))}" ${it.attrs}>${shape2}<text class="i" x="${x + (b.question ? 20 : 6)}" y="${y + 12}">${it.n}</text>${said3 ? `<text class="w" x="${x + w - (b.question ? 20 : 6)}" y="${y + 12}" text-anchor="end">${said3}</text>` : ""}${text}${note}</g>`;
     }).join("");
-    const said = explain ? about.filter(({ box }) => box.detail) : [];
-    const list4 = said.length ? `<details><summary>What each box does</summary><dl class="about">${said.map(({ n: n2, box }) => `<div><dt class="num">${n2}</dt><dd><b>${esc(box.label)}.</b> ${esc(box.detail)}</dd></div>`).join("")}</dl></details>` : "";
+    const said2 = explain ? about.filter(({ box }) => box.detail) : [];
+    const list5 = said2.length ? `<details><summary>What each box does</summary><dl class="about">${said2.map(({ n: n2, box }) => `<div><dt class="num">${n2}</dt><dd><b>${esc(box.label)}.</b> ${esc(box.detail)}</dd></div>`).join("")}</dl></details>` : "";
     const name = (id2) => g.boxes.find((b) => b.id === id2)?.label ?? id2;
     const gone = g.arrows.filter((a) => a.removed).map((a) => {
       const it = item(title, `${REMOVED}${name(a.from)} to ${name(a.to)}${a.label ? `, ${a.label}` : ""}`, [], "", void 0, expect);
@@ -12603,7 +12603,7 @@ function pageParts(by) {
     });
     const goneList = gone.length ? `<ul class="list in-sheet">${gone.join("")}</ul>` : "";
     const width = Math.round(at.width);
-    return `<figure><svg viewBox="0 0 ${width} ${Math.round(at.height)}" style="width:100%;max-width:${width}px;min-width:${Math.round(Math.min(width, Math.max(300, width * 0.78)))}px" role="group" aria-label="${esc(title)}"><defs>${marker("a", "soft")}${marker("gone", "gone")}</defs>${lines}${labels}${boxes}</svg></figure>${goneList}${list4}`;
+    return `<figure><svg viewBox="0 0 ${width} ${Math.round(at.height)}" style="width:100%;max-width:${width}px;min-width:${Math.round(Math.min(width, Math.max(300, width * 0.78)))}px" role="group" aria-label="${esc(title)}"><defs>${marker("a", "soft")}${marker("gone", "gone")}</defs>${lines}${labels}${boxes}</svg></figure>${goneList}${list5}`;
   };
   const key2 = (g) => {
     const parts = [
@@ -12903,11 +12903,11 @@ function proofState(p, wt, planRel2, baseMerges) {
 }
 function proofCheckProblems(pc, s) {
   if (!proofsActive(s)) return [];
-  const list4 = s.endProofs?.list ?? [];
-  if (!list4.length) return ["no proofs are loaded"];
+  const list5 = s.endProofs?.list ?? [];
+  if (!list5.length) return ["no proofs are loaded"];
   const rel = planRelOf(pc.plan);
   const wt = pc.plan.worktree;
-  return list4.flatMap((p) => {
+  return list5.flatMap((p) => {
     if (p.retired) return [];
     const st = proofState(p, wt, rel, s.baseMerges ?? []);
     if (st.state === "green") return [];
@@ -12918,10 +12918,10 @@ function proofCheckProblems(pc, s) {
 }
 function proofProblems(pc, s) {
   if (!proofsActive(s)) return [];
-  const list4 = s.endProofs?.list ?? [];
-  if (!list4.length) return ["no proofs are loaded"];
+  const list5 = s.endProofs?.list ?? [];
+  if (!list5.length) return ["no proofs are loaded"];
   const rel = planRelOf(pc.plan);
-  return list4.flatMap((p) => {
+  return list5.flatMap((p) => {
     if (p.retired) return [];
     const st = proofState(p, pc.plan.worktree, rel, s.baseMerges ?? []);
     return st.state === "green" ? [] : [`${p.id} is ${st.state}: ${st.why}`];
@@ -13039,13 +13039,13 @@ function proofsRan(pc, id) {
 }
 function cmdRun(pc, ctx, pos, opts) {
   const s0 = loadState(pc.plan.dir);
-  const list4 = s0.endProofs?.list ?? [];
-  if (!list4.length) throw new Refusal("this plan has no proofs loaded", ["write proofs.md (the proof-writer agent), then cairn plan load"]);
-  let pick = list4;
+  const list5 = s0.endProofs?.list ?? [];
+  if (!list5.length) throw new Refusal("this plan has no proofs loaded", ["write proofs.md (the proof-writer agent), then cairn plan load"]);
+  let pick = list5;
   if (pos.length) {
-    const unknown = pos.filter((id) => !list4.some((p) => p.id === id));
+    const unknown = pos.filter((id) => !list5.some((p) => p.id === id));
     if (unknown.length) throw new Refusal(`no proof ${unknown.join(", ")} in this plan`, ["cairn prove list"]);
-    pick = list4.filter((p) => pos.includes(p.id));
+    pick = list5.filter((p) => pos.includes(p.id));
   }
   const retiredPicked = pick.filter((p) => p.retired);
   pick = pick.filter((p) => !p.retired);
@@ -13065,7 +13065,7 @@ function cmdRun(pc, ctx, pos, opts) {
   const skip = (p, why) => (skipped.push(`  ${p.id}  ${why}`), false);
   if (!pos.length) {
     pick = pick.filter((p) => {
-      const by = replacementOf(list4, p.id);
+      const by = replacementOf(list5, p.id);
       return by ? skip(p, `known wrong, replaced by ${by.id}: not run`) : true;
     });
     if (!here && s0.stage === "plan")
@@ -13210,13 +13210,13 @@ function cmdAdd(pc, id, opts) {
 }
 function retireRefusals(pc, s, id, by) {
   if (!s.approvals.plan || s.approvals.ship || !["execute", "verify", "review", "ship"].includes(s.stage)) throw new Refusal(`proofs are retired between the plan approval and the ship approval; the plan is in ${s.stage}`);
-  const list4 = s.endProofs?.list ?? [];
-  const old = list4.find((p) => p.id === id);
+  const list5 = s.endProofs?.list ?? [];
+  const old = list5.find((p) => p.id === id);
   if (!old) throw new Refusal(`no proof ${id} in this plan`, ["cairn prove list"]);
   if (!old.lock) throw new Refusal(`proof ${id} is not locked, so it is not retired: fix it in proofs.md and run cairn plan load`);
   if (old.retired) throw new Refusal(`proof ${id} is already retired (replaced by ${old.retired.by})`);
   if (id === by) throw new Refusal("a proof cannot replace itself: --replaced-by names a different proof");
-  const rep = list4.find((p) => p.id === by);
+  const rep = list5.find((p) => p.id === by);
   if (!rep) throw new Refusal(`no proof ${by} in this plan`, ['add the corrected proof first: cairn prove add <new-id> --covers \u2026 --run "\u2026" --files \u2026']);
   if (rep.retired) throw new Refusal(`proof ${by} is retired itself, so it cannot replace ${id}`);
   if (!rep.added) throw new Refusal(`proof ${by} was not added during the build, so it cannot replace ${id}`, ["add the corrected proof with cairn prove add"]);
@@ -13374,7 +13374,7 @@ function cmdPr(ctx, action, opts, what) {
   const [seenUrl, seenDraft, seenState] = seen.ok ? seen.out.split(" ") : [];
   if (seen.ok && seenState === "MERGED" && s0.pullRequest?.url === seenUrl && !changesSince(wt, s0.pullRequest.head, planRelOf(pc.plan), s0.baseMerges ?? []).length)
     return { message: `The pull request is already merged: ${seenUrl}. Nothing to update.`, data: { url: seenUrl, head, merged: true, ...report } };
-  let url = seenUrl;
+  let url2 = seenUrl;
   let target = planTarget(wt, s0, pc.cfg);
   if (seen.ok && seenState === "OPEN") {
     const live = currentPr(wt, s0.branch);
@@ -13390,19 +13390,19 @@ function cmdPr(ctx, action, opts, what) {
   } else {
     const made = gh(["pr", "create", "--base", target, "--head", s0.branch, "--title", title, "--body", body, ...report.draft ? ["--draft"] : []], wt);
     if (!made.ok) throw new Refusal(`could not open the pull request: ${made.out}`, ["check that gh is installed and signed in (gh auth status), then run cairn pr open again"]);
-    url = made.out.split("\n").filter((l) => /^https?:\/\//.test(l)).pop() ?? made.out;
+    url2 = made.out.split("\n").filter((l) => /^https?:\/\//.test(l)).pop() ?? made.out;
   }
-  rememberPrState({ url, branch: s0.branch }, "open", prCacheFile(ctx.mainRoot));
+  rememberPrState({ url: url2, branch: s0.branch }, "open", prCacheFile(ctx.mainRoot));
   return mutate(pc, "pull request opened", (s) => {
-    s.pullRequest = { url, draft: report.draft, base: target, notDone: report.notDone.length, at: now(), head };
+    s.pullRequest = { url: url2, draft: report.draft, base: target, notDone: report.notDone.length, at: now(), head };
     trackPlan(ctx, s);
-    log(s, s0.pullRequest ? "pull request updated" : "pull request opened", `${report.draft ? "draft" : "ready"}: ${url}`);
+    log(s, s0.pullRequest ? "pull request updated" : "pull request opened", `${report.draft ? "draft" : "ready"}: ${url2}`);
     const state = report.draft ? `a draft: ${report.notDone.length} not done` : "ready to merge";
     const copy = s.stage === "ship" ? void 0 : copyStanding(pc.cfg, approvedPage(pc, s), s.visual?.copy);
     return {
-      message: `Pull request ${s0.pullRequest ? "updated" : "opened"} (${state}): ${url}
+      message: `Pull request ${s0.pullRequest ? "updated" : "opened"} (${state}): ${url2}
 The user merging it is the sign-off.${s.stage === "ship" ? " Next: cairn advance, then finish the record and close (procedures/learn.md)." : `${copy?.due ? ` The visual brief's private copy is out of date: follow ${copy.guide}.` : ""} End the turn with the link.`}`,
-      data: { url, head, ...report, ...copy ? { copy } : {} }
+      data: { url: url2, head, ...report, ...copy ? { copy } : {} }
     };
   });
 }
@@ -13414,14 +13414,14 @@ var VISUAL_BUILT = "visual-built.yaml";
 var USAGE4 = 'usage: cairn visual [on | off [--note "<why>"] | build [--as-built] | link <url>]';
 var copyGuide = () => join17(pluginRoot(), "references", "visual-copy.md");
 var keepsCopy = (cfg) => cfg.visual?.publish === "claude";
-function copyUrl(url, cfg) {
+function copyUrl(url2, cfg) {
   if (!keepsCopy(cfg)) throw new Refusal("this repo does not keep copies on claude.ai", ['the user turns it on in .cairn/config.json: "visual": { "publish": "claude" }']);
-  if (!url || !/^https:\/\/claude\.ai\/[\w./-]+$/.test(url)) throw new CliError(`"${url ?? ""}" is not the address of a claude.ai page`);
-  return url;
+  if (!url2 || !/^https:\/\/claude\.ai\/[\w./-]+$/.test(url2)) throw new CliError(`"${url2 ?? ""}" is not the address of a claude.ai page`);
+  return url2;
 }
-function copyStanding(cfg, page2, copy) {
-  if (!keepsCopy(cfg) || !page2) return void 0;
-  const html = readText(page2);
+function copyStanding(cfg, page3, copy) {
+  if (!keepsCopy(cfg) || !page3) return void 0;
+  const html = readText(page3);
   return html === void 0 ? void 0 : { url: copy?.url ?? null, due: copy?.html !== hashText(html), guide: copyGuide() };
 }
 var approvedPage = (pc, s) => s.visual?.on && s.visual.page && s.approvals.prd && existsSync10(planFile(pc, VISUAL_PAGE)) ? planFile(pc, VISUAL_PAGE) : void 0;
@@ -13438,12 +13438,12 @@ function visualProblems(pc, s, md) {
   return pageCurrent(pc, s) ? [] : [s.visual.page ? `${VISUAL_PAGE} was drawn from an older prd.md or ${VISUAL_DATA}` : `${VISUAL_PAGE} has not been built`];
 }
 var VISUAL_FIX = 'have the visual-writer agent write visual.yaml, then run cairn visual build (or cairn visual off --note "<why>")';
-function cmdVisual(ctx, action, opts, url) {
+function cmdVisual(ctx, action, opts, url2) {
   if (action !== void 0 && !["on", "off", "build", "link"].includes(action)) throw new CliError(USAGE4);
   const pc = planCtx(ctx);
   if (action === void 0) return show(pc);
   if (action === "build") return opts["as-built"] ? buildAfter(pc) : build(pc);
-  if (action === "link") return link(pc, url);
+  if (action === "link") return link(pc, url2);
   return mutate(pc, `visual brief ${action}`, (s) => {
     if (action === "off") {
       const why = typeof opts.note === "string" ? opts.note.trim() : "";
@@ -13483,8 +13483,8 @@ var copyData = (pc, s) => {
   const copy = copyStanding(pc.cfg, planFile(pc, VISUAL_PAGE), s.visual?.copy);
   return copy ? { copy } : {};
 };
-function link(pc, url) {
-  const at = copyUrl(url, pc.cfg);
+function link(pc, url2) {
+  const at = copyUrl(url2, pc.cfg);
   const html = readText(planFile(pc, VISUAL_PAGE));
   if (html === void 0) throw new Refusal("there is no visual brief to have a copy of", ["cairn visual build"]);
   return mutate(pc, "private copy of the visual brief", (s) => {
@@ -13494,30 +13494,30 @@ function link(pc, url) {
   });
 }
 function approvedText(pc, s) {
-  const page2 = s.visual.page;
+  const page3 = s.visual.page;
   const data = readText(planFile(pc, VISUAL_DATA)) ?? "";
-  if (hashText(data) !== page2.data) throw new Refusal(`${VISUAL_DATA} changed after the page was approved from it`, [`put it back as it was approved (git log -- ${planRelOf(pc.plan)}/${VISUAL_DATA})`]);
+  if (hashText(data) !== page3.data) throw new Refusal(`${VISUAL_DATA} changed after the page was approved from it`, [`put it back as it was approved (git log -- ${planRelOf(pc.plan)}/${VISUAL_DATA})`]);
   const md = readText(planFile(pc, "prd.md")) ?? "";
-  if (hashText(md) === page2.prd) return { md, data };
-  for (const text of fileVersions(pc.plan.worktree, `${planRelOf(pc.plan)}/prd.md`)) if (hashText(text) === page2.prd) return { md: text, data, edited: "approved" };
+  if (hashText(md) === page3.prd) return { md, data };
+  for (const text of fileVersions(pc.plan.worktree, `${planRelOf(pc.plan)}/prd.md`)) if (hashText(text) === page3.prd) return { md: text, data, edited: "approved" };
   return { md, data, edited: "current" };
 }
 function drawAfter(pc, s, at) {
   const { md, data, edited } = approvedText(pc, s);
-  const page2 = parseVisual(data, md);
-  const broken = page2.problems.filter((p) => !page2.drift.includes(p));
+  const page3 = parseVisual(data, md);
+  const broken = page3.problems.filter((p) => !page3.drift.includes(p));
   if (broken.length) throw new Refusal(`${VISUAL_DATA} can no longer be read`, broken);
   const yaml = readText(planFile(pc, VISUAL_BUILT));
   if (yaml === void 0) throw new Refusal(`there is no ${VISUAL_BUILT} in the plan folder`, ['the visual-writer agent writes it (agents/visual-writer.md, "After the build")']);
   const tasks = allTasks(s);
-  const before = renderVisual(page2.visual, md).items;
+  const before = renderVisual(page3.visual, md).items;
   const undone = [...new Set(before.flatMap((i) => i.covers))].filter((id) => !tasks.some((t) => t.covers.includes(id) && t.status === "done"));
   const { built, problems } = parseBuilt(yaml, before, undone);
   if (problems.length) throw new Refusal(`${VISUAL_BUILT} has ${problems.length} problem${problems.length === 1 ? "" : "s"}`, problems);
   const { calls, notDone } = prReport(pc, s);
   const added = requirementIds(readText(planFile(pc, "prd.md")) ?? "").filter((id) => !before.some((i) => i.covers.includes(id)));
   const count = (as) => [...built.by.values()].filter((o) => o.as === as).length;
-  return { ...renderVisual(page2.visual, md, { built, ...s.approvals.prd && !edited ? { approvedAt: localDay(s.approvals.prd.at) } : {}, at: localDay(at), calls, notDone, added, edited }), counts: { changed: count("changed"), missing: count("missing") } };
+  return { ...renderVisual(page3.visual, md, { built, ...s.approvals.prd && !edited ? { approvedAt: localDay(s.approvals.prd.at) } : {}, at: localDay(at), calls, notDone, added, edited }), counts: { changed: count("changed"), missing: count("missing") } };
 }
 function buildAfter(pc) {
   const before = loadState(pc.plan.dir);
@@ -13632,8 +13632,8 @@ ${prdSummary(md)}` });
     if (s.step?.stage === s.stage && WRITING_STEPS.includes(s.step.name)) return {};
     if (s.stage === "prd" && !s.approvals.prd) {
       const md = readText(file("prd.md"));
-      const page2 = visualPage(pc, s);
-      return ready(md && !prdApprovalProblems(pc, s, md).length ? { kind: "prd", file: file("prd.md"), summary: prdSummary(md), ...page2 ? { page: page2 } : {}, ...page2 && s.visual?.copy ? { copy: s.visual.copy.url } : {} } : void 0);
+      const page3 = visualPage(pc, s);
+      return ready(md && !prdApprovalProblems(pc, s, md).length ? { kind: "prd", file: file("prd.md"), summary: prdSummary(md), ...page3 ? { page: page3 } : {}, ...page3 && s.visual?.copy ? { copy: s.visual.copy.url } : {} } : void 0);
     }
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
@@ -13811,7 +13811,18 @@ var DEFAULT_PARALLEL = 3;
 var rows = (x) => Array.isArray(x) ? x.filter((v) => v !== null && typeof v === "object") : [];
 var time = (x) => typeof x === "string" ? Date.parse(x) : NaN;
 var phasesIn = (p) => rows(p.phases);
+var tasksIn = (p) => phasesIn(p).flatMap((ph) => rows(ph.tasks));
 var after = (t) => (Array.isArray(t.blockedBy) ? t.blockedBy : []).filter((b) => typeof b === "string");
+var isSetAside = (t) => t.status === "in_progress" && t.substep === "blocked";
+function leftOutOf(p) {
+  const tasks = tasksIn(p);
+  const out = new Set(tasks.filter(isSetAside).map((t) => t.id ?? ""));
+  for (let size = -1; size !== out.size; ) {
+    size = out.size;
+    for (const t of tasks) if (t.status === "pending" && after(t).some((b) => out.has(b))) out.add(t.id ?? "");
+  }
+  return out;
+}
 function phasesBefore(p, index) {
   const phases = phasesIn(p);
   let from = index;
@@ -13839,16 +13850,16 @@ function timeline(p) {
     const ms = marks[i] - marks[i - 1];
     if (ms > IDLE_MS) gaps.push([marks[i - 1], ms]);
   }
-  const clock = (ms) => ms - gaps.reduce((cut, [from, len]) => cut + Math.max(0, Math.min(len, ms - from)), 0);
+  const clock2 = (ms) => ms - gaps.reduce((cut, [from, len]) => cut + Math.max(0, Math.min(len, ms - from)), 0);
   const at = {};
-  for (const h of stages) if (h.stage !== void 0 && at[h.stage] === void 0) at[h.stage] = clock(time(h.at));
+  for (const h of stages) if (h.stage !== void 0 && at[h.stage] === void 0) at[h.stage] = clock2(time(h.at));
   return {
     level: p.level ?? "standard",
     at,
     // Ship ends with the pull request open.
     end: at.learn ?? at.closed ?? NaN,
-    tasks: tasks.map(({ t, after: after2 }) => ({ id: t.id ?? "", size: t.complexity ?? "standard", after: after2, start: clock(time(t.startedAt)), done: clock(time(t.doneAt)) })),
-    clock,
+    tasks: tasks.map(({ t, after: after2 }) => ({ id: t.id ?? "", size: t.complexity ?? "standard", after: after2, start: clock2(time(t.startedAt)), done: clock2(time(t.doneAt)) })),
+    clock: clock2,
     last: marks.at(-1) ?? NaN
   };
 }
@@ -13930,8 +13941,8 @@ function historyOf(finished, level = "standard", cap = DEFAULT_PARALLEL) {
     const check = (from, to, into) => {
       for (const f of CHECKED_AT) {
         const t = from + f * (to - from);
-        const said = estimateAt(p, t, known, cap);
-        if (said > 0 && p.end > t) into.push((p.end - t) / said);
+        const said2 = estimateAt(p, t, known, cap);
+        if (said2 > 0 && p.end > t) into.push((p.end - t) / said2);
       }
     };
     const over = p.at.verify ?? p.at.review ?? p.end;
@@ -13944,6 +13955,42 @@ var offOf = (seen) => {
   const xs = sorted(seen);
   return xs.length < CHECKED_AT.length * 3 ? { low: 0.7, high: 2 } : { low: quantile(xs, 0.2), high: quantile(xs, 0.8) };
 };
+function planRange(p, history, nowMs, cap = DEFAULT_PARALLEL) {
+  if (history === void 0 || (p.track ?? "feature") !== "feature" || p.paused || p.pullRequest) return void 0;
+  const line = timeline(p);
+  const at = line.clock(Number.isNaN(line.last) ? nowMs : Math.min(nowMs, line.last + IDLE_MS));
+  let ms;
+  if (p.stage === "execute") {
+    const tasks = tasksIn(p);
+    if (tasks.length === 0) return void 0;
+    const out = leftOutOf(p);
+    const work = tasks.flatMap((t, i) => {
+      if (out.has(t.id ?? "")) return [];
+      const start3 = line.tasks[i]?.start ?? NaN;
+      const state = t.status === "done" ? "done" : t.status === "in_progress" ? "running" : "waiting";
+      return [{ id: t.id ?? "", size: t.complexity ?? "standard", after: line.tasks[i]?.after ?? [], state, spent: Number.isNaN(start3) ? 0 : Math.max(0, at - start3) }];
+    });
+    ms = buildLeft(work, history, cap) + lateLeft(history, void 0);
+  } else if (LATE.includes(p.stage)) {
+    const since = line.clock(time(rows(p.stageHistory).filter((h) => h.stage === p.stage).at(-1)?.at));
+    ms = lateLeft(history, p.stage, Number.isNaN(since) ? 0 : Math.max(0, at - since));
+  } else return void 0;
+  const off = p.stage === "execute" ? history.off.build : history.off.late;
+  return { low: Math.max(FLOOR_MS, ms * off.low), high: Math.max(2 * FLOOR_MS, ms * off.high) };
+}
+var rounded = (ms) => {
+  const m = ms / MIN;
+  return m < 57.5 ? Math.max(5, Math.round(m / 5) * 5) : Math.round(m / 15) * 15;
+};
+var said = (m) => m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${m % 60 === 0 ? "" : String(m % 60).padStart(2, "0")}${m % 60 === 0 ? "" : "m"}`;
+function rangeText(r) {
+  const low = rounded(r.low);
+  const high = rounded(r.high);
+  if (low >= high) return said(high);
+  if (high < 60) return `${low}\u2013${high}m`;
+  if (low % 60 === 0 && high % 60 === 0) return `${low / 60}\u2013${high / 60}h`;
+  return `${said(low)}\u2013${said(high)}`;
+}
 
 // plugins/cairn/cli/src/commands/status.ts
 function listPlans(ctx) {
@@ -14155,9 +14202,9 @@ ${check2} Follow: ${procedurePath("linear-settle")}` : ""}`, data: { plans: show
   };
 }
 function visualStatus(pc, s) {
-  const page2 = visualPage(pc, s) ?? approvedPage(pc, s);
-  const copy = copyStanding(pc.cfg, page2, s.visual?.copy);
-  return { on: !!s.visual?.on, page: page2 ?? null, ...s.visual?.built ? { asBuilt: true } : {}, ...copy ? { copy } : {} };
+  const page3 = visualPage(pc, s) ?? approvedPage(pc, s);
+  const copy = copyStanding(pc.cfg, page3, s.visual?.copy);
+  return { on: !!s.visual?.on, page: page3 ?? null, ...s.visual?.built ? { asBuilt: true } : {}, ...copy ? { copy } : {} };
 }
 var settleData = (due2) => due2.length ? { settle: { plans: due2.map((u) => ({ slug: u.plan.slug, outcome: u.outcome })), procedure: procedurePath("linear-settle") } } : {};
 var procedurePath = (name) => join19(pluginRoot(), "procedures", `${name}.md`);
@@ -14427,9 +14474,9 @@ var repos = /* @__PURE__ */ new Map();
 function orcaRepo(cfg, mainRoot) {
   if (cfg.host === "local" || process.env.CAIRN_HOST === "local") return void 0;
   if (repos.has(mainRoot)) return repos.get(mainRoot);
-  const list4 = orca(["repo", "list"], { timeoutMs: 5e3 });
+  const list5 = orca(["repo", "list"], { timeoutMs: 5e3 });
   const me = real(mainRoot);
-  const all = list4.ok && Array.isArray(list4.result.repos) ? list4.result.repos : [];
+  const all = list5.ok && Array.isArray(list5.result.repos) ? list5.result.repos : [];
   const hit = all.find((x) => typeof x.path === "string" && typeof x.id === "string" && real(x.path) === me);
   const id = typeof hit?.id === "string" ? hit.id : void 0;
   repos.set(mainRoot, id);
@@ -14460,14 +14507,14 @@ function orcaTerminal(wt, title, command) {
   const h = r.ok ? r.result.terminal?.handle : void 0;
   return typeof h === "string" ? h : void 0;
 }
-function orcaClosed(handle) {
-  const r = orca(["terminal", "show", "--terminal", handle]);
+function orcaClosed(handle2) {
+  const r = orca(["terminal", "show", "--terminal", handle2]);
   if (!r.ok) return void 0;
   const t = r.result.terminal;
   if (t?.exitCause?.kind === "operator_close") return true;
   return t?.connected === true ? false : void 0;
 }
-var orcaShow = (handle) => orca(["terminal", "switch", "--terminal", handle]).ok;
+var orcaShow = (handle2) => orca(["terminal", "switch", "--terminal", handle2]).ok;
 var sh = (w) => /^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`;
 function pidOf(sessionId, waitMs = 15e3) {
   const until = Date.now() + waitMs;
@@ -14486,11 +14533,11 @@ function orcaHost(repo) {
     name: "orca",
     makeWorktree: (o) => orcaWorktree(repo, o),
     startSession: (o) => {
-      const handle = orcaTerminal(o.worktree, o.title, o.command);
-      if (handle === void 0) return void 0;
+      const handle2 = orcaTerminal(o.worktree, o.title, o.command);
+      if (handle2 === void 0) return void 0;
       const pid = pidOf(o.sessionId);
-      if (pid !== void 0) return { handle, pid };
-      orca(["terminal", "close", "--terminal", handle]);
+      if (pid !== void 0) return { handle: handle2, pid };
+      orca(["terminal", "close", "--terminal", handle2]);
       return void 0;
     },
     card: orcaCard,
@@ -15423,15 +15470,15 @@ function cmdStep(ctx, name, opts) {
   return mutate(pc, void 0, (s) => {
     const valid = STEPS[s.stage];
     if (!valid) throw new Refusal(`there are no steps at ${s.stage}; steps exist at ${Object.keys(STEPS).join(", ")}`);
-    const list4 = [...valid, STEP_CLEAR].join(", ");
+    const list5 = [...valid, STEP_CLEAR].join(", ");
     if (name === STEP_CLEAR) {
       delete s.step;
       log(s, "step", "cleared");
       return { message: `Step at ${s.stage} cleared.`, data: { step: null } };
     }
-    if (!name) throw new Refusal(`usage: cairn step <name> [--count N]; at ${s.stage}: ${list4}`);
+    if (!name) throw new Refusal(`usage: cairn step <name> [--count N]; at ${s.stage}: ${list5}`);
     if (!NAME.test(name) || !valid.includes(name))
-      throw new Refusal(`${NAME.test(name) ? `"${name}"` : "that name"} is not a step at ${s.stage}; valid steps: ${list4}`);
+      throw new Refusal(`${NAME.test(name) ? `"${name}"` : "that name"} is not a step at ${s.stage}; valid steps: ${list5}`);
     if (s.stage === "prd" && name === "approving" && !s.approvals.prd) {
       const md = readText(planFile(pc, "prd.md"));
       const problems = prdApprovalProblems(pc, s, md);
@@ -15597,7 +15644,7 @@ function parseScorecard(md) {
     return { rows: empty(), problems: [`cairn-direction YAML does not parse: ${e.message}`] };
   }
   const problems = [];
-  const list4 = (key2) => {
+  const list5 = (key2) => {
     const v = doc?.[key2] ?? [];
     if (!Array.isArray(v)) {
       problems.push(`\`${key2}\` must be a list`);
@@ -15610,14 +15657,14 @@ function parseScorecard(md) {
   };
   const rows2 = empty();
   for (const key2 of ["requirements", "nfr"])
-    for (const r of list4(key2)) {
+    for (const r of list5(key2)) {
       const label = `${key2} row ${r?.id ?? "(no id)"}`;
       if (typeof r?.id !== "string" || !r.id) problems.push(`${label}: needs an id`);
       if (!VERDICTS.includes(r?.verdict)) problems.push(`${label}: verdict must be one of ${VERDICTS.join("|")}`);
       evidence(label, r);
       rows2[key2].push(r);
     }
-  for (const r of list4("unplanned")) {
+  for (const r of list5("unplanned")) {
     const label = `unplanned row "${r?.what ?? "(no description)"}"`;
     if (typeof r?.what !== "string" || !r.what) problems.push(`${label}: needs \`what\``);
     if (!CLASSES.includes(r?.class)) problems.push(`${label}: class must be one of ${CLASSES.join("|")}`);
@@ -15751,8 +15798,8 @@ function cmdResume(ctx, slug, opts) {
 }
 
 // plugins/cairn/cli/src/commands/hooks.ts
-import { appendFileSync as appendFileSync2, existsSync as existsSync21, readFileSync as readFileSync10, realpathSync as realpathSync3 } from "node:fs";
-import { dirname as dirname6, isAbsolute as isAbsolute2, join as join29, relative as relative4, resolve as resolve3 } from "node:path";
+import { appendFileSync as appendFileSync2, existsSync as existsSync23, readFileSync as readFileSync12, realpathSync as realpathSync3 } from "node:fs";
+import { dirname as dirname6, isAbsolute as isAbsolute2, join as join31, relative as relative4, resolve as resolve4 } from "node:path";
 
 // plugins/cairn/hooks/mod/guard-rules.ts
 var WHY = "approvals and plan state come from the user and the CLI, not from tool calls.";
@@ -15773,15 +15820,15 @@ function bashVerdict(cmd) {
   return { deny: commands(cmd).some((c) => approves(c) || changesLevel(c)) ? ASK_REASON : REASON };
 }
 function isDenied(cmd) {
-  const list4 = commands(cmd);
-  const code = withoutInertProse(cmd, list4);
+  const list5 = commands(cmd);
+  const code = withoutInertProse(cmd, list5);
   for (const [, dollar, backtick] of code.matchAll(/\$\(([^()]*)\)|`([^`]*)`/g)) {
     if (isDenied(dollar ?? backtick ?? "")) return true;
   }
   if (/(\$\(|`)[^)`]*--(git-common-dir|git-dir|absolute-git-dir)/.test(code)) return true;
   const mentionsCairn = /cairn/i.test(cmd);
-  return list4.some(
-    (command, at) => readsDeniedInput(list4, at) || approves(command) || changesLevel(command) || setsApprover(command) || writes(command, isStateFile) || runsCodeNamingStateFile(command) || writes(command, (word) => HEARTBEAT_WORD.test(word)) || reachesCairnFolder(command) || mentionsCairn && wrapsInPty(command) || launchesTerminal(command)
+  return list5.some(
+    (command, at) => readsDeniedInput(list5, at) || approves(command) || changesLevel(command) || setsApprover(command) || writes(command, isStateFile) || runsCodeNamingStateFile(command) || writes(command, (word) => HEARTBEAT_WORD.test(word)) || reachesCairnFolder(command) || mentionsCairn && wrapsInPty(command) || launchesTerminal(command)
   );
 }
 function commands(cmd) {
@@ -15944,9 +15991,9 @@ function proseWords(command) {
   }
   return prose;
 }
-function withoutInertProse(cmd, list4) {
+function withoutInertProse(cmd, list5) {
   const chars = cmd.split("");
-  for (const command of list4) {
+  for (const command of list5) {
     for (const [from, to] of command.inert) {
       for (let i = from; i < to; i++) if (chars[i] === "`" || chars[i] === "$") chars[i] = " ";
     }
@@ -16055,9 +16102,9 @@ function runsCodeNamingStateFile(command) {
   const [name, args] = split(command);
   return INTERPRETERS.test(name) && args.some((arg) => /^-\w*[ce]$|^--eval$/.test(arg)) && writesStateFile(args.join(" "));
 }
-function readsDeniedInput(list4, at) {
-  const command = list4[at];
-  const reader = command.pipesOut && list4[at + 1] !== void 0 ? list4[at + 1] : command;
+function readsDeniedInput(list5, at) {
+  const command = list5[at];
+  const reader = command.pipesOut && list5[at + 1] !== void 0 ? list5[at + 1] : command;
   const [name, args] = split(reader);
   const isData = reader === command && DATA_READERS.has(name);
   if (command.bodies.length > 0 && !isData) {
@@ -16104,6 +16151,592 @@ function pathProtected(abs) {
   return PLAN_FILE.test(abs) || CAIRN_DIR2.test(abs);
 }
 
+// plugins/cairn/cli/src/web.ts
+import { spawnSync as spawnSync9 } from "node:child_process";
+import { existsSync as existsSync22, mkdirSync as mkdirSync8, readdirSync as readdirSync10, readFileSync as readFileSync11, rmSync as rmSync6, statSync as statSync4, writeFileSync as writeFileSync6 } from "node:fs";
+import { homedir as homedir2, uptime } from "node:os";
+import { basename as basename7, join as join30, resolve as resolve3 } from "node:path";
+
+// plugins/cairn/cli/src/sessions.ts
+import { closeSync as closeSync4, existsSync as existsSync21, fstatSync as fstatSync2, openSync as openSync4, readdirSync as readdirSync9, readFileSync as readFileSync10, readSync as readSync2, statSync as statSync3 } from "node:fs";
+import { homedir } from "node:os";
+import { join as join29 } from "node:path";
+
+// plugins/cairn/hooks/mod/call.ts
+var ESCAPES = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\u001b[\s\S]?/g;
+var INVISIBLES = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\u200e\u200f]/g;
+function clean2(text) {
+  return text.replace(ESCAPES, "").replace(INVISIBLES, "");
+}
+var last2 = (path) => path.split("/").filter(Boolean).slice(-2).join("/");
+var SUBCOMMANDS = /* @__PURE__ */ new Set(["git", "npm", "pnpm", "yarn", "bun", "npx", "cargo", "go", "docker", "kubectl", "gh", "cairn", "make", "brew", "pip", "pip3", "systemctl"]);
+var RUNNERS = /* @__PURE__ */ new Set(["npm", "pnpm", "yarn", "bun"]);
+var PROGRAM = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
+var BARE_WORD = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/;
+var ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
+function bashCall(command) {
+  const first = command.split(/\|\||&&|[|;&\r\n]/)[0] ?? "";
+  const words = clean2(first).split(/\s+/).filter(Boolean);
+  while (words[0] !== void 0 && (ASSIGNMENT.test(words[0]) || words[0] === "sudo")) {
+    if (/["'\\`$]/.test(words[0])) return "";
+    words.shift();
+  }
+  const program = (words[0] ?? "").split("/").pop() ?? "";
+  if (!PROGRAM.test(program)) return "";
+  const sub = words[1];
+  if (!SUBCOMMANDS.has(program) || sub === void 0 || !BARE_WORD.test(sub)) return program;
+  const script = RUNNERS.has(program) && sub === "run" && words[2] !== void 0 && BARE_WORD.test(words[2]) ? ` ${words[2]}` : "";
+  return `${program} ${sub}${script}`;
+}
+var HANDBACK = "SubagentHandback";
+function toolCall(e) {
+  const tool = clean2(String(e.tool));
+  const text = (key2) => typeof e[key2] === "string" ? e[key2] : "";
+  let arg;
+  switch (tool) {
+    case "Edit":
+    case "Write":
+    case "MultiEdit":
+    case "NotebookEdit":
+    case "Read":
+      arg = last2(clean2(text("file_path") || text("notebook_path")));
+      break;
+    case "Grep":
+    case "Glob":
+      arg = clean2(text("pattern"));
+      break;
+    case "Agent":
+    case "Task":
+      arg = clean2(text("description"));
+      break;
+    case "Bash":
+      arg = bashCall(text("command"));
+      break;
+    default:
+      arg = "";
+  }
+  return arg === "" ? tool : `${tool} ${arg}`;
+}
+var briefOf = (prompt) => typeof prompt === "string" ? /\/briefs\/([\w.-]+)\.md\b/.exec(prompt)?.[1] : void 0;
+
+// plugins/cairn/hooks/mod/prices.ts
+var price = (input, output) => ({ input, output, cacheRead: input * 0.1, cacheWrite: input * 1.25 });
+var OPUS = price(5, 25);
+var OPUS_4_0 = price(15, 75);
+var SONNET = price(3, 15);
+var HAIKU = price(1, 5);
+var HAIKU_3_5 = price(0.8, 4);
+function priceOf(model) {
+  const id = model.toLowerCase().replace(/\[.*\]$/, "");
+  if (id.includes("opus")) return /opus-4(-1)?(-\d{8})?$|3-opus/.test(id) ? OPUS_4_0 : OPUS;
+  if (id.includes("sonnet")) return SONNET;
+  if (id.includes("haiku")) return /3-5-haiku|haiku-3-5/.test(id) ? HAIKU_3_5 : HAIKU;
+  return void 0;
+}
+function estimateUsd(model, usage) {
+  const p = priceOf(model);
+  if (p === void 0) return void 0;
+  const perToken = (rate, tokens2) => (tokens2 ?? 0) * rate / 1e6;
+  return perToken(p.input, usage.input_tokens) + perToken(p.output, usage.output_tokens) + perToken(p.cacheRead, usage.cache_read_input_tokens) + perToken(p.cacheWrite, usage.cache_creation_input_tokens);
+}
+
+// plugins/cairn/cli/src/sessions.ts
+var TAIL_BYTES = 64 * 1024;
+function tailLines(file, bytes = TAIL_BYTES) {
+  let fd;
+  try {
+    fd = openSync4(file, "r");
+    const size = fstatSync2(fd).size;
+    const start3 = Math.max(0, size - bytes);
+    const buf = Buffer.alloc(size - start3);
+    readSync2(fd, buf, 0, buf.length, start3);
+    const lines = buf.toString("utf8").split("\n");
+    return start3 > 0 ? lines.slice(1) : lines;
+  } catch {
+    return [];
+  } finally {
+    if (fd !== void 0) closeSync4(fd);
+  }
+}
+var parse8 = (line) => {
+  try {
+    const v = JSON.parse(line);
+    return typeof v === "object" && v !== null ? v : void 0;
+  } catch {
+    return void 0;
+  }
+};
+var base2 = (p) => p.split("/").filter(Boolean).at(-1) ?? p;
+function toolPhrase(name, input) {
+  const i = typeof input === "object" && input !== null ? input : {};
+  const str2 = (k) => typeof i[k] === "string" ? i[k] : void 0;
+  const what = str2("file_path") !== void 0 ? base2(str2("file_path")) : str2("command") ?? str2("description") ?? str2("pattern") ?? str2("url") ?? "";
+  const short2 = what.replace(/\s+/g, " ").trim().slice(0, 40);
+  return short2 === "" ? name : `${name} ${short2}`;
+}
+function readLines(lines) {
+  let activity;
+  let openId;
+  let usd2;
+  for (const line of lines) {
+    const o = parse8(line);
+    if (o === void 0) continue;
+    if (o.type === "cost-state" && typeof o.totalCostUSD === "number") usd2 = o.totalCostUSD;
+    const content = o.message?.content;
+    if (!Array.isArray(content)) continue;
+    for (const b of content) {
+      if (o.type === "assistant" && b.type === "tool_use" && typeof b.name === "string") {
+        activity = toolCall({ ...b.input, tool: b.name });
+        openId = typeof b.id === "string" ? b.id : void 0;
+      }
+      if (o.type === "user" && b.type === "tool_result" && b.tool_use_id === openId) openId = void 0;
+    }
+  }
+  return { ...activity === void 0 ? {} : { activity }, isBusy: openId !== void 0, ...usd2 === void 0 ? {} : { usd: usd2 } };
+}
+var TAILS = [TAIL_BYTES, 512 * 1024, 2 * 1024 * 1024];
+function readTail(file) {
+  let read = { isBusy: false };
+  for (const bytes of TAILS) {
+    read = readLines(tailLines(file, bytes));
+    if (read.activity !== void 0) break;
+  }
+  return read;
+}
+var configDir = () => process.env.CLAUDE_CONFIG_DIR || join29(homedir(), ".claude");
+function transcriptOf(sessionId) {
+  const root = join29(configDir(), "projects");
+  let dirs = [];
+  try {
+    dirs = readdirSync9(root);
+  } catch {
+    return void 0;
+  }
+  for (const d of dirs) {
+    const f = join29(root, d, `${sessionId}.jsonl`);
+    if (existsSync21(f)) return f;
+  }
+  return void 0;
+}
+function isAlive(a) {
+  if (!Number.isInteger(a.pid) || a.pid <= 0) return false;
+  try {
+    process.kill(a.pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function agentsOf(transcript) {
+  const dir = join29(transcript.replace(/\.jsonl$/, ""), "subagents");
+  let names = [];
+  try {
+    names = readdirSync9(dir).filter((f) => f.endsWith(".meta.json")).sort();
+  } catch {
+    return [];
+  }
+  return names.flatMap((name) => {
+    const meta = parse8(readFileSync10(join29(dir, name), "utf8"));
+    if (meta === void 0) return [];
+    const finished = meta.finished === true;
+    const activity = finished ? void 0 : readTail(join29(dir, name.replace(/\.meta\.json$/, ".jsonl"))).activity;
+    const description = typeof meta.description === "string" ? meta.description : typeof meta.agentType === "string" ? meta.agentType : "agent";
+    return [{ description, ...typeof meta.model === "string" ? { model: meta.model } : {}, finished, ...activity === void 0 ? {} : { activity } }];
+  });
+}
+function readSession(a, nowMs = Date.now()) {
+  const transcript = transcriptOf(a.sessionId);
+  return { ...readHead(a, nowMs, transcript), agents: transcript === void 0 ? [] : agentsOf(transcript) };
+}
+function readHead(a, nowMs = Date.now(), transcript = transcriptOf(a.sessionId), alive = isAlive(a)) {
+  if (transcript === void 0) return { alive, isBusy: false };
+  let mtime;
+  try {
+    mtime = statSync3(transcript).mtimeMs;
+  } catch {
+  }
+  const read = readTail(transcript);
+  return {
+    alive,
+    ...mtime === void 0 ? {} : { lastSeenSec: Math.max(0, Math.round((nowMs - mtime) / 1e3)) },
+    ...read.activity === void 0 ? {} : { activity: read.activity },
+    isBusy: alive && read.isBusy,
+    ...read.usd === void 0 ? {} : { usd: read.usd }
+  };
+}
+function readAgentLines(lines) {
+  let startedAt;
+  let lastAt;
+  let model;
+  let brief;
+  let lastCall;
+  let steps = 0;
+  const open = /* @__PURE__ */ new Map();
+  const handbacks = /* @__PURE__ */ new Set();
+  let messageId;
+  const usage = /* @__PURE__ */ new Map();
+  for (const line of lines) {
+    if (!line.includes('"type":"assistant"') && !line.includes('"type":"user"')) continue;
+    const o = parse8(line);
+    if (o === void 0 || o.type !== "assistant" && o.type !== "user") continue;
+    const at = Date.parse(String(o.timestamp));
+    if (!Number.isNaN(at)) lastAt = at;
+    const m = o.message ?? {};
+    const blocks = Array.isArray(m.content) ? m.content : typeof m.content === "string" ? [{ type: "text", text: m.content }] : [];
+    if (o.type === "user") {
+      for (const b of blocks) {
+        if (b.type === "text" && typeof b.text === "string") {
+          if (startedAt === void 0 && !Number.isNaN(at)) startedAt = at;
+          brief ??= briefOf(b.text);
+        }
+        if (b.type !== "tool_result") continue;
+        const id = String(b.tool_use_id);
+        if (handbacks.has(id)) continue;
+        steps++;
+        lastCall = open.get(id) ?? lastCall;
+        open.delete(id);
+      }
+      continue;
+    }
+    if (m.id !== messageId) open.clear();
+    messageId = m.id;
+    if (typeof m.model === "string" && !m.model.startsWith("<")) model = m.model;
+    if (typeof m.id === "string" && typeof m.usage === "object" && m.usage !== null) usage.set(m.id, { model: model ?? "", usage: m.usage });
+    for (const b of blocks) {
+      if (b.type !== "tool_use" || typeof b.name !== "string") continue;
+      if (b.name === HANDBACK) handbacks.add(String(b.id));
+      else open.set(String(b.id), toolCall({ ...b.input, tool: b.name }));
+    }
+  }
+  const used = [...usage.values()];
+  const costs = used.map((u) => estimateUsd(u.model, u.usage));
+  const call = [...open.values()].at(-1);
+  return {
+    steps,
+    ...startedAt === void 0 ? {} : { startedAt },
+    ...lastAt === void 0 ? {} : { lastAt },
+    ...model === void 0 ? {} : { model },
+    ...brief === void 0 ? {} : { brief },
+    ...call === void 0 ? {} : { call },
+    ...lastCall === void 0 ? {} : { lastCall },
+    ...used.length === 0 ? {} : { tokens: used.reduce((n2, u) => n2 + (u.usage.input_tokens ?? 0) + (u.usage.output_tokens ?? 0), 0) },
+    // As on the pane's own cards: a model with no price shows tokens only.
+    ...costs.every((c) => c === void 0) ? {} : { usd: costs.reduce((n2, c) => n2 + (c ?? 0), 0) }
+  };
+}
+function readAgents(a, alive = isAlive(a)) {
+  const transcript = transcriptOf(a.sessionId);
+  if (transcript === void 0) return [];
+  const dir = join29(transcript.replace(/\.jsonl$/, ""), "subagents");
+  let names = [];
+  try {
+    names = readdirSync9(dir).filter((f) => f.endsWith(".meta.json"));
+  } catch {
+    return [];
+  }
+  const found = names.flatMap((name) => {
+    const stem = name.replace(/\.meta\.json$/, "");
+    let meta;
+    let lines = [];
+    try {
+      meta = parse8(readFileSync10(join29(dir, name), "utf8"));
+      lines = readFileSync10(join29(dir, `${stem}.jsonl`), "utf8").split("\n");
+    } catch {
+    }
+    if (meta === void 0) return [];
+    const { startedAt, lastAt, model, tokens: tokens2, call, lastCall, ...rest } = readAgentLines(lines);
+    if (startedAt === void 0) return [];
+    const type = typeof meta.agentType === "string" ? meta.agentType : "agent";
+    const base3 = {
+      agentId: stem.replace(/^agent-/, ""),
+      number: 0,
+      title: typeof meta.description === "string" ? meta.description : type,
+      type,
+      model: model ?? (typeof meta.model === "string" ? meta.model : ""),
+      startedAt,
+      ...rest
+    };
+    if (meta.finished !== true && alive) return [{ ...base3, status: "working", ...call === void 0 ? {} : { call }, ...lastCall === void 0 ? {} : { lastCall }, ...tokens2 === void 0 ? {} : { tokensLive: tokens2 } }];
+    const endedAt = lastAt ?? startedAt;
+    const last = call ?? lastCall;
+    return [{ ...base3, status: meta.finished === true ? "done" : "failed", endedAt, durationMs: Math.max(0, endedAt - startedAt), ...last === void 0 ? {} : { lastCall: last }, ...tokens2 === void 0 ? {} : { tokens: tokens2 } }];
+  });
+  return found.sort((x, y) => x.startedAt - y.startedAt || x.agentId.localeCompare(y.agentId)).map((x, i) => ({ ...x, number: i + 1 }));
+}
+
+// plugins/cairn/hooks/mod/plan-text.ts
+var STAGE_LABEL2 = {
+  discover: "Discover",
+  repro: "Repro",
+  prd: "PRD",
+  plan: "Plan",
+  execute: "Build",
+  verify: "Check",
+  review: "Review",
+  ship: "Ship",
+  learn: "Learn",
+  closed: "Closed"
+};
+var LATE_STAGES = ["verify", "review", "ship", "learn"];
+function fmtDuration(ms, isCoarse = false) {
+  const total = Math.max(0, Math.round(ms / 1e3));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor(total % 3600 / 60);
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (isCoarse) return `${Math.max(1, Math.round(total / 60))}m`;
+  return m > 0 ? `${m}m ${total % 60}s` : `${total}s`;
+}
+var list4 = (x) => Array.isArray(x) ? x.filter((v) => v !== null && typeof v === "object") : [];
+var phasesOf = (s) => list4(s.phases);
+var tasksOf = (s) => phasesOf(s).flatMap((p) => list4(p.tasks));
+var stageOf = (s, pr) => `${STAGE_LABEL2[s.stage ?? ""] ?? String(s.stage ?? "?")}${pr === void 0 ? "" : ` \xB7 ${pr}`}`;
+var prText = (r) => r.prLabel ?? (r.prOpen === true ? "PR open" : void 0);
+var isActive = (r) => r.state.stage !== "closed";
+var isAsking = (r) => r.state.step?.name === "asking" && r.state.step.stage === r.state.stage;
+var waitingOn = (plans, here) => plans.filter((r) => r.state.slug !== here && (r.ready !== void 0 || isActive(r) && isAsking(r)));
+var historyFor = (row, times) => times.history?.[row.state.level ?? "standard"];
+function prRange(row, times, nowMs) {
+  const range = planRange(row.state, historyFor(row, times), nowMs, row.maxParallel);
+  return range === void 0 ? void 0 : rangeText(range);
+}
+var STAGE_DOING = { plan: "planning", execute: "building", verify: "checking", review: "in review", ship: "shipping" };
+function stageTime(row, times, nowMs) {
+  const ms = stageElapsed(row, times, nowMs);
+  return ms === void 0 ? void 0 : `${fmtDuration(ms, true)} ${stageDoing(row)}`;
+}
+function stageElapsed(row, times, nowMs) {
+  const stage = row.state.stage ?? "";
+  const ms = row.timing?.[stage];
+  if (typeof ms !== "number" || stage === "closed") return void 0;
+  const since = row.state.paused || times.readAt === void 0 ? 0 : Math.max(0, nowMs - times.readAt);
+  return ms + since;
+}
+function stageDoing(row) {
+  const stage = row.state.stage ?? "";
+  return STAGE_DOING[stage] ?? `in ${STAGE_LABEL2[stage] ?? stage}`;
+}
+function lateTail(row, running) {
+  if (!LATE_STAGES.includes(row.state.stage ?? "")) return "";
+  const step = row.stepText;
+  return `${step !== void 0 ? ` \xB7 ${step}` : ""}${running > 0 ? ` \xB7 ${running} running` : ""}`;
+}
+function handsOffLines(row) {
+  const s = row.state;
+  const lines = [];
+  const isFixing = s.track === "fix" && s.stage !== "discover" && s.stage !== "repro";
+  if (s.stage !== "closed" && row.ready?.kind !== "prd" && (Boolean(s.approvals?.prd) || isFixing)) {
+    lines.push(row.stepText !== void 0 && row.stepText !== "" ? `Hands-off \xB7 ${row.stepText}` : "Hands-off");
+  }
+  const pr = s.pullRequest;
+  if (pr !== void 0 && pr !== null && typeof pr.url === "string") {
+    const n2 = typeof pr.notDone === "number" ? pr.notDone : Array.isArray(s.notDone) ? s.notDone.length : 0;
+    lines.push(pr.draft === true ? `PR draft${n2 > 0 ? ` \xB7 ${n2} not done` : ""}: ${pr.url}` : `PR ready: ${pr.url}`);
+  }
+  return lines;
+}
+var TASK_STEP = { implementing: "building", reviewing: "in review", fixing: "fixing", merging: "merging", blocked: "blocked" };
+function taskSteps(tasks) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const t of tasks) {
+    if (t.status === "done" || typeof t.substep !== "string" || t.substep === "") continue;
+    const step = TASK_STEP[t.substep] ?? clean2(t.substep);
+    counts.set(step, (counts.get(step) ?? 0) + 1);
+  }
+  return [...counts].map(([step, n2]) => `${n2} ${step}`).join(" \xB7 ");
+}
+
+// plugins/cairn/cli/src/web.ts
+var LIVE_MS = 12e4;
+var STALE_MS = 3e4;
+var NOTE_KEEP_MS = 14 * 24 * 36e5;
+var NOTE_EVERY_MS = 3e4;
+var home = () => process.env.CAIRN_HOME || join30(homedir2(), ".cairn");
+var webDir = () => join30(home(), "web");
+var reposFile = () => join30(webDir(), "repos.json");
+var runFile = () => join30(webDir(), "serve.json");
+var logFile = () => join30(webDir(), "serve.log");
+var notesDir = () => join30(webDir(), "sessions");
+var webInUse = () => existsSync22(webDir());
+function readJson(file) {
+  try {
+    return JSON.parse(readFileSync11(file, "utf8"));
+  } catch {
+    return void 0;
+  }
+}
+function listedRepos() {
+  const j = readJson(reposFile());
+  return Array.isArray(j?.repos) ? j.repos.filter((x) => typeof x === "string") : [];
+}
+function addRepo(path) {
+  let root;
+  try {
+    root = context(resolve3(path)).mainRoot;
+  } catch {
+    return void 0;
+  }
+  const repos3 = listedRepos();
+  if (!repos3.includes(root)) {
+    mkdirSync8(webDir(), { recursive: true });
+    writeFileSync6(reposFile(), JSON.stringify({ repos: [...repos3, root] }, null, 2) + "\n");
+  }
+  return root;
+}
+function runningServer() {
+  const j = readJson(runFile());
+  if (typeof j?.port !== "number" || typeof j.pid !== "number" || typeof j.startedAt !== "string") return void 0;
+  const started = Date.parse(j.startedAt);
+  if (!Number.isFinite(started) || started < Date.now() - uptime() * 1e3) return void 0;
+  try {
+    process.kill(j.pid, 0);
+  } catch {
+    return void 0;
+  }
+  if (j.pid !== process.pid && !isServeProcess(j.pid)) return void 0;
+  return { port: j.port, pid: j.pid };
+}
+function isServeProcess(pid) {
+  const r = spawnSync9("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
+  if (r.error !== void 0 || r.status === null) return true;
+  return r.status === 0 && /\bserve\b.*--foreground/.test(r.stdout);
+}
+var SESSION_ID = /^[A-Za-z0-9-]{8,80}$/;
+function noteSession(cwd, env = process.env, nowMs = Date.now()) {
+  const id = env.CLAUDE_CODE_SESSION_ID;
+  if (id === void 0 || !SESSION_ID.test(id) || !webInUse()) return;
+  try {
+    const file = join30(notesDir(), `${id}.json`);
+    const was = readJson(file);
+    if (was?.cwd === cwd && typeof was.at === "number" && nowMs - was.at < NOTE_EVERY_MS) return;
+    mkdirSync8(notesDir(), { recursive: true });
+    if (was === void 0) sessionNotes(nowMs, true);
+    writeFileSync6(file, JSON.stringify({ sessionId: id, cwd, at: nowMs }) + "\n");
+  } catch {
+  }
+}
+function sessionNotes(nowMs = Date.now(), prune2 = false) {
+  let names = [];
+  try {
+    names = readdirSync10(notesDir()).filter((n2) => n2.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const notes = names.flatMap((n2) => {
+    const j = readJson(join30(notesDir(), n2));
+    if (typeof j?.sessionId !== "string" || typeof j.cwd !== "string" || typeof j.at !== "number") return [];
+    if (nowMs - j.at > NOTE_KEEP_MS) {
+      if (prune2) rmSync6(join30(notesDir(), n2), { force: true });
+      return [];
+    }
+    return [{ sessionId: j.sessionId, cwd: j.cwd, at: j.at }];
+  });
+  return notes.sort((a, b) => b.at - a.at);
+}
+var placeCache = /* @__PURE__ */ new Map();
+var PLACE_TTL_MS = 3e5;
+function placeOf(cwd, nowMs) {
+  const hit = placeCache.get(cwd);
+  if (hit !== void 0 && nowMs - hit.at < PLACE_TTL_MS) return hit.place;
+  let place;
+  try {
+    const ctx = context(cwd);
+    if (ctx.plan !== void 0) place = { root: ctx.mainRoot, slug: ctx.plan.slug };
+  } catch {
+  }
+  placeCache.set(cwd, { at: nowMs, place });
+  return place;
+}
+var transcriptCache = /* @__PURE__ */ new Map();
+function transcriptFor(sessionId) {
+  const hit = transcriptCache.get(sessionId);
+  if (hit !== void 0) return hit;
+  const found = transcriptOf(sessionId);
+  if (found !== void 0) transcriptCache.set(sessionId, found);
+  return found;
+}
+var projectsDir = () => join30(process.env.CLAUDE_CONFIG_DIR || join30(homedir2(), ".claude"), "projects");
+var folderOf = (dir) => dir.replace(/[^A-Za-z0-9]/g, "-");
+function mtimeOf(file) {
+  try {
+    return statSync4(file).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+function newestIn(dir) {
+  const at = join30(projectsDir(), folderOf(dir));
+  let names = [];
+  try {
+    names = readdirSync10(at).filter((n2) => n2.endsWith(".jsonl"));
+  } catch {
+    return void 0;
+  }
+  return names.map((n2) => ({ file: join30(at, n2), sessionId: n2.replace(/\.jsonl$/, ""), mtime: mtimeOf(join30(at, n2)) })).sort((a, b) => b.mtime - a.mtime)[0];
+}
+function planSession(repo, row, notes, nowMs = Date.now()) {
+  const slug = row.state.slug;
+  for (const n2 of notes) {
+    const place = placeOf(n2.cwd, nowMs);
+    if (place?.root !== repo.root || place.slug !== slug) continue;
+    const file = transcriptFor(n2.sessionId);
+    if (file !== void 0) return { file, sessionId: n2.sessionId, mtime: mtimeOf(file), notedAt: n2.at };
+  }
+  return row.worktree === void 0 ? void 0 : newestIn(row.worktree);
+}
+function sessionNow(repo, row, nowMs = Date.now(), notes = sessionNotes(nowMs)) {
+  const f = planSession(repo, row, notes, nowMs);
+  if (f === void 0) return void 0;
+  const last = Math.max(f.mtime, f.notedAt ?? 0);
+  const alive = nowMs - last < LIVE_MS;
+  const head = readHead({ sessionId: f.sessionId, pid: 0 }, nowMs, f.file, alive);
+  return { sessionId: f.sessionId, ...head, agents: readAgents({ sessionId: f.sessionId, pid: 0 }, alive) };
+}
+var repos2 = /* @__PURE__ */ new Map();
+function syncRepos() {
+  const byRoot = new Map([...repos2.values()].map((r) => [r.root, r]));
+  repos2.clear();
+  for (const root of listedRepos()) {
+    const base3 = basename7(root).toLowerCase().replace(/[^a-z0-9._-]/g, "-") || "repo";
+    let id = base3;
+    for (let n2 = 2; repos2.has(id); n2++) id = `${base3}-${n2}`;
+    repos2.set(id, { ...byRoot.get(root) ?? { root }, id, root });
+  }
+  return [...repos2.values()];
+}
+function repoById(id) {
+  syncRepos();
+  return repos2.get(id);
+}
+function readView(repo, nowMs = Date.now()) {
+  if (repo.cached !== void 0 && nowMs - repo.cached.at < STALE_MS) return repo.cached.view;
+  let view2;
+  try {
+    const data = cmdStatus(context(repo.root), { all: true, json: true }).data ?? {};
+    view2 = { plans: data.plans ?? [], history: data.history, readAt: nowMs };
+    delete repo.error;
+  } catch (e) {
+    repo.error = e instanceof Error ? e.message : String(e);
+    view2 = { plans: [], readAt: nowMs };
+  }
+  repo.cached = { view: view2, at: nowMs };
+  return view2;
+}
+function signature(repo, view2, notes, nowMs = Date.now()) {
+  const parts = [repo.root, repo.error ?? ""];
+  for (const r of view2.plans) {
+    if (r.dir !== void 0) parts.push(`${r.dir}:${mtimeOf(join30(r.dir, "state.json"))}`);
+    const f = isActive(r) ? planSession(repo, r, notes, nowMs) : void 0;
+    if (f === void 0) continue;
+    parts.push(`${f.file}:${f.mtime}:${f.notedAt ?? ""}`);
+    const sub = join30(f.file.replace(/\.jsonl$/, ""), "subagents");
+    try {
+      for (const n2 of readdirSync10(sub)) parts.push(`${n2}:${mtimeOf(join30(sub, n2))}`);
+    } catch {
+    }
+  }
+  return parts.join("|");
+}
+
 // plugins/cairn/cli/src/commands/hooks.ts
 var codexRoot = () => process.env.PLUGIN_ROOT || void 0;
 function patchPaths(patch) {
@@ -16119,11 +16752,11 @@ function commandText(input) {
 }
 function landing(path, cwd) {
   if (path === "" || path.startsWith("~")) return void 0;
-  const abs = isAbsolute2(path) ? path : resolve3(cwd, path);
+  const abs = isAbsolute2(path) ? path : resolve4(cwd, path);
   const parts = abs.split("/");
   for (let cut = parts.length; cut >= 1; cut--) {
     const head = parts.slice(0, cut).join("/") || "/";
-    if (!existsSync21(head)) continue;
+    if (!existsSync23(head)) continue;
     const rest = parts.slice(cut).filter((x) => x !== "" && x !== ".");
     if (rest.includes("..")) return void 0;
     return [realpathSync3(head).replace(/\/$/, ""), ...rest].join("/");
@@ -16155,16 +16788,16 @@ function indexFor(ctx) {
 }
 var startOut = (...parts) => {
   const root = codexRoot();
-  if (root) parts.push(`cairn CLI here: ${join29(root, "cli", "bin", "cairn")}. Run it by that path wherever a cairn step says \`cairn\`; plugin root: ${root}. Host notes: ${join29(root, "references", "hosts.md")}.`);
+  if (root) parts.push(`cairn CLI here: ${join31(root, "cli", "bin", "cairn")}. Run it by that path wherever a cairn step says \`cairn\`; plugin root: ${root}. Host notes: ${join31(root, "references", "hosts.md")}.`);
   const text = parts.filter(Boolean).join("\n");
   return text ? hookOut("SessionStart", text) : "";
 };
 function exportPath(envFile = process.env.CLAUDE_ENV_FILE) {
   if (!envFile || codexRoot()) return;
   try {
-    const line = `export PATH='${join29(pluginRoot(), "cli", "bin").replaceAll("'", "'\\''")}':"$PATH"
+    const line = `export PATH='${join31(pluginRoot(), "cli", "bin").replaceAll("'", "'\\''")}':"$PATH"
 `;
-    if (existsSync21(envFile) && readFileSync10(envFile, "utf8").includes(line)) return;
+    if (existsSync23(envFile) && readFileSync12(envFile, "utf8").includes(line)) return;
     appendFileSync2(envFile, line);
   } catch {
   }
@@ -16173,14 +16806,26 @@ function settleLine(ctx) {
   const text = unsettledText(unsettledSafe(ctx, "offline", ctx.plan?.slug));
   return text ? `cairn: ${text} /cairn:next checks them.` : "";
 }
+function webLine(ctx) {
+  try {
+    const usesCairn = ctx.plan !== void 0 || [".cairn", ".sdlc", "docs/cairn", "docs/sdlc"].some((d) => existsSync23(join31(ctx.mainRoot, d)));
+    if (!usesCairn || !webInUse()) return "";
+    addRepo(ctx.mainRoot);
+    const r = runningServer();
+    return r === void 0 ? "" : `cairn web view (every plan, live, read-only): http://localhost:${r.port}/`;
+  } catch {
+    return "";
+  }
+}
 function hookSessionStart(input) {
   exportPath();
   const ctx = context(input.cwd ?? process.cwd());
   const owed = settleLine(ctx);
-  if (ctx.plan?.dir && existsSync21(join29(ctx.plan.dir, "state.json"))) {
+  const web = webLine(ctx);
+  if (ctx.plan?.dir && existsSync23(join31(ctx.plan.dir, "state.json"))) {
     const pc = planCtx(ctx);
     const s = loadState(pc.plan.dir);
-    if (s.stage === "closed") return startOut("", owed, indexFor(ctx), contextLine(ctx.top));
+    if (s.stage === "closed") return startOut("", owed, indexFor(ctx), contextLine(ctx.top), web);
     const lines = [`cairn: ${summary(s)}`, `Next: ${nextFor(s).text} The user runs /cairn:next to continue.`, ...warnings(pc, s).map((w) => `Warning: ${w}`)];
     const queued = pendingCount(s);
     if (queued) lines.push(`${queued} Linear update${queued === 1 ? "" : "s"} waiting to be sent; /cairn:next sends them first.`);
@@ -16190,14 +16835,14 @@ function hookSessionStart(input) {
       const sl = findTask(s, ctx.task);
       if (sl) lines.push(`This worktree is task "${sl.name}". Touch only: ${sl.scope.join(", ")}. Never edit ${DOCS_DIRS.find((d) => planRelOf(pc.plan).startsWith(`${d}/`)) ?? DOCS_DIR}/.`);
     }
-    return startOut(lines.join("\n"), owed, indexFor(ctx), contextLine(ctx.top));
+    return startOut(lines.join("\n"), owed, indexFor(ctx), contextLine(ctx.top), web);
   }
   const active = listPlans(ctx).filter((r) => r.state.stage !== "closed");
   if (!active.length) {
     const legacy = legacyLayout(ctx.mainRoot);
-    return startOut(legacy.length ? `cairn: this repo still uses ${legacy.join(" and ")}; run \`cairn migrate\` on main to move them.` : "", owed, indexFor(ctx), contextLine(ctx.top));
+    return startOut(legacy.length ? `cairn: this repo still uses ${legacy.join(" and ")}; run \`cairn migrate\` on main to move them.` : "", owed, indexFor(ctx), contextLine(ctx.top), web);
   }
-  return startOut([`cairn: ${active.length} active plan(s) in this repo:`, ...active.map((r) => `- ${summary(r.state)}`), "The user can resume one with /cairn:resume <slug> or start another with /cairn:new."].join("\n"), owed, indexFor(ctx), contextLine(ctx.top));
+  return startOut([`cairn: ${active.length} active plan(s) in this repo:`, ...active.map((r) => `- ${summary(r.state)}`), "The user can resume one with /cairn:resume <slug> or start another with /cairn:new."].join("\n"), owed, indexFor(ctx), contextLine(ctx.top), web);
 }
 var ANNOUNCES = [
   /(^|\n)\s*(\*\*)?Next(:\*\*|\*\*:|:)\s*(I|I'm|I'll|I am|I will|we'll|we will|starting|running|reading|dispatching|moving|continuing|beginning|opening)\b/i,
@@ -16206,8 +16851,8 @@ var ANNOUNCES = [
 ];
 function lastAssistantText(input) {
   if (typeof input.last_assistant_message === "string") return input.last_assistant_message;
-  if (!input.transcript_path || !existsSync21(input.transcript_path)) return "";
-  const lines = readFileSync10(input.transcript_path, "utf8").trimEnd().split("\n");
+  if (!input.transcript_path || !existsSync23(input.transcript_path)) return "";
+  const lines = readFileSync12(input.transcript_path, "utf8").trimEnd().split("\n");
   for (let i = lines.length - 1; i >= 0 && i >= lines.length - 50; i--) {
     try {
       const row = JSON.parse(lines[i]);
@@ -16224,7 +16869,7 @@ function lastAssistantText(input) {
 function hookStop(input) {
   if (input.stop_hook_active) return "";
   const ctx = context(input.cwd ?? process.cwd());
-  if (!ctx.plan?.dir || !existsSync21(join29(ctx.plan.dir, "state.json"))) return "";
+  if (!ctx.plan?.dir || !existsSync23(join31(ctx.plan.dir, "state.json"))) return "";
   const s = loadState(ctx.plan.dir);
   if (s.stage === "closed" || s.paused) return "";
   const text = lastAssistantText(input).trim();
@@ -16242,11 +16887,11 @@ function hookPostEdit(input) {
   return hookOut("PostToolUse", notes.map((n2) => `cairn: ${n2}. Logged as out-of-scope; it is listed in the phase summary. If this was not intended, revert it.`).join("\n"));
 }
 function driftFor(file, cwd) {
-  const abs = isAbsolute2(file) ? file : resolve3(cwd ?? process.cwd(), file);
+  const abs = isAbsolute2(file) ? file : resolve4(cwd ?? process.cwd(), file);
   let dir = dirname6(abs);
-  while (!existsSync21(dir) && dirname6(dir) !== dir) dir = dirname6(dir);
+  while (!existsSync23(dir) && dirname6(dir) !== dir) dir = dirname6(dir);
   const ctx = context(dir);
-  if (!ctx.plan?.dir || !existsSync21(join29(ctx.plan.dir, "state.json"))) return "";
+  if (!ctx.plan?.dir || !existsSync23(join31(ctx.plan.dir, "state.json"))) return "";
   const rel = relative4(ctx.top, abs);
   if (rel.startsWith("..") || isAbsolute2(rel)) return "";
   if (isCairnPath(rel) || rel === ".cairn/work" || rel.startsWith(".cairn/work/")) return "";
@@ -16281,10 +16926,10 @@ function driftFor(file, cwd) {
 }
 
 // plugins/cairn/cli/src/commands/milestone.ts
-import { spawn as spawn3, spawnSync as spawnSync9 } from "node:child_process";
+import { spawn as spawn3, spawnSync as spawnSync10 } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { appendFileSync as appendFileSync3, closeSync as closeSync5, existsSync as existsSync24, mkdirSync as mkdirSync9, openSync as openSync5, readdirSync as readdirSync10, readSync as readSync3, writeSync as writeSync2 } from "node:fs";
-import { join as join32 } from "node:path";
+import { appendFileSync as appendFileSync3, closeSync as closeSync5, existsSync as existsSync25, mkdirSync as mkdirSync10, openSync as openSync5, readdirSync as readdirSync11, readSync as readSync3, writeSync as writeSync2 } from "node:fs";
+import { join as join33 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
 // plugins/cairn/cli/src/milestone.ts
@@ -16382,7 +17027,7 @@ function briefShort(r) {
     chainLine(planChain(r.plans), r.plans.length)
   ].join("\n");
 }
-function briefText(r, stageOf2 = () => void 0) {
+function briefText(r, stageOf3 = () => void 0) {
   const open = (p) => planTickets(r, p).length;
   const tickets = r.plans.reduce((n2, p) => n2 + open(p), 0);
   const approved2 = r.approval && r.approval.hash === briefHash(r);
@@ -16395,7 +17040,7 @@ function briefText(r, stageOf2 = () => void 0) {
     "Plans, in order:",
     ...r.plans.flatMap((p, n2) => {
       const count = open(p);
-      const stage = stageOf2(p.slug);
+      const stage = stageOf3(p.slug);
       return [
         `${n2 + 1}. ${p.epic ?? p.issues[0]} ${p.title} (${count} ticket${count === 1 ? "" : "s"}): ${p.after.length ? `starts after ${p.after.join(", ")}` : "can start first"}${stage ? `. Now: ${stage}` : ""}`,
         ...p.waitsOn.length ? [`   Waits on open work outside the run: ${p.waitsOn.join(", ")}.`] : [],
@@ -16408,10 +17053,10 @@ function briefText(r, stageOf2 = () => void 0) {
   ];
   return lines.join("\n");
 }
-function fullText(r, stageOf2) {
+function fullText(r, stageOf3) {
   const titleOf = (k) => r.issues.find((i) => i.key === k)?.title ?? k;
   return [
-    briefText(r, stageOf2),
+    briefText(r, stageOf3),
     "The tickets in full:",
     ...r.plans.flatMap((p) => [.../* @__PURE__ */ new Set([planKey(p), ...planTickets(r, p)])].map((k) => `=== ${k} ${titleOf(k)}
 
@@ -16419,318 +17064,9 @@ ${r.texts[k]?.trim() || "(no description)"}`))
   ].join("\n\n");
 }
 
-// plugins/cairn/cli/src/sessions.ts
-import { closeSync as closeSync4, existsSync as existsSync22, fstatSync as fstatSync2, openSync as openSync4, readdirSync as readdirSync9, readFileSync as readFileSync11, readSync as readSync2, statSync as statSync3 } from "node:fs";
-import { homedir } from "node:os";
-import { join as join30 } from "node:path";
-
-// plugins/cairn/hooks/mod/call.ts
-var ESCAPES = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\u001b[\s\S]?/g;
-var INVISIBLES = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\u200e\u200f]/g;
-function clean2(text) {
-  return text.replace(ESCAPES, "").replace(INVISIBLES, "");
-}
-var last2 = (path) => path.split("/").filter(Boolean).slice(-2).join("/");
-var SUBCOMMANDS = /* @__PURE__ */ new Set(["git", "npm", "pnpm", "yarn", "bun", "npx", "cargo", "go", "docker", "kubectl", "gh", "cairn", "make", "brew", "pip", "pip3", "systemctl"]);
-var RUNNERS = /* @__PURE__ */ new Set(["npm", "pnpm", "yarn", "bun"]);
-var PROGRAM = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
-var BARE_WORD = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/;
-var ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
-function bashCall(command) {
-  const first = command.split(/\|\||&&|[|;&\r\n]/)[0] ?? "";
-  const words = clean2(first).split(/\s+/).filter(Boolean);
-  while (words[0] !== void 0 && (ASSIGNMENT.test(words[0]) || words[0] === "sudo")) {
-    if (/["'\\`$]/.test(words[0])) return "";
-    words.shift();
-  }
-  const program = (words[0] ?? "").split("/").pop() ?? "";
-  if (!PROGRAM.test(program)) return "";
-  const sub = words[1];
-  if (!SUBCOMMANDS.has(program) || sub === void 0 || !BARE_WORD.test(sub)) return program;
-  const script = RUNNERS.has(program) && sub === "run" && words[2] !== void 0 && BARE_WORD.test(words[2]) ? ` ${words[2]}` : "";
-  return `${program} ${sub}${script}`;
-}
-var HANDBACK = "SubagentHandback";
-function toolCall(e) {
-  const tool = clean2(String(e.tool));
-  const text = (key2) => typeof e[key2] === "string" ? e[key2] : "";
-  let arg;
-  switch (tool) {
-    case "Edit":
-    case "Write":
-    case "MultiEdit":
-    case "NotebookEdit":
-    case "Read":
-      arg = last2(clean2(text("file_path") || text("notebook_path")));
-      break;
-    case "Grep":
-    case "Glob":
-      arg = clean2(text("pattern"));
-      break;
-    case "Agent":
-    case "Task":
-      arg = clean2(text("description"));
-      break;
-    case "Bash":
-      arg = bashCall(text("command"));
-      break;
-    default:
-      arg = "";
-  }
-  return arg === "" ? tool : `${tool} ${arg}`;
-}
-var briefOf = (prompt) => typeof prompt === "string" ? /\/briefs\/([\w.-]+)\.md\b/.exec(prompt)?.[1] : void 0;
-
-// plugins/cairn/hooks/mod/prices.ts
-var price = (input, output) => ({ input, output, cacheRead: input * 0.1, cacheWrite: input * 1.25 });
-var OPUS = price(5, 25);
-var OPUS_4_0 = price(15, 75);
-var SONNET = price(3, 15);
-var HAIKU = price(1, 5);
-var HAIKU_3_5 = price(0.8, 4);
-function priceOf(model) {
-  const id = model.toLowerCase().replace(/\[.*\]$/, "");
-  if (id.includes("opus")) return /opus-4(-1)?(-\d{8})?$|3-opus/.test(id) ? OPUS_4_0 : OPUS;
-  if (id.includes("sonnet")) return SONNET;
-  if (id.includes("haiku")) return /3-5-haiku|haiku-3-5/.test(id) ? HAIKU_3_5 : HAIKU;
-  return void 0;
-}
-function estimateUsd(model, usage) {
-  const p = priceOf(model);
-  if (p === void 0) return void 0;
-  const perToken = (rate, tokens) => (tokens ?? 0) * rate / 1e6;
-  return perToken(p.input, usage.input_tokens) + perToken(p.output, usage.output_tokens) + perToken(p.cacheRead, usage.cache_read_input_tokens) + perToken(p.cacheWrite, usage.cache_creation_input_tokens);
-}
-
-// plugins/cairn/cli/src/sessions.ts
-var TAIL_BYTES = 64 * 1024;
-function tailLines(file, bytes = TAIL_BYTES) {
-  let fd;
-  try {
-    fd = openSync4(file, "r");
-    const size = fstatSync2(fd).size;
-    const start3 = Math.max(0, size - bytes);
-    const buf = Buffer.alloc(size - start3);
-    readSync2(fd, buf, 0, buf.length, start3);
-    const lines = buf.toString("utf8").split("\n");
-    return start3 > 0 ? lines.slice(1) : lines;
-  } catch {
-    return [];
-  } finally {
-    if (fd !== void 0) closeSync4(fd);
-  }
-}
-var parse8 = (line) => {
-  try {
-    const v = JSON.parse(line);
-    return typeof v === "object" && v !== null ? v : void 0;
-  } catch {
-    return void 0;
-  }
-};
-var base2 = (p) => p.split("/").filter(Boolean).at(-1) ?? p;
-function toolPhrase(name, input) {
-  const i = typeof input === "object" && input !== null ? input : {};
-  const str2 = (k) => typeof i[k] === "string" ? i[k] : void 0;
-  const what = str2("file_path") !== void 0 ? base2(str2("file_path")) : str2("command") ?? str2("description") ?? str2("pattern") ?? str2("url") ?? "";
-  const short2 = what.replace(/\s+/g, " ").trim().slice(0, 40);
-  return short2 === "" ? name : `${name} ${short2}`;
-}
-function readLines(lines) {
-  let activity;
-  let openId;
-  let usd2;
-  for (const line of lines) {
-    const o = parse8(line);
-    if (o === void 0) continue;
-    if (o.type === "cost-state" && typeof o.totalCostUSD === "number") usd2 = o.totalCostUSD;
-    const content = o.message?.content;
-    if (!Array.isArray(content)) continue;
-    for (const b of content) {
-      if (o.type === "assistant" && b.type === "tool_use" && typeof b.name === "string") {
-        activity = toolCall({ ...b.input, tool: b.name });
-        openId = typeof b.id === "string" ? b.id : void 0;
-      }
-      if (o.type === "user" && b.type === "tool_result" && b.tool_use_id === openId) openId = void 0;
-    }
-  }
-  return { ...activity === void 0 ? {} : { activity }, isBusy: openId !== void 0, ...usd2 === void 0 ? {} : { usd: usd2 } };
-}
-var TAILS = [TAIL_BYTES, 512 * 1024, 2 * 1024 * 1024];
-function readTail(file) {
-  let read = { isBusy: false };
-  for (const bytes of TAILS) {
-    read = readLines(tailLines(file, bytes));
-    if (read.activity !== void 0) break;
-  }
-  return read;
-}
-var configDir = () => process.env.CLAUDE_CONFIG_DIR || join30(homedir(), ".claude");
-function transcriptOf(sessionId) {
-  const root = join30(configDir(), "projects");
-  let dirs = [];
-  try {
-    dirs = readdirSync9(root);
-  } catch {
-    return void 0;
-  }
-  for (const d of dirs) {
-    const f = join30(root, d, `${sessionId}.jsonl`);
-    if (existsSync22(f)) return f;
-  }
-  return void 0;
-}
-function isAlive(a) {
-  if (!Number.isInteger(a.pid) || a.pid <= 0) return false;
-  try {
-    process.kill(a.pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-function agentsOf(transcript) {
-  const dir = join30(transcript.replace(/\.jsonl$/, ""), "subagents");
-  let names = [];
-  try {
-    names = readdirSync9(dir).filter((f) => f.endsWith(".meta.json")).sort();
-  } catch {
-    return [];
-  }
-  return names.flatMap((name) => {
-    const meta = parse8(readFileSync11(join30(dir, name), "utf8"));
-    if (meta === void 0) return [];
-    const finished = meta.finished === true;
-    const activity = finished ? void 0 : readTail(join30(dir, name.replace(/\.meta\.json$/, ".jsonl"))).activity;
-    const description = typeof meta.description === "string" ? meta.description : typeof meta.agentType === "string" ? meta.agentType : "agent";
-    return [{ description, ...typeof meta.model === "string" ? { model: meta.model } : {}, finished, ...activity === void 0 ? {} : { activity } }];
-  });
-}
-function readSession(a, nowMs = Date.now()) {
-  const transcript = transcriptOf(a.sessionId);
-  return { ...readHead(a, nowMs, transcript), agents: transcript === void 0 ? [] : agentsOf(transcript) };
-}
-function readHead(a, nowMs = Date.now(), transcript = transcriptOf(a.sessionId)) {
-  const alive = isAlive(a);
-  if (transcript === void 0) return { alive, isBusy: false };
-  let mtime;
-  try {
-    mtime = statSync3(transcript).mtimeMs;
-  } catch {
-  }
-  const read = readTail(transcript);
-  return {
-    alive,
-    ...mtime === void 0 ? {} : { lastSeenSec: Math.max(0, Math.round((nowMs - mtime) / 1e3)) },
-    ...read.activity === void 0 ? {} : { activity: read.activity },
-    isBusy: alive && read.isBusy,
-    ...read.usd === void 0 ? {} : { usd: read.usd }
-  };
-}
-function readAgentLines(lines) {
-  let startedAt;
-  let lastAt;
-  let model;
-  let brief;
-  let lastCall;
-  let steps = 0;
-  const open = /* @__PURE__ */ new Map();
-  const handbacks = /* @__PURE__ */ new Set();
-  let messageId;
-  const usage = /* @__PURE__ */ new Map();
-  for (const line of lines) {
-    if (!line.includes('"type":"assistant"') && !line.includes('"type":"user"')) continue;
-    const o = parse8(line);
-    if (o === void 0 || o.type !== "assistant" && o.type !== "user") continue;
-    const at = Date.parse(String(o.timestamp));
-    if (!Number.isNaN(at)) lastAt = at;
-    const m = o.message ?? {};
-    const blocks = Array.isArray(m.content) ? m.content : typeof m.content === "string" ? [{ type: "text", text: m.content }] : [];
-    if (o.type === "user") {
-      for (const b of blocks) {
-        if (b.type === "text" && typeof b.text === "string") {
-          if (startedAt === void 0 && !Number.isNaN(at)) startedAt = at;
-          brief ??= briefOf(b.text);
-        }
-        if (b.type !== "tool_result") continue;
-        const id = String(b.tool_use_id);
-        if (handbacks.has(id)) continue;
-        steps++;
-        lastCall = open.get(id) ?? lastCall;
-        open.delete(id);
-      }
-      continue;
-    }
-    if (m.id !== messageId) open.clear();
-    messageId = m.id;
-    if (typeof m.model === "string" && !m.model.startsWith("<")) model = m.model;
-    if (typeof m.id === "string" && typeof m.usage === "object" && m.usage !== null) usage.set(m.id, { model: model ?? "", usage: m.usage });
-    for (const b of blocks) {
-      if (b.type !== "tool_use" || typeof b.name !== "string") continue;
-      if (b.name === HANDBACK) handbacks.add(String(b.id));
-      else open.set(String(b.id), toolCall({ ...b.input, tool: b.name }));
-    }
-  }
-  const used = [...usage.values()];
-  const costs = used.map((u) => estimateUsd(u.model, u.usage));
-  const call = [...open.values()].at(-1);
-  return {
-    steps,
-    ...startedAt === void 0 ? {} : { startedAt },
-    ...lastAt === void 0 ? {} : { lastAt },
-    ...model === void 0 ? {} : { model },
-    ...brief === void 0 ? {} : { brief },
-    ...call === void 0 ? {} : { call },
-    ...lastCall === void 0 ? {} : { lastCall },
-    ...used.length === 0 ? {} : { tokens: used.reduce((n2, u) => n2 + (u.usage.input_tokens ?? 0) + (u.usage.output_tokens ?? 0), 0) },
-    // As on the pane's own cards: a model with no price shows tokens only.
-    ...costs.every((c) => c === void 0) ? {} : { usd: costs.reduce((n2, c) => n2 + (c ?? 0), 0) }
-  };
-}
-function readAgents(a) {
-  const transcript = transcriptOf(a.sessionId);
-  if (transcript === void 0) return [];
-  const alive = isAlive(a);
-  const dir = join30(transcript.replace(/\.jsonl$/, ""), "subagents");
-  let names = [];
-  try {
-    names = readdirSync9(dir).filter((f) => f.endsWith(".meta.json"));
-  } catch {
-    return [];
-  }
-  const found = names.flatMap((name) => {
-    const stem = name.replace(/\.meta\.json$/, "");
-    let meta;
-    let lines = [];
-    try {
-      meta = parse8(readFileSync11(join30(dir, name), "utf8"));
-      lines = readFileSync11(join30(dir, `${stem}.jsonl`), "utf8").split("\n");
-    } catch {
-    }
-    if (meta === void 0) return [];
-    const { startedAt, lastAt, model, tokens, call, lastCall, ...rest } = readAgentLines(lines);
-    if (startedAt === void 0) return [];
-    const type = typeof meta.agentType === "string" ? meta.agentType : "agent";
-    const base3 = {
-      agentId: stem.replace(/^agent-/, ""),
-      number: 0,
-      title: typeof meta.description === "string" ? meta.description : type,
-      type,
-      model: model ?? (typeof meta.model === "string" ? meta.model : ""),
-      startedAt,
-      ...rest
-    };
-    if (meta.finished !== true && alive) return [{ ...base3, status: "working", ...call === void 0 ? {} : { call }, ...lastCall === void 0 ? {} : { lastCall }, ...tokens === void 0 ? {} : { tokensLive: tokens } }];
-    const endedAt = lastAt ?? startedAt;
-    const last = call ?? lastCall;
-    return [{ ...base3, status: meta.finished === true ? "done" : "failed", endedAt, durationMs: Math.max(0, endedAt - startedAt), ...last === void 0 ? {} : { lastCall: last }, ...tokens === void 0 ? {} : { tokens } }];
-  });
-  return found.sort((x, y) => x.startedAt - y.startedAt || x.agentId.localeCompare(y.agentId)).map((x, i) => ({ ...x, number: i + 1 }));
-}
-
 // plugins/cairn/cli/src/commands/milestone-page.ts
-import { existsSync as existsSync23, mkdirSync as mkdirSync8, rmSync as rmSync6 } from "node:fs";
-import { join as join31 } from "node:path";
+import { existsSync as existsSync24, mkdirSync as mkdirSync9, rmSync as rmSync7 } from "node:fs";
+import { join as join32 } from "node:path";
 
 // plugins/cairn/cli/src/milestone-page.ts
 var start = (text, n2) => text.slice(0, n2).replace(/[\uD800-\uDBFF]$/, "");
@@ -16805,10 +17141,10 @@ function renderMilestone(r, summary2) {
 }
 
 // plugins/cairn/cli/src/commands/milestone-page.ts
-var dirOf = (ctx, slug) => join31(ctx.top, CAIRN_DIR, "work", `milestone-${slug}`);
-var pageFile = (ctx, slug) => join31(dirOf(ctx, slug), "brief.html");
-var summaryFile = (ctx, slug) => join31(dirOf(ctx, slug), "summary.yaml");
-var ticketsFile = (ctx, slug) => join31(dirOf(ctx, slug), "tickets.md");
+var dirOf = (ctx, slug) => join32(ctx.top, CAIRN_DIR, "work", `milestone-${slug}`);
+var pageFile = (ctx, slug) => join32(dirOf(ctx, slug), "brief.html");
+var summaryFile = (ctx, slug) => join32(dirOf(ctx, slug), "summary.yaml");
+var ticketsFile = (ctx, slug) => join32(dirOf(ctx, slug), "tickets.md");
 var currentPage = (ctx, r) => r.page?.brief === briefHash(r) && hashText(readText(pageFile(ctx, r.slug)) ?? "") === r.page.html ? pageFile(ctx, r.slug) : void 0;
 function drawPage(ctx, r, withSummary) {
   let summary2;
@@ -16820,7 +17156,7 @@ function drawPage(ctx, r, withSummary) {
     summary2 = read.summary;
   }
   const { html, items } = renderMilestone(r, summary2);
-  mkdirSync8(dirOf(ctx, r.slug), { recursive: true });
+  mkdirSync9(dirOf(ctx, r.slug), { recursive: true });
   ensureExcluded(ctx.mainRoot, `${CAIRN_DIR}/work/`);
   writeText(pageFile(ctx, r.slug), html);
   r.page = { at: now(), brief: briefHash(r), html: hashText(html), summary: !!summary2 };
@@ -16833,13 +17169,13 @@ function writeTickets(ctx, r) {
     `It ${planStart(r, p)}.`,
     ...[.../* @__PURE__ */ new Set([planKey(p), ...planTickets(r, p)])].flatMap((k) => [`<ticket key="${k}" title="${titleOf(k).replace(/"/g, "'")}">`, r.texts[k]?.trim() || "(no description)", "</ticket>"])
   ]);
-  mkdirSync8(dirOf(ctx, r.slug), { recursive: true });
+  mkdirSync9(dirOf(ctx, r.slug), { recursive: true });
   ensureExcluded(ctx.mainRoot, `${CAIRN_DIR}/work/`);
   writeText(ticketsFile(ctx, r.slug), `${[`${r.milestone}. ${howBuilt(r)}`, ...body].join("\n\n")}
 `);
 }
 var dropPage = (ctx, slug) => {
-  if (existsSync23(pageFile(ctx, slug))) rmSync6(pageFile(ctx, slug));
+  if (existsSync24(pageFile(ctx, slug))) rmSync7(pageFile(ctx, slug));
 };
 function keepPage(ctx, r) {
   try {
@@ -16862,10 +17198,10 @@ var USAGE6 = `usage: cairn milestone new (--file <path> | stdin) --level mvp|sta
   | status [<slug>] [--json] | approve [<slug>] [--human] | next [<slug>] [--json] | start <plan> [--run <slug>] | launch <plan> [--run <slug>] [--call "\u2026"] | wait [<slug>] [--timeout <sec>] | land <plan> [--run <slug>]
   | open <plan> [--run <slug>] | session <plan> [--run <slug>] [--json] | feed <log file> (stdin)
   | hold <plan> --why "\u2026" [--run <slug>] | hold <plan> --clear [--run <slug>] | pr [<slug>]`;
-var dirOf2 = (ctx) => join32(commonDir(ctx.top), "cairn", "milestones");
-var fileOf = (ctx, slug) => join32(dirOf2(ctx), `${slug}.json`);
+var dirOf2 = (ctx) => join33(commonDir(ctx.top), "cairn", "milestones");
+var fileOf = (ctx, slug) => join33(dirOf2(ctx), `${slug}.json`);
 function save(ctx, r) {
-  mkdirSync9(dirOf2(ctx), { recursive: true });
+  mkdirSync10(dirOf2(ctx), { recursive: true });
   writeText(fileOf(ctx, r.slug), `${JSON.stringify(r, null, 2)}
 `);
 }
@@ -16877,7 +17213,7 @@ function change(ctx, slug, fn) {
 }
 function load(ctx, slug) {
   const dir = dirOf2(ctx);
-  const all = existsSync24(dir) ? readdirSync10(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")) : [];
+  const all = existsSync25(dir) ? readdirSync11(dir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")) : [];
   const pick = slug ?? (all.length === 1 ? all[0] : void 0);
   if (!pick) throw all.length ? new Refusal(`several milestone runs exist: ${all.join(", ")}`, ["name one: cairn milestone status <slug>"]) : new Refusal("no milestone run has been set up in this repo", ['/cairn:milestone "<milestone name>" writes the brief']);
   const text = readText(fileOf(ctx, pick));
@@ -16897,10 +17233,10 @@ function planOf(r, slug) {
   return p;
 }
 var gh2 = (args, cwd) => {
-  const r = spawnSync9("gh", args, { cwd, encoding: "utf8", timeout: 6e4 });
+  const r = spawnSync10("gh", args, { cwd, encoding: "utf8", timeout: 6e4 });
   return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
 };
-function stageOf(ctx, r) {
+function stageOf2(ctx, r) {
   let rows2 = [];
   try {
     rows2 = listPlans(ctx);
@@ -16925,7 +17261,7 @@ function cmdMilestone(ctx, sub, arg, opts, io) {
     case "status": {
       return readingOnce(() => {
         const r = load(ctx, arg);
-        return { message: (opts.full ? fullText : briefText)(r, stageOf(ctx, r)), data: { ...r, approved: approved(r), texts: void 0, pagePath: currentPage(ctx, r) ?? null, ...copyOf(ctx, r), ...statusView(ctx, r) } };
+        return { message: (opts.full ? fullText : briefText)(r, stageOf2(ctx, r)), data: { ...r, approved: approved(r), texts: void 0, pagePath: currentPage(ctx, r) ?? null, ...copyOf(ctx, r), ...statusView(ctx, r) } };
       });
     }
     case "page":
@@ -16975,7 +17311,7 @@ function create(ctx, opts) {
   let copy;
   if (prev !== void 0) {
     const old = JSON.parse(prev);
-    const seen = stageOf(ctx, old);
+    const seen = stageOf2(ctx, old);
     const started = old.plans.filter((p) => seen(p.slug)).map((p) => p.slug);
     if (started.length) throw new Refusal(`the ${old.milestone} run has plans under way: ${started.join(", ")}`, ["finish the run (cairn milestone status), or pass --slug <another slug> for a new one"]);
     keptPage = old.keptPage;
@@ -17053,13 +17389,13 @@ var copyLine = (ctx, r) => {
 function page(ctx, arg, opts) {
   const r = load(ctx, arg);
   if (opts.link !== void 0) {
-    const url = copyUrl(typeof opts.link === "string" ? opts.link : void 0, loadConfig(ctx.top, ctx.mainRoot));
+    const url2 = copyUrl(typeof opts.link === "string" ? opts.link : void 0, loadConfig(ctx.top, ctx.mainRoot));
     const html = r.page?.html;
     if (!currentPage(ctx, r) || !html) throw new Refusal("the page does not show this brief, so it has no copy", [`cairn milestone page ${r.slug}`]);
     change(ctx, r.slug, (fresh) => {
-      fresh.copy = { url, html };
+      fresh.copy = { url: url2, html };
     });
-    return { message: `Recorded the private copy: ${url}`, data: { slug: r.slug, url } };
+    return { message: `Recorded the private copy: ${url2}`, data: { slug: r.slug, url: url2 } };
   }
   if (opts.summary && opts["no-summary"]) throw new CliError("use --summary or --no-summary, not both");
   if (approved(r)) throw new Refusal(`the ${r.milestone} brief is approved, and its page stays as it was then`, [r.keptPage ? `it is on ${r.branch}: ${r.keptPage}` : `its text: cairn milestone status ${r.slug} --full`]);
@@ -17098,9 +17434,9 @@ Every ticket in full: ${currentPage(ctx, r) ?? `cairn milestone status ${r.slug}
   save(ctx, r);
   const kept = keepPage(ctx, r);
   if ("path" in kept) {
-    const { page: page2, keptPage } = r;
+    const { page: page3, keptPage } = r;
     change(ctx, r.slug, (fresh) => {
-      fresh.page = page2;
+      fresh.page = page3;
       fresh.keptPage = keptPage;
     });
   }
@@ -17181,12 +17517,12 @@ function land(ctx, arg, run3) {
   if (!merged2.ok) throw new Refusal(`could not merge ${plan2.slug}'s pull request into ${r.branch}: ${merged2.out}`, ["check that gh is installed and signed in (gh auth status), then land it again"]);
   gitTry(["fetch", "-q", "origin", `${r.branch}:${r.branch}`], ctx.mainRoot);
   const sha = gitTry(["rev-parse", `refs/heads/${r.branch}`], ctx.mainRoot);
-  const url = s.pullRequest.url;
+  const url2 = s.pullRequest.url;
   r = change(ctx, r.slug, (fresh) => {
-    fresh.landed.push({ slug: plan2.slug, at: now(), sha: sha.ok ? sha.out : "", url });
+    fresh.landed.push({ slug: plan2.slug, at: now(), sha: sha.ok ? sha.out : "", url: url2 });
     fresh.held = (fresh.held ?? []).filter((h) => h.slug !== plan2.slug);
   });
-  rememberPrState({ url, branch: s.branch }, "merged", prCacheFile(ctx.mainRoot));
+  rememberPrState({ url: url2, branch: s.branch }, "merged", prCacheFile(ctx.mainRoot));
   const check = unsettledSafe(ctx, "recent", plan2.slug).length > 0;
   const landed = new Set(r.landed.map((l) => l.slug));
   const next2 = r.plans.filter((p) => !landed.has(p.slug) && p.after.includes(plan2.slug) && p.after.every((a) => landed.has(a))).map((p) => p.slug);
@@ -17346,17 +17682,17 @@ function cardOf(l, needsYou, s, branch) {
 function syncCards(ctx, r, lanes, needsYou, rows2) {
   const host = hostFor(loadConfig(ctx.top, ctx.mainRoot), ctx.mainRoot);
   if (host === void 0) return;
-  const said = {};
+  const said2 = {};
   for (const l of lanes) {
     if (!l.worktree) continue;
     const c = cardOf(l, needsYou.includes(l.slug), rows2.find((x) => x.state.slug === l.slug)?.state, r.branch);
     if (!c) continue;
     const sig = JSON.stringify(c);
-    if (r.cards?.[l.slug] !== sig && host.card(l.worktree, c)) said[l.slug] = sig;
+    if (r.cards?.[l.slug] !== sig && host.card(l.worktree, c)) said2[l.slug] = sig;
   }
-  if (Object.keys(said).length)
+  if (Object.keys(said2).length)
     change(ctx, r.slug, (fresh) => {
-      fresh.cards = { ...fresh.cards, ...said };
+      fresh.cards = { ...fresh.cards, ...said2 };
     });
 }
 var asking = (s) => s.step !== void 0 && s.step.stage === s.stage && (s.step.name === "approving" || s.step.name === "asking");
@@ -17392,9 +17728,9 @@ function launch(ctx, arg, run3, opts) {
   const wt = rowsOf(ctx).find((x) => x.state.slug === plan2.slug)?.worktree;
   if (!wt) throw new Refusal(`${plan2.slug} has no worktree to run in`, [`cairn milestone start ${plan2.slug}`]);
   const n2 = (r.attempts ?? []).filter((a) => a.plan === plan2.slug).length + 1;
-  const dir = join32(workDir(planCtx(context(wt))), "sessions");
-  mkdirSync9(dir, { recursive: true });
-  const log2 = join32(dir, `${n2}.log`);
+  const dir = join33(workDir(planCtx(context(wt))), "sessions");
+  mkdirSync10(dir, { recursive: true });
+  const log2 = join33(dir, `${n2}.log`);
   const sessionId = randomUUID();
   const args = ["-p", `/cairn:resume ${plan2.slug}`, "--session-id", sessionId, "--permission-mode", "auto", "--max-budget-usd", String(v.budgetUsd)];
   const key2 = plan2.epic ?? (plan2.issues.length === 1 ? plan2.issues[0] : void 0);
@@ -17440,9 +17776,9 @@ function feedLine(line) {
   }
   if (o.type === "result") {
     const usd2 = typeof o.total_cost_usd === "number" ? ` \xB7 $${o.total_cost_usd.toFixed(2)}` : "";
-    const said = typeof o.result === "string" && o.result.trim() ? `
+    const said2 = typeof o.result === "string" && o.result.trim() ? `
 ${o.result.trim()}` : "";
-    return `${o.is_error === true ? "Session stopped" : "Session done"}${usd2}${said}`;
+    return `${o.is_error === true ? "Session stopped" : "Session done"}${usd2}${said2}`;
   }
   return void 0;
 }
@@ -17450,8 +17786,8 @@ function feed(log2) {
   if (!log2) throw new CliError("usage: cairn milestone feed <log file> (reads a session stream on stdin)");
   let last = "";
   const say = (line) => {
-    const [head, ...said] = line.split("\n");
-    const t2 = said.join("\n") === last ? head : line;
+    const [head, ...said2] = line.split("\n");
+    const t2 = said2.join("\n") === last ? head : line;
     last = t2.split("\n").at(-1);
     writeSync2(1, `${t2}
 `);
@@ -17491,9 +17827,9 @@ function session(ctx, arg, run3) {
   const a = latest(r).get(plan2.slug);
   if (!a) throw new Refusal(`${plan2.slug} has no session: cairn has not launched one`, [`cairn milestone launch ${plan2.slug}`]);
   const agents = readAgents(a);
-  const said = agents.map((x) => `- ${x.title}: ${x.status}, ${x.steps} step${x.steps === 1 ? "" : "s"}${x.call ?? x.lastCall ? ` \xB7 ${x.call ?? x.lastCall}` : ""}`);
+  const said2 = agents.map((x) => `- ${x.title}: ${x.status}, ${x.steps} step${x.steps === 1 ? "" : "s"}${x.call ?? x.lastCall ? ` \xB7 ${x.call ?? x.lastCall}` : ""}`);
   return {
-    message: [`${plan2.slug}'s session (run ${a.n}): ${agents.length} agent${agents.length === 1 ? "" : "s"}`, ...said].join("\n"),
+    message: [`${plan2.slug}'s session (run ${a.n}): ${agents.length} agent${agents.length === 1 ? "" : "s"}`, ...said2].join("\n"),
     data: { slug: plan2.slug, run: r.slug, attempt: a.n, startedAt: a.startedAt, ...readHead(a), agents }
   };
 }
@@ -17555,7 +17891,7 @@ function pullRequest(ctx, arg) {
   const r = load(ctx, arg);
   requireApproved(r);
   if (!r.landed.length) throw new Refusal(`no plan has landed on ${r.branch} yet`, ["cairn milestone status shows where each plan stands"]);
-  const seen = stageOf(ctx, r);
+  const seen = stageOf2(ctx, r);
   const landed = new Set(r.landed.map((l) => l.slug));
   const held = r.plans.filter((p) => !landed.has(p.slug));
   const keys = r.plans.filter((p) => landed.has(p.slug)).flatMap((p) => p.issues);
@@ -17579,7 +17915,7 @@ function pullRequest(ctx, arg) {
   const cwd = ctx.mainRoot;
   const view2 = gh2(["pr", "view", r.branch, "--json", "url,isDraft,state", "-q", '[.url, (.isDraft|tostring), .state] | join(" ")'], cwd);
   const [seenUrl, seenDraft, seenState] = view2.ok ? view2.out.split(" ") : [];
-  let url = seenUrl;
+  let url2 = seenUrl;
   if (view2.ok && seenState === "OPEN") {
     const edited = gh2(["pr", "edit", r.branch, "--title", title, "--body", body], cwd);
     if (!edited.ok) throw new Refusal(`could not update the pull request: ${edited.out}`);
@@ -17587,17 +17923,372 @@ function pullRequest(ctx, arg) {
   } else {
     const made = gh2(["pr", "create", "--base", r.base, "--head", r.branch, "--title", title, "--body", body, ...draft ? ["--draft"] : []], cwd);
     if (!made.ok) throw new Refusal(`could not open the pull request: ${made.out}`, ["check that gh is installed and signed in (gh auth status), then run cairn milestone pr again"]);
-    url = made.out.split("\n").filter((l) => /^https?:\/\//.test(l)).pop() ?? made.out;
+    url2 = made.out.split("\n").filter((l) => /^https?:\/\//.test(l)).pop() ?? made.out;
   }
   change(ctx, r.slug, (fresh) => {
-    fresh.pullRequest = { url, draft, at: now() };
+    fresh.pullRequest = { url: url2, draft, at: now() };
   });
-  return { message: `Milestone pull request ${draft ? `opened as a draft (${held.length} plan${held.length === 1 ? "" : "s"} not landed)` : "opened, ready to merge"}: ${url}
-The user merging it is the sign-off for ${r.milestone}.`, data: { url, draft, title, body } };
+  return { message: `Milestone pull request ${draft ? `opened as a draft (${held.length} plan${held.length === 1 ? "" : "s"} not landed)` : "opened, ready to merge"}: ${url2}
+The user merging it is the sign-off for ${r.milestone}.`, data: { url: url2, draft, title, body } };
+}
+
+// plugins/cairn/cli/src/commands/serve.ts
+import { spawn as spawn4 } from "node:child_process";
+import { mkdirSync as mkdirSync11, openSync as openSync6, rmSync as rmSync8, writeFileSync as writeFileSync7 } from "node:fs";
+import { createServer } from "node:http";
+import { dirname as dirname7 } from "node:path";
+
+// plugins/cairn/cli/src/web-page.ts
+var STAGE_HUE = {
+  discover: "#0ea5b7",
+  repro: "#dc2626",
+  prd: "#c026d3",
+  plan: "#2563eb",
+  execute: "#ca8a04",
+  verify: "#16a34a",
+  review: "#a855f7",
+  ship: "#0891b2",
+  learn: "#4f46e5",
+  closed: "#6b7280"
+};
+var hue = (r) => STAGE_HUE[r.state.stage ?? ""] ?? "#6b7280";
+var safeUrl = (u) => /^https:\/\/[^\s"'<>]+$/.test(u) ? u : void 0;
+var money = (usd2) => typeof usd2 === "number" ? `$${usd2.toFixed(2)}` : "";
+var tokens = (n2) => typeof n2 !== "number" ? "" : n2 >= 1e6 ? `${(n2 / 1e6).toFixed(1)}M tok` : n2 >= 1e3 ? `${Math.round(n2 / 1e3)}k tok` : `${n2} tok`;
+function lineWithLink(text) {
+  const m = /^(.*?: )(https:\/\/\S+)$/.exec(text);
+  const url2 = m === null ? void 0 : safeUrl(m[2]);
+  return m === null || url2 === void 0 ? esc(text) : `${esc(m[1])}<a href="${esc(url2)}">${esc(url2)}</a>`;
+}
+function clock(startMs, nowMs, isCoarse = false) {
+  return `<span class="tick" data-start="${Math.round(startMs)}"${isCoarse ? ' data-coarse="1"' : ""}>${esc(fmtDuration(nowMs - startMs, isCoarse))}</span>`;
+}
+var planHref = (repo, slug) => `/r/${encodeURIComponent(repo.id)}/plan/${encodeURIComponent(slug ?? "")}`;
+function planHeader(r, times, now2, link2) {
+  const s = r.state;
+  const tasks = tasksOf(s);
+  const done = tasks.filter((t) => t.status === "done").length;
+  const title = `${r.epic ? `${r.epic} ` : ""}${s.title ?? s.slug}`;
+  const stage = `${stageOf(s, prText(r))}${lateTail(r, 0)}${r.levelLabel ? ` \xB7 ${r.levelLabel}` : ""}`;
+  const range = prRange(r, times, now2);
+  const inStage = stageElapsed(r, times, now2);
+  const stageClock = inStage === void 0 ? void 0 : s.paused ? esc(stageTime(r, times, now2) ?? "") : `${clock(now2 - inStage, now2, true)} ${esc(stageDoing(r))}`;
+  const time2 = [stageClock, range !== void 0 && esc(`PR in roughly ${range}`)].filter(Boolean).join(" \xB7 ");
+  const steps = taskSteps(tasks);
+  const wants = r.ready != null ? "Waiting on you" : isAsking(r) ? "Asking in its session" : void 0;
+  const pct = tasks.length === 0 ? 0 : Math.round(done / tasks.length * 100);
+  return `<header class="plan" style="--hue:${hue(r)}">
+  <h2>${link2 !== void 0 ? `<a href="${esc(link2)}">${esc(title)}</a>` : esc(title)}</h2>
+  <div class="stage"><span class="dot"></span>${esc(stage)}</div>
+  ${handsOffLines(r).map((l) => `<div class="handsoff">${lineWithLink(l)}</div>`).join("")}
+  ${s.paused ? `<div class="warn">Paused since ${esc((s.paused?.at ?? "?").slice(0, 10))}</div>` : ""}
+  ${wants ? `<div class="wants">${esc(wants)}</div>` : ""}
+  ${tasks.length > 0 ? `<div class="bar"><div style="width:${pct}%"></div></div><div class="meta">${done} of ${tasks.length} tasks merged${steps ? ` \xB7 ${esc(steps)}` : ""}</div>` : ""}
+  ${time2 ? `<div class="meta">${time2}</div>` : ""}
+  ${r.next?.text && r.state.stage !== "closed" ? `<div class="meta next">Next: ${esc(r.next.text)}</div>` : ""}
+</header>`;
+}
+function page2(title, body) {
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(title)}</title><style>${CSS}</style></head>
+<body><nav><a href="/">All plans</a><span id="live" title="updates live">\u25CF</span></nav>
+<main id="main">${body}</main><script>${LIVE_JS}</script></body></html>`;
+}
+function overview() {
+  const now2 = Date.now();
+  const all = syncRepos().map((repo) => ({ repo, view: readView(repo) }));
+  const waiting = all.flatMap(({ repo, view: view2 }) => waitingOn(view2.plans, void 0).map((r) => ({ repo, r })));
+  const active = all.reduce((n2, { view: view2 }) => n2 + view2.plans.filter(isActive).length, 0);
+  const repoBlock = ({ repo, view: view2 }) => {
+    const live = view2.plans.filter(isActive);
+    const closed = view2.plans.filter((r) => !isActive(r));
+    return `<section class="repo"><h2 class="reponame">${esc(repo.id)} <span class="meta">${esc(repo.root)} \xB7 <a href="/r/${encodeURIComponent(repo.id)}/records">records</a></span></h2>
+${repo.error !== void 0 ? `<p class="warn">${esc(repo.error)}</p>` : ""}
+${live.map((r) => `<article class="card">${planHeader(r, view2, now2, planHref(repo, r.state.slug))}</article>`).join("") || '<p class="meta">No active plans.</p>'}
+${closed.length > 0 ? `<details><summary>${closed.length} closed</summary>${closed.map((r) => `<div class="closed"><a href="${esc(planHref(repo, r.state.slug))}">${esc(r.state.title ?? r.state.slug ?? "")}</a> <span class="meta">${esc(prText(r) ?? "")}</span></div>`).join("")}</details>` : ""}</section>`;
+  };
+  const ordered2 = [...all].sort((a, b) => Number(b.view.plans.some(isActive)) - Number(a.view.plans.some(isActive)));
+  return `${waiting.length > 0 ? `<section class="waiting"><h3>Waiting on you</h3>${waiting.map(({ repo, r }) => `<div><span class="meta">${esc(repo.id)}</span> <a href="${esc(planHref(repo, r.state.slug))}">${esc(r.state.title ?? r.state.slug ?? "")}</a> \xB7 ${esc(r.ready != null ? "document ready to approve" : "asking in its session")}</div>`).join("")}</section>` : ""}
+<h1>${active} active plan${active === 1 ? "" : "s"} in ${all.length} repo${all.length === 1 ? "" : "s"}</h1>
+${all.length === 0 ? '<p class="meta">No repos yet. Run the server once from inside a repo, or pass --repo.</p>' : ordered2.map(repoBlock).join("")}`;
+}
+var TASK_CLASS = { done: "done", in_progress: "running" };
+function taskRow(t, agents) {
+  const own = agents.filter((a) => a.brief !== void 0 && a.brief.startsWith(`${t.id ?? "?"}-`));
+  const where = t.status === "done" ? "merged" : t.substep ?? (t.status === "in_progress" ? "started" : "not started");
+  return `<li class="task ${TASK_CLASS[t.status ?? ""] ?? "todo"}"><span class="tname">${esc(t.name ?? t.id ?? "?")}</span>
+  <span class="meta">${esc(where)}${t.fixRound ? ` \xB7 fix round ${t.fixRound}` : ""}${t.complexity ? ` \xB7 ${esc(t.complexity)}` : ""}</span>
+  ${own.filter((a) => a.status === "working").map((a) => agentCard(a)).join("")}</li>`;
+}
+function agentCard(a) {
+  const call = a.call ?? a.lastCall;
+  const took2 = a.durationMs !== void 0 ? esc(fmtDuration(a.durationMs)) : clock(a.startedAt, Date.now());
+  return `<div class="agent ${a.status}"><div><b>#${a.number} ${esc(a.title)}</b> <span class="meta">${esc(a.type)}${a.model ? ` \xB7 ${esc(a.model)}` : ""}</span></div>
+  ${call ? `<div class="call">${a.status === "working" ? "\u25B8 " : ""}${esc(call)}</div>` : ""}
+  <div class="meta">${esc(a.status)} \xB7 ${took2} \xB7 ${a.steps} steps${tokens(a.tokens ?? a.tokensLive) ? ` \xB7 ${tokens(a.tokens ?? a.tokensLive)}` : ""}${money(a.usd) ? ` \xB7 ${money(a.usd)}` : ""}</div></div>`;
+}
+function planPage(repo, slug) {
+  const v = readView(repo);
+  const r = v.plans.find((p) => p.state.slug === slug);
+  if (r === void 0) return void 0;
+  const now2 = Date.now();
+  const session2 = isActive(r) ? sessionNow(repo, r, now2) : void 0;
+  const agents = session2?.agents ?? [];
+  const phases = phasesOf(r.state);
+  const drift = list4(r.state.drift).filter((d) => !d.acked);
+  const working = agents.filter((a) => a.status === "working");
+  const loose2 = working.filter((a) => !tasksOf(r.state).some((t) => a.brief?.startsWith(`${t.id ?? "?"}-`)));
+  const ended = agents.filter((a) => a.status !== "working").slice(-12).reverse();
+  return `<p class="meta crumb">${esc(repo.id)}</p>${planHeader(r, v, now2)}
+${session2 === void 0 ? isActive(r) ? '<p class="meta">No session found for this plan on this machine.</p>' : "" : `<section class="session ${session2.alive ? "alive" : "idle"}">
+  <h3>Session <span class="meta">${session2.alive ? session2.isBusy ? "working" : "live" : `idle${session2.lastSeenSec !== void 0 ? ` \xB7 last seen ${clock(now2 - session2.lastSeenSec * 1e3, now2, true)} ago` : ""}`}${money(session2.usd) ? ` \xB7 ${money(session2.usd)}` : ""}</span></h3>
+  ${session2.activity ? `<div class="call">${session2.isBusy ? "\u25B8 " : ""}${esc(session2.activity)}</div>` : ""}
+  ${loose2.map(agentCard).join("")}
+</section>`}
+${phases.map((p) => `<section><h3>${esc(p.name ?? "Phase")} <span class="meta">${esc(p.status ?? "")}</span></h3><ul>${list4(p.tasks).map((t) => taskRow(t, agents)).join("")}</ul></section>`).join("")}
+${r.linearDue ? `<p class="meta">\u2191 ${r.linearDue} Linear update${r.linearDue === 1 ? "" : "s"} waiting to be sent</p>` : ""}
+${drift.length > 0 ? `<section><h3 class="warn">${drift.length} out-of-scope edit${drift.length === 1 ? "" : "s"}</h3><ul>${drift.slice(0, 20).map((d) => `<li class="meta">${esc(d.path ?? "?")}</li>`).join("")}</ul></section>` : ""}
+${ended.length > 0 ? `<details><summary>${ended.length} finished agent${ended.length === 1 ? "" : "s"}</summary>${ended.map(agentCard).join("")}</details>` : ""}`;
+}
+function recordsPage(repo) {
+  const recs = listRecords(context(repo.root));
+  return `<p class="meta crumb">${esc(repo.id)}</p><h1>Records</h1>${recs.map((r) => `<div class="closed"><b>${esc(r.title || r.slug)}</b> <span class="meta">${esc(r.date)}</span>${r.why ? `<div class="meta">${esc(r.why)}</div>` : ""}</div>`).join("")}`;
+}
+var CSS = `
+:root{color-scheme:light dark;--bg:#fafafa;--fg:#18181b;--dim:#71717a;--card:#fff;--line:#e4e4e7}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0b0e;--fg:#e4e4e7;--dim:#a1a1aa;--card:#16161a;--line:#27272a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 ui-sans-serif,system-ui,-apple-system,sans-serif}
+nav{display:flex;gap:18px;padding:12px 24px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg)}
+nav a{color:var(--fg);text-decoration:none;font-weight:600}#live{margin-left:auto;color:var(--dim);font-size:12px}#live.on{color:#16a34a}
+main{max-width:920px;margin:0 auto;padding:20px 24px 60px}h1{font-size:20px;margin:8px 0 16px}h2{font-size:18px;margin:0}h3{font-size:15px;margin:18px 0 8px}
+a{color:inherit}.meta{color:var(--dim);font-size:13px}.warn{color:#d97706}.wants{color:#c026d3;font-weight:600;margin-top:4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0 0 12px}
+.plan{border-left:4px solid var(--hue);padding-left:12px}.stage{color:var(--hue);font-weight:600;margin:2px 0}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--hue);margin-right:6px}
+.handsoff{color:var(--hue);font-size:13px}.bar{height:8px;background:var(--line);border-radius:4px;overflow:hidden;margin:8px 0 4px;max-width:420px}.bar div{height:100%;background:var(--hue)}
+.next{margin-top:4px}ul{list-style:none;padding:0;margin:0}.task{padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;background:var(--card)}
+.task.done .tname{color:var(--dim);text-decoration:line-through}.task.running{border-color:#ca8a04}.tname{font-weight:600;margin-right:8px}
+.agent{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:6px 0;background:var(--card)}.agent.working{border-color:#16a34a}.agent.failed{border-color:#dc2626}
+.call{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;margin:2px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.session{border:1px solid var(--line);border-radius:10px;padding:4px 14px 10px;margin:14px 0}.session.alive{border-color:#16a34a}
+.waiting{border:1px solid #c026d3;border-radius:10px;padding:4px 14px 10px;margin-bottom:16px}.closed{padding:6px 0;border-bottom:1px solid var(--line)}
+details{margin-top:16px}summary{cursor:pointer;color:var(--dim)}
+.repo{margin:0 0 32px}.reponame{font-size:16px;margin:24px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}.reponame .meta{font-weight:400}.crumb{margin:0 0 6px}`;
+var LIVE_JS = `(()=>{const dot=document.getElementById('live');let busy=false,again=false;
+const fmt=(ms,coarse)=>{const t=Math.max(0,Math.round(ms/1000)),h=Math.floor(t/3600),m=Math.floor(t%3600/60);
+if(h>0)return h+'h '+String(m).padStart(2,'0')+'m';if(coarse)return Math.max(1,Math.round(t/60))+'m';return m>0?m+'m '+(t%60)+'s':t+'s'};
+const tick=()=>{const now=Date.now();for(const e of document.querySelectorAll('.tick')){const s=Number(e.dataset.start);
+if(Number.isFinite(s))e.textContent=fmt(now-s,e.dataset.coarse==='1')}};setInterval(tick,1000);
+const swap=async()=>{if(busy){again=true;return}busy=true;try{const r=await fetch(location.href,{cache:'no-store'});
+const d=new DOMParser().parseFromString(await r.text(),'text/html');const m=d.getElementById('main');
+if(m){const open=[...document.querySelectorAll('details')].map(x=>x.open);document.getElementById('main').replaceWith(m);
+document.querySelectorAll('details').forEach((x,i)=>{if(open[i])x.open=true});tick()}}catch{}finally{busy=false;if(again){again=false;swap()}}};
+const es=new EventSource('/events');es.onopen=()=>dot.classList.add('on');es.onerror=()=>dot.classList.remove('on');
+es.addEventListener('change',swap);})();`;
+
+// plugins/cairn/cli/src/commands/serve.ts
+var DEFAULT_PORT = 4747;
+var POLL_MS = 2e3;
+var HTML = "text/html; charset=utf-8";
+var PORT_TRIES = 10;
+var url = (port) => `http://localhost:${port}/`;
+var isLocalHost = (h) => h !== void 0 && /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(h);
+function send(res, code, type, body) {
+  res.writeHead(code, {
+    "content-type": type,
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'"
+  });
+  res.end(body);
+}
+function handle(req, res, clients) {
+  if (!isLocalHost(req.headers.host)) return send(res, 403, "text/plain", "localhost only");
+  if (req.method !== "GET") return send(res, 405, "text/plain", "read-only");
+  let path;
+  try {
+    path = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
+  } catch {
+    return send(res, 400, "text/plain", "bad path");
+  }
+  try {
+    if (path === "/events") {
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+      res.write(": hello\n\n");
+      clients.add(res);
+      req.on("close", () => clients.delete(res));
+      return;
+    }
+    if (path === "/") return send(res, 200, HTML, page2("cairn", overview()));
+    if (path === "/api/status.json") {
+      return send(res, 200, "application/json", JSON.stringify({ repos: syncRepos().map((r) => ({ id: r.id, root: r.root, ...r.error ? { error: r.error } : {}, ...readView(r) })) }));
+    }
+    const m = /^(\/api)?\/r\/([^/]+)\/(records|plan\/([^/]+?)(\.json)?)$/.exec(path);
+    const repo = m === null ? void 0 : repoById(m[2]);
+    if (m === null || repo === void 0) return send(res, 404, "text/plain", "not found");
+    const [, api, , what, slug, ext] = m;
+    if (what === "records" && api === void 0) return send(res, 200, HTML, page2(`cairn \xB7 ${repo.id} records`, recordsPage(repo)));
+    if (slug === void 0 || api !== void 0 !== (ext !== void 0)) return send(res, 404, "text/plain", "not found");
+    if (api !== void 0) {
+      const row = readView(repo).plans.find((p) => p.state.slug === slug);
+      return row === void 0 ? send(res, 404, "application/json", "{}") : send(res, 200, "application/json", JSON.stringify({ repo: repo.id, row, session: sessionNow(repo, row) ?? null }));
+    }
+    const body = planPage(repo, slug);
+    return body === void 0 ? send(res, 404, "text/plain", "no such plan") : send(res, 200, HTML, page2(`cairn \xB7 ${slug}`, body));
+  } catch (e) {
+    send(res, 500, "text/plain", e instanceof Error ? e.message : String(e));
+  }
+}
+function watch(clients) {
+  const last = /* @__PURE__ */ new Map();
+  const tick = () => {
+    const now2 = Date.now();
+    const notes = sessionNotes(now2);
+    let moved = false;
+    const seen = /* @__PURE__ */ new Set();
+    for (const repo of syncRepos()) {
+      seen.add(repo.root);
+      try {
+        let sig = signature(repo, readView(repo, now2), notes, now2);
+        if (last.get(repo.root) === sig) continue;
+        if (last.has(repo.root)) {
+          delete repo.cached;
+          sig = signature(repo, readView(repo, now2), notes, now2);
+        }
+        last.set(repo.root, sig);
+        moved = true;
+      } catch {
+      }
+    }
+    for (const root of [...last.keys()]) {
+      if (!seen.has(root)) {
+        last.delete(root);
+        moved = true;
+      }
+    }
+    if (moved) for (const c of clients) c.write("event: change\ndata: {}\n\n");
+  };
+  tick();
+  return setInterval(tick, POLL_MS);
+}
+function startServer2(port, writeRun = true) {
+  sessionNotes(Date.now(), true);
+  const clients = /* @__PURE__ */ new Set();
+  return new Promise((resolveStart, reject) => {
+    const attempt = (p, triesLeft) => {
+      const server = createServer((req, res) => handle(req, res, clients));
+      server.once("error", (e) => {
+        if (e.code === "EADDRINUSE" && triesLeft > 0 && p !== 0) attempt(p + 1, triesLeft - 1);
+        else reject(e);
+      });
+      server.listen(p, "127.0.0.1", () => {
+        const address = server.address();
+        const bound = typeof address === "object" && address !== null ? address.port : p;
+        if (writeRun) {
+          mkdirSync11(dirname7(runFile()), { recursive: true });
+          writeFileSync7(runFile(), JSON.stringify({ port: bound, pid: process.pid, startedAt: (/* @__PURE__ */ new Date()).toISOString() }) + "\n");
+        }
+        const timer = watch(clients);
+        const close = () => new Promise((done) => {
+          clearInterval(timer);
+          for (const c of clients) c.end();
+          if (writeRun && runningServer()?.pid === process.pid) rmSync8(runFile(), { force: true });
+          server.close(() => done());
+        });
+        const stop = () => void close().then(() => process.exit(0));
+        process.once("SIGINT", stop);
+        process.once("SIGTERM", stop);
+        resolveStart({ port: bound, close });
+      });
+    };
+    attempt(port, PORT_TRIES);
+  });
+}
+var pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function waitFor(read, ms) {
+  for (let waited = 0; waited <= ms; waited += 100) {
+    const v = read();
+    if (v !== void 0) return v;
+    pause(100);
+  }
+  return void 0;
+}
+function cmdServe(cwd, args, opts) {
+  const [sub, ...rest] = args;
+  if (sub === "status") return serveStatus();
+  if (sub === "stop") return serveStop();
+  const paths = sub === void 0 ? [] : [sub, ...rest];
+  const added = [];
+  const skipped = [];
+  const before = new Set(listedRepos());
+  const here = addRepo(cwd);
+  if (here !== void 0 && !before.has(here)) added.push(here);
+  for (const p of paths) {
+    const root = addRepo(p);
+    if (root === void 0) skipped.push(p);
+    else if (!before.has(root) && !added.includes(root)) added.push(root);
+  }
+  const notes = [
+    ...added.map((r) => `Added ${r}.`),
+    ...skipped.map((p) => `Skipped ${p}: not inside a git repository.`)
+  ];
+  const portOpt = opts.port;
+  const port = portOpt === void 0 ? DEFAULT_PORT : Number(portOpt);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new CliError(`--port must be a port number, not "${String(portOpt)}"`);
+  if (opts.foreground === true) {
+    startServer2(port).then(
+      (s) => process.stdout.write(`cairn web view: ${url(s.port)} (${listedRepos().length} repo${listedRepos().length === 1 ? "" : "s"}; Ctrl-C stops it)
+`),
+      (e) => {
+        process.stderr.write(`cairn serve: ${e.message}
+`);
+        process.exit(1);
+      }
+    );
+    return { message: notes.join("\n") };
+  }
+  const running = runningServer();
+  if (running !== void 0) {
+    return { message: [`The web view is running: ${url(running.port)}`, ...notes].join("\n"), data: { url: url(running.port), pid: running.pid, started: false, added } };
+  }
+  mkdirSync11(dirname7(logFile()), { recursive: true });
+  const log2 = openSync6(logFile(), "a");
+  const child = spawn4(process.execPath, [process.argv[1], "serve", "--foreground", "--port", String(port)], {
+    detached: true,
+    stdio: ["ignore", log2, log2],
+    env: { ...process.env, CLAUDE_CODE_SESSION_ID: "" }
+  });
+  child.unref();
+  const up = waitFor(() => {
+    const r = runningServer();
+    return r !== void 0 && r.pid === child.pid ? r : void 0;
+  }, 5e3);
+  if (up === void 0) throw new CliError(`the web view did not start; see ${logFile()}`);
+  return { message: [`Started the web view: ${url(up.port)}`, ...notes, "It runs until `cairn serve stop` or a restart."].join("\n"), data: { url: url(up.port), pid: up.pid, started: true, added } };
+}
+function serveStatus() {
+  const running = runningServer();
+  const repos3 = listedRepos();
+  const list5 = repos3.length > 0 ? repos3.map((r) => `  ${r}`).join("\n") : "  (none yet: run `cairn serve` inside a repo)";
+  const head = running === void 0 ? "The web view is not running. Start it with `cairn serve`." : `The web view is running: ${url(running.port)} (pid ${running.pid})`;
+  return { message: `${head}
+Repos:
+${list5}`, data: { running: running !== void 0, ...running ? { url: url(running.port), pid: running.pid } : {}, repos: repos3 } };
+}
+function serveStop() {
+  const running = runningServer();
+  if (running === void 0) return { message: "The web view is not running.", data: { stopped: false } };
+  try {
+    process.kill(running.pid, "SIGTERM");
+  } catch {
+  }
+  const gone = waitFor(() => runningServer() === void 0 ? true : void 0, 3e3);
+  if (gone === void 0) throw new CliError(`the web view (pid ${running.pid}) did not stop`);
+  rmSync8(runFile(), { force: true });
+  return { message: "Stopped the web view.", data: { stopped: true } };
 }
 
 // plugins/cairn/cli/src/main.ts
-var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "visual", "summary", "no-summary", "as-built", "ready", "clear", "unproven", "failed", "blocks-milestone", "plan-only", "fresh", "read", "dry-run"]);
+var BOOLEAN = /* @__PURE__ */ new Set(["json", "full", "all", "replan", "now", "no-worktree", "human", "open", "dismiss", "lasting", "refresh", "board", "merge", "links", "claim", "again", "force", "here", "proofs", "no-proofs", "visual", "summary", "no-summary", "as-built", "ready", "clear", "unproven", "failed", "blocks-milestone", "plan-only", "fresh", "read", "dry-run", "foreground"]);
 var REPEATABLE = /* @__PURE__ */ new Set(["where", "for"]);
 function parseArgs(argv, cwd = process.cwd()) {
   const pos = [];
@@ -17621,7 +18312,7 @@ ${v}` : v;
   const noteFile = opts["note-file"];
   if (typeof noteFile === "string") {
     try {
-      opts.note = readFileSync12(resolve4(cwd, noteFile), "utf8");
+      opts.note = readFileSync13(resolve5(cwd, noteFile), "utf8");
     } catch (e) {
       throw new CliError(`cannot read --note-file ${noteFile}: ${e.message}`);
     }
@@ -17629,7 +18320,7 @@ ${v}` : v;
   const textFile = opts["text-file"];
   if (typeof textFile === "string") {
     try {
-      opts.text = readFileSync12(resolve4(cwd, textFile), "utf8");
+      opts.text = readFileSync13(resolve5(cwd, textFile), "utf8");
     } catch (e) {
       throw new CliError(`cannot read --text-file ${textFile}: ${e.message}`);
     }
@@ -17648,6 +18339,7 @@ var USAGE7 = `cairn: plan state for the agent-driven lifecycle. See references/c
   repro "<command>" | escalate (fix plans)
   linear [status] | linear import|pending [--claim --workspace <name>]|settle [<slug>] [--read]|sent|drop|depends|ack|release|board \u2026 (plans that pull Linear issues in)
   milestone new|page|status|approve|next|start|land|hold|pr \u2026 (a whole Linear milestone as one run: one brief, plans landing on a milestone branch)
+  serve [<repo path>\u2026] [--port N] | serve status | serve stop (the web view: every listed repo's plans on a local page, read-only)
 Flags: --json, --note "\u2026", --note-file <path>, --call "what you chose and why" (a how-choice past a check), --not-done "why; tried; proposed fix" (an unmet part of the goal; the PR becomes a draft)`;
 var MOVES = /* @__PURE__ */ new Set(["task", "phase", "ready", "advance", "approve", "plan"]);
 function withLinearDue(cmd, cwd, r) {
@@ -17664,8 +18356,12 @@ ${line}` : line, data: { ...r.data, linearDue: n2 } };
     return r;
   }
 }
+var READS = /* @__PURE__ */ new Set(["status", "records", "index", "context", "trace", "render", "serve", "help", "--help"]);
+var READS_IN = { milestone: /* @__PURE__ */ new Set(["status", "session", "open", "next"]), linear: /* @__PURE__ */ new Set(["board", "status", "shape", "relink"]), prove: /* @__PURE__ */ new Set(["list"]) };
+var readsOnly = (cmd, sub) => cmd === void 0 || READS.has(cmd) || sub !== void 0 && READS_IN[cmd]?.has(sub) === true;
 function run2(argv, cwd = process.cwd(), stdin) {
   const { pos } = parseArgs(argv, cwd);
+  if (!readsOnly(pos[0], pos[1])) noteSession(cwd);
   return withLinearDue(pos[0], cwd, dispatch(argv, cwd, stdin));
 }
 function dispatch(argv, cwd, stdin) {
@@ -17753,6 +18449,8 @@ function dispatch(argv, cwd, stdin) {
       return cmdMilestone(ctx(), a, b, opts);
     case "visual":
       return cmdVisual(ctx(), a, opts, b);
+    case "serve":
+      return cmdServe(cwd, [a, b, ...rest].filter((x) => x !== void 0), opts);
     case void 0:
     case "help":
     case "--help":
@@ -17764,7 +18462,7 @@ ${USAGE7}`);
 }
 function readStdin() {
   try {
-    return JSON.parse(readFileSync12(0, "utf8") || "{}");
+    return JSON.parse(readFileSync13(0, "utf8") || "{}");
   } catch {
     return {};
   }
@@ -17794,7 +18492,7 @@ function main(argv) {
     const notesIn = argv[0] === "new" && argv.some((x, i) => x === "--notes" && argv[i + 1] === "-");
     const reads = argv[0] === "linear" && (argv[1] === "import" || argv[1] === "settle" && argv.includes("--read")) || argv[0] === "milestone" && argv[1] === "new" || notesIn;
     const piped = reads && !argv.some((x) => x === "--file" || x.startsWith("--file=")) && !process.stdin.isTTY;
-    const r = run2(argv, process.cwd(), piped ? readFileSync12(0, "utf8") : void 0);
+    const r = run2(argv, process.cwd(), piped ? readFileSync13(0, "utf8") : void 0);
     if (json || r.message !== "") process.stdout.write((json ? JSON.stringify({ ok: true, message: r.message, ...r.data }, null, 2) : r.message) + "\n");
     return 0;
   } catch (e) {

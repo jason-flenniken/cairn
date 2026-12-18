@@ -46,11 +46,13 @@ import {
   type Result,
 } from './commands.ts';
 import { CliError, Refusal } from './util.ts';
+import { cmdServe } from './commands/serve.ts';
+import { noteSession } from './web.ts';
 import { sendable } from './linear.ts';
 import { loadState } from './state.ts';
 import { procedurePath } from './commands/status.ts';
 
-const BOOLEAN = new Set(['json', 'full', 'all', 'replan', 'now', 'no-worktree', 'human', 'open', 'dismiss', 'lasting', 'refresh', 'board', 'merge', 'links', 'claim', 'again', 'force', 'here', 'proofs', 'no-proofs', 'visual', 'summary', 'no-summary', 'as-built', 'ready', 'clear', 'unproven', 'failed', 'blocks-milestone', 'plan-only', 'fresh', 'read', 'dry-run']);
+const BOOLEAN = new Set(['json', 'full', 'all', 'replan', 'now', 'no-worktree', 'human', 'open', 'dismiss', 'lasting', 'refresh', 'board', 'merge', 'links', 'claim', 'again', 'force', 'here', 'proofs', 'no-proofs', 'visual', 'summary', 'no-summary', 'as-built', 'ready', 'clear', 'unproven', 'failed', 'blocks-milestone', 'plan-only', 'fresh', 'read', 'dry-run', 'foreground']);
 /** Flags that may repeat; the values are joined with newlines. */
 const REPEATABLE = new Set(['where', 'for']);
 
@@ -103,6 +105,7 @@ const USAGE = `cairn: plan state for the agent-driven lifecycle. See references/
   repro "<command>" | escalate (fix plans)
   linear [status] | linear import|pending [--claim --workspace <name>]|settle [<slug>] [--read]|sent|drop|depends|ack|release|board … (plans that pull Linear issues in)
   milestone new|page|status|approve|next|start|land|hold|pr … (a whole Linear milestone as one run: one brief, plans landing on a milestone branch)
+  serve [<repo path>…] [--port N] | serve status | serve stop (the web view: every listed repo's plans on a local page, read-only)
 Flags: --json, --note "…", --note-file <path>, --call "what you chose and why" (a how-choice past a check), --not-done "why; tried; proposed fix" (an unmet part of the goal; the PR becomes a draft)`;
 
 /** Commands that move a plan along, and so may queue Linear updates: each says when updates are waiting to be sent. */
@@ -123,9 +126,17 @@ function withLinearDue(cmd: string | undefined, cwd: string, r: Result): Result 
   }
 }
 
+/** The commands that change nothing, among them every one the pane runs (hooks/mod: status, records, linear board, milestone status|session|open). */
+const READS = new Set(['status', 'records', 'index', 'context', 'trace', 'render', 'serve', 'help', '--help']);
+const READS_IN: Record<string, Set<string>> = { milestone: new Set(['status', 'session', 'open', 'next']), linear: new Set(['board', 'status', 'shape', 'relink']), prove: new Set(['list']) };
+const readsOnly = (cmd: string | undefined, sub: string | undefined) => cmd === undefined || READS.has(cmd) || (sub !== undefined && READS_IN[cmd]?.has(sub) === true);
+
 /** `stdin` is what `cairn linear import` was piped; main() reads it, never run(). */
 export function run(argv: string[], cwd = process.cwd(), stdin?: string): Result {
   const { pos } = parseArgs(argv, cwd);
+  // The web view finds a plan's session by the folder its cairn commands run in (web.ts noteSession). A command that only
+  // reads does not count: the pane reads every plan's status, and a session that only looks at a plan is not working on it.
+  if (!readsOnly(pos[0], pos[1])) noteSession(cwd);
   return withLinearDue(pos[0], cwd, dispatch(argv, cwd, stdin));
 }
 
@@ -214,6 +225,8 @@ function dispatch(argv: string[], cwd: string, stdin?: string): Result {
       return cmdMilestone(ctx(), a, b, opts);
     case 'visual':
       return cmdVisual(ctx(), a, opts, b);
+    case 'serve':
+      return cmdServe(cwd, [a, b, ...rest].filter((x): x is string => x !== undefined), opts);
     case undefined:
     case 'help':
     case '--help':

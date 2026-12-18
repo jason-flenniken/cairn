@@ -2,8 +2,9 @@
 // The quick check cairn runs when a task merges (`testQuick`): the typecheck, plus only the tests a task's changed
 // files point at. The full suite still runs at each phase end and in Check.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
-import { basename } from 'node:path';
+import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 
 const TESTS = 'plugins/cairn/cli/test';
 const changed = (process.env.CAIRN_CHANGED_FILES ?? '').split(/\s+/).filter(Boolean);
@@ -28,6 +29,6 @@ for (const f of changed) {
   if (/^plugins\/cairn\/(procedures|skills|agents|templates|references)\//.test(f) || f === 'README.md')
     for (const t of all) if (t.endsWith('-doc.test.ts') || t.endsWith('-docs.test.ts') || ['procedures.test.ts', 'skills.test.ts', 'templates.test.ts'].includes(t)) pick.add(t);
 }
-if (pick.size) run('node', ['--test', ...[...pick].sort().map((t) => `${TESTS}/${t}`)], { CAIRN_HOST: 'local' });
+if (pick.size) run('node', ['--test', ...[...pick].sort().map((t) => `${TESTS}/${t}`)], { CAIRN_HOST: 'local', CAIRN_HOME: mkdtempSync(join(tmpdir(), 'cairn-home-')), CLAUDE_CODE_SESSION_ID: '' });
 if (changed.some((f) => /^plugins\/cairn\/(hooks|types|\.claude-plugin)\//.test(f))) run('npm', ['run', '--silent', 'test:mod']);
 console.log(`quick: typecheck, ${pick.size} CLI test file(s)`);

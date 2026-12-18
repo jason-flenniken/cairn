@@ -65,15 +65,7 @@ export function fit(text: string, columns: number): string {
 /** The first of the texts that fits `columns`; the last one when none does. */
 export const fitting = (columns: number, texts: string[]) => texts.find(x => cells(x) <= columns) ?? (texts.at(-1) as string)
 
-/** 6m 12s, 45s, 1h 05m; coarse drops the seconds under an hour (12m). */
-export function fmtDuration(ms: number, isCoarse = false): string {
-  const total = Math.max(0, Math.round(ms / 1000))
-  const h = Math.floor(total / 3600)
-  const m = Math.floor((total % 3600) / 60)
-  if (h > 0) return `${h}h ${String(m).padStart(2, '0')}m`
-  if (isCoarse) return `${Math.max(1, Math.round(total / 60))}m`
-  return m > 0 ? `${m}m ${total % 60}s` : `${total}s`
-}
+export { fmtDuration } from './plan-text.ts'
 
 /** The clock a card's timer shows: 9:52, and 1:02:03 from one hour. */
 export function fmtClock(ms: number): string {
