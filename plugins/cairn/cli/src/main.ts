@@ -103,6 +103,7 @@ const USAGE = `cairn: plan state for the agent-driven lifecycle. See references/
   index | pause [--now] | resume [<slug>] | close | render | records | migrate | context (the project context block, config and review rules)
   merge-check (right before merging the PR) | trace <path>:<start>[-<end>] [--base <branch>]
   repro "<command>" | escalate (fix plans)
+  new <slug> --track batch, linear import, plan load (many Linear tickets in one run; the groups are in batch.md)
   linear [status] | linear import|pending [--claim --workspace <name>]|settle [<slug>] [--read]|sent|drop|depends|ack|release|board … (plans that pull Linear issues in)
   milestone new|page|status|approve|next|start|land|hold|pr … (a whole Linear milestone as one run: one brief, plans landing on a milestone branch)
   serve [<repo path>…] [--port N] | serve status | serve stop (the web view: every listed repo's plans on a local page, read-only)

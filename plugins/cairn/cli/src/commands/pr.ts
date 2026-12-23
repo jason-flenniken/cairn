@@ -7,14 +7,16 @@ import { loadState, log } from '../state.ts';
 import { planTarget } from '../target.ts';
 import type { State } from '../types.ts';
 import { CliError, now, readText, Refusal } from '../util.ts';
-import { mutate, planCtx, planFile, recordProblems, suiteGreenAtHead, type Opts, type PlanCtx, type Result } from '../shared.ts';
+import { mutate, planCtx, planFile, suiteGreenAtHead, type Opts, type PlanCtx, type Result } from '../shared.ts';
+import { isBatch } from '../batch.ts';
 import { fastLane } from './fix.ts';
 import { closingKeys, crossPlanBlockers } from './linear.ts';
+import { parentKeys } from '../linear.ts';
 import { changesSince } from './merge.ts';
 import { proofProblems } from './prove.ts';
 import { slowDone, slowProblem, slowStanding } from './slow.ts';
 import { trackPlan } from './settle.ts';
-import { prdEditedSinceApproval } from './stages.ts';
+import { prdEditedSinceApproval, recordCheck } from './stages.ts';
 import { approvedPage, copyStanding, refreshAfter, VISUAL_PAGE } from './visual.ts';
 
 /**
@@ -51,8 +53,7 @@ export function prReport(pc: PlanCtx, s: State): PrReport {
   if (!suite) notDone.push(`The full test suite is not green on this commit${s.lastRed?.failing?.length ? ` (${s.lastRed.failing[0]})` : ''}`);
   const slow = slowProblem(pc, s);
   if (slow) notDone.push(slow.charAt(0).toUpperCase() + slow.slice(1));
-  const fix = fastLane(s);
-  if (!fix && s.evidence.verify?.result !== 'pass') notDone.push('The check stage did not pass');
+  if (!fastLane(s) && !isBatch(s) && s.evidence.verify?.result !== 'pass') notDone.push('The check stage did not pass');
   const review = s.evidence.review;
   if (review?.result !== 'pass') notDone.push('The review did not pass');
   else if (review.blocking) notDone.push(`${review.blocking} blocking review finding${review.blocking === 1 ? '' : 's'} still open`);
@@ -108,6 +109,8 @@ export function prBody(pc: PlanCtx, s: State): { title: string; body: string; re
   const built = (sections(readText(planFile(pc, 'RECORD.md')) ?? '').get('what was built') ?? '').trim();
   // A pass lists the notes it moved out as too big, so they are not mistaken for dropped ones.
   const moved = (s.suggestions ?? []).filter((x) => x.kind === 'moved').map((x) => x.text);
+  // A batch says which of its tickets it did not build, and why: left out on purpose, so not something undone.
+  const left = isBatch(s) ? (s.linear?.issues ?? []).filter((i) => i.released && !parentKeys(s.linear!.issues).has(i.key)).map((i) => `${i.key} ${i.title}: ${i.released!.reason}`) : [];
   // Linear closes each of these when the pull request merges.
   const closes = closingKeys(pc, s).map((k) => `Closes ${k}`);
   const text = [
@@ -122,8 +125,9 @@ export function prBody(pc: PlanCtx, s: State): { title: string; body: string; re
     ...list(r.notDone),
     '',
     ...(moved.length ? [`## Moved out of this pass (${moved.length})`, ...list(moved), '', 'Too big for a polish pass: kept as follow-ups (filed in Linear when the repo uses it).', ''] : []),
+    ...(left.length ? [`## Left out (${left.length})`, ...list(left), ''] : []),
     ...(after.length ? [`**Merge after:** ${after.join('; ')}`, ''] : []),
-    r.draft ? 'This is a draft because something above is not done. Merge it as it is, or send it back with notes.' : 'Everything the PRD asked for is done and green. Merging is your sign-off.',
+    r.draft ? 'This is a draft because something above is not done. Merge it as it is, or send it back with notes.' : isBatch(s) ? 'Every ticket taken is built and green. Merging is your sign-off.' : 'Everything the PRD asked for is done and green. Merging is your sign-off.',
     '',
     ...(approvedPage(pc, s) ? [`Visual brief${s.visual?.built ? ', updated to what was built' : ', as approved'}: \`${VISUAL_PAGE}\` in the plan folder (open it in a browser)${s.visual?.copy ? ` · private copy, for the person who ran this: ${s.visual.copy.url}` : ''}`, ''] : []),
     `Plan: \`${s.slug}\` · record: \`RECORD.md\` in the plan folder`,
@@ -174,8 +178,8 @@ export function cmdPr(ctx: Ctx, action: string | undefined, opts: Opts, what?: s
   if (action === 'body') return { message: body, data: { title, body, ...report } };
 
   if (!['ship', 'learn', 'closed'].includes(s0.stage)) throw new Refusal(`the pull request opens at ship; the plan is in ${s0.stage}`, ['cairn next']);
-  const record = fastLane(s0) ? [] : recordProblems(pc);
-  if (record.length) throw new Refusal(record.join('; '), ['write RECORD.md from templates/record.md']);
+  const record = fastLane(s0) ? undefined : recordCheck(pc, isBatch(s0) ? 'batch' : 'feature');
+  if (record?.problems.length) throw new Refusal(record.problems.join('; '), [record.fix]);
   refreshAfter(pc);
   const pushed = gitTry(['push', '-u', 'origin', s0.branch], wt);
   if (!pushed.ok) throw new Refusal(`could not push ${s0.branch}: ${pushed.out}`, ['check the remote and credentials, then run cairn pr open again']);

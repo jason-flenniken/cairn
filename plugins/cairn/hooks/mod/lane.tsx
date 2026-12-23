@@ -26,7 +26,9 @@ function mainOf(r: CairnPlanRow, s: CairnPlanSession): { main: Main; idleSince: 
 }
 
 /** The stages whose plan has a plan.md to open. */
-const hasPlanFile = (r: CairnPlanRow) => !['discover', 'repro', 'prd'].includes(r.state.stage ?? '')
+/** The file that says what the plan builds; a fix and a quick change have none. */
+const planFileOf = (r: CairnPlanRow) => (r.state.track === 'batch' ? 'batch.md' : r.state.track === 'fix' || r.state.track === 'quick' ? undefined : 'plan.md')
+const hasPlanFile = (r: CairnPlanRow) => planFileOf(r) !== undefined && !['discover', 'repro', 'prd'].includes(r.state.stage ?? '')
 
 /** What the view draws from: the run the plan is in (none for a plan outside every run), its lane, its row, and its session once read. */
 export type LaneView = {
@@ -88,7 +90,7 @@ export async function laneDetail($: EngineInterface, base: Pick<CardContext, 'ui
       <Button key="lane:back" label="Back" onPress={() => act($, async () => { await setTaskFocus($, null); await setFocus($, null) })} />
       {r?.ready !== undefined && <Button key="lane:ready" label="Open PRD" onPress={() => act($, () => openDoc($, 'cairn', { file: (r.ready as CairnReady).file, title: `PRD: ${title}`, kind: 'prd' }))} />}
       {r?.worktree !== undefined && hasPlanFile(r) && (
-        <Button key="lane:plan" label="Open plan" onPress={() => act($, () => openDoc($, 'cairn', { file: `${planDir(r)}/plan.md`, title: `Plan: ${title}`, kind: 'plan' }))} />
+        <Button key="lane:plan" label="Open plan" onPress={() => act($, () => openDoc($, 'cairn', { file: `${planDir(r)}/${planFileOf(r)}`, title: `Plan: ${title}`, kind: 'plan' }))} />
       )}
       {v.onResume !== undefined && <Button key={`resume:${l.slug}`} label="Resume" onPress={v.onResume} />}
       {isOrca && run !== undefined && <Button key="lane:orca" label="Open in Orca" onPress={() => act($, showInOrca)} />}

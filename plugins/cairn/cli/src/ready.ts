@@ -65,7 +65,8 @@ export function readySet(s: State, maxParallel: number): ReadyResult {
   const result: ReadyResult = { ready: [], inProgress, waiting: [], phase };
   if (!phase || !buildOpen(s) || s.paused) return result;
   let room = Math.max(0, maxParallel - inProgress.filter((x) => HOLDS_BUILDER.has(x.substep)).length);
-  const taken = inProgress.map((x) => x.scope);
+  // A task that was set aside may never come back, so it holds no files: one that does is merged like any other, conflicts included.
+  const taken = inProgress.filter((x) => !setAside(x)).map((x) => x.scope);
   const open = [phase];
   for (let i = s.phases.indexOf(phase) + 1; i < s.phases.length && s.phases[i].overlap; i++) open.push(s.phases[i]);
   for (const sl of open.flatMap((p) => p.tasks)) {

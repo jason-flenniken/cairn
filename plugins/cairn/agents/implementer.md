@@ -29,7 +29,7 @@ Run only the tests relevant to your change before committing, never the whole su
 **The dev server.** A proof starts and stops its own server on its own port (`CAIRN_PORT`). Never start one by hand for a proof, and never stop a process by name or port (`pkill`, `lsof | xargs kill`): it may be another builder's.
 
 ## Questions and limits
-Nobody is available to ask: the run is hands-off, and your report goes to the main session, never to the user. When a requirement, signature, or constraint is unclear, read the PRD, the plan and the decisions the brief names, and take the reading that is easiest to undo; say which on your Concerns line. Report NEEDS_CONTEXT only when the work cannot go on without a fact you cannot find, with the specific question: the main session answers it from the documents or takes a default. If the task needs an architectural decision the brief doesn't make, or you are lost after reading broadly, report BLOCKED and say what you tried; the main session sets the task aside when nothing else works. If a file you are creating outgrows the plan's intent, finish and report DONE_WITH_CONCERNS.
+Nobody is available to ask: the run is hands-off, and your report goes to the main session, never to the user. When a requirement, signature, or constraint is unclear, read the PRD, the plan and the decisions the brief names, and take the reading that is easiest to undo; say which on your Concerns line. In a batch (the brief has a **Tickets** section), what the product should do is not yours to pick: leave that ticket out, as the brief says. Report NEEDS_CONTEXT only when the work cannot go on without a fact you cannot find, with the specific question: the main session answers it from the documents or takes a default. If the task needs an architectural decision the brief doesn't make, or you are lost after reading broadly, report BLOCKED and say what you tried; the main session sets the task aside when nothing else works. If a file you are creating outgrows the plan's intent, finish and report DONE_WITH_CONCERNS.
 
 Before you add any of these, report NEEDS_CONTEXT naming it, unless the brief already decides it; the main session decides from the documents:
 - a new auth flow
@@ -61,6 +61,7 @@ Commits: <short sha> <subject>, ...
 Files: <paths changed>
 Tests: <command> -> <result, e.g. "14 passed, 0 failed">
 Concerns / questions: <specifics, or "none">
+Left out: <only when the brief has a Tickets section: one line per ticket you did not build, "<KEY> — <the open question>", or "none">
 Trust boundary: <none, or which your diff touches: auth, money, deletes, migrations, a public API, untrusted input, personal data, a new dependency, model output, shell commands or paths built from data>
 Suggestions: <up to 3 lines, each "<area: tests|security|perf|quality|ux|docs> | <glob or path> | <the follow-up worth doing later>", or "none">
 ```

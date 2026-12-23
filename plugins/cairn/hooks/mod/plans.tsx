@@ -44,11 +44,13 @@ function askText(r: CairnPlanRow | undefined): string | undefined {
 }
 
 /** `✓ plan ── ● build 3/5 ── ○ check ── ○ review ── ○ PR`, the steps drawn closer where the card is narrow. */
-export function planSteps(stage: string | undefined, counts: { done: number; of: number }, inner: number, isHeld = false): Seg[] {
-  const now = STEP_AT[stage ?? ''] ?? 0
-  const words = STEPS.map((s, i) => (i === 1 && i === now && counts.of > 0 ? `build ${counts.done}/${counts.of}` : s))
+export function planSteps(stage: string | undefined, counts: { done: number; of: number }, inner: number, isHeld = false, track?: string): Seg[] {
+  // Only a feature plan has a Check stage.
+  const steps = STEPS.filter(s => s !== 'check' || track === undefined || track === 'feature')
+  const now = steps.indexOf(STEPS[STEP_AT[stage ?? ''] ?? 0] ?? 'plan')
+  const words = steps.map((s, i) => (i === 1 && i === now && counts.of > 0 ? `build ${counts.done}/${counts.of}` : s))
   const room = inner - words.reduce((n, w) => n + cells(w) + 2, 0)
-  const gap = [' ── ', ' ─ ', ' '].find(g => cells(g) * (STEPS.length - 1) <= room) ?? ' '
+  const gap = [' ── ', ' ─ ', ' '].find(g => cells(g) * (steps.length - 1) <= room) ?? ' '
   const at: Seg = isHeld ? { text: '✗ ', color: STATUS_COLOR.failed } : { text: '● ', color: STATUS_COLOR.running }
   return words.flatMap((word, i): Seg[] => [
     ...(i === 0 ? [] : [{ text: gap, isDim: true }]),
@@ -92,7 +94,7 @@ function planCard(cx: CardContext, v: PlansView, l: CairnLane, line: LaneLine, r
     : l.where === 'toLand'
       ? [{ text: line.text, color }]
       : [ask !== undefined ? { text: ask, color } : doingSeg(l, r), { text: timeText(v, r, l.usd, cx.nowMs, inner), isDim: true }]
-  const rows = [planSteps(r?.state.stage ?? l.stage, { done: tasks.filter(t => t.status === 'done').length, of: tasks.length }, inner, isHeld), ...said.filter(s => s.text !== '').map(s => [s])]
+  const rows = [planSteps(r?.state.stage ?? l.stage, { done: tasks.filter(t => t.status === 'done').length, of: tasks.length }, inner, isHeld, r?.state.track), ...said.filter(s => s.text !== '').map(s => [s])]
   const title = `${line.key === undefined ? '' : `${line.key} `}${line.name}`
   const corner = l.slug === v.here ? 'this session' : ''
   const press = () => v.onOpen(l.slug)

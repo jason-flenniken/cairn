@@ -3,7 +3,8 @@ import { cairnPathspecExcludes } from '../paths.ts';
 import { planRelOf, type Ctx } from '../locate.ts';
 import { currentPhase, leftOut } from '../ready.ts';
 import { levelOf, loadState, log, setStage } from '../state.ts';
-import type { LinearConfig, Phase, State, Suggestion } from '../types.ts';
+import { STAGE_LABEL, type LinearConfig, type Phase, type State, type Suggestion } from '../types.ts';
+import { isBatch } from '../batch.ts';
 import { CliError, Refusal } from '../util.ts';
 import { gate, mutate, planCtx, reusedRun, runTests, suiteGreenOnTree, testsGate, type Opts, type PlanCtx, type Result, type TestRun } from '../shared.ts';
 import { linearPhaseGate, onPhaseFinished } from './linear.ts';
@@ -29,11 +30,13 @@ export const isLastPhase = (s: State, phase: Phase): boolean => s.phases.every((
  * on-track check for this phase run there, once, instead of here and then again in Check.
  */
 export function finishLastPhase(s: State, cur: Phase, cfg: LinearConfig | undefined): void {
+  // A batch has no Check: the full suite runs beside its one review.
+  const to = isBatch(s) ? 'review' : 'verify';
   cur.status = 'done';
-  log(s, 'phase finished', `${cur.name} (the full suite runs in Check)`);
+  log(s, 'phase finished', `${cur.name} (the full suite runs in ${STAGE_LABEL[to]})`);
   onPhaseFinished(s, cfg);
-  setStage(s, 'verify');
-  log(s, 'advanced', 'verify');
+  setStage(s, to);
+  log(s, 'advanced', to);
 }
 
 /** Finish the current phase when it is built, clean and green; no human step. */
@@ -44,8 +47,8 @@ export function cmdPhase(ctx: Ctx, action: string | undefined, opts: Opts): Resu
   const pre = loadState(plan.dir);
   const phase = currentPhase(pre);
   // Merging the last task already finished the last phase and moved the plan to Check: nothing is left to do here.
-  if (pre.stage === 'verify' && pre.phases.length && pre.phases.every((p) => p.status === 'done'))
-    return { message: 'Every phase is finished and the plan is in Check: continue there (cairn next).', data: { phase: null, next: null, stage: pre.stage } };
+  if (pre.stage === (isBatch(pre) ? 'review' : 'verify') && pre.phases.length && pre.phases.every((p) => p.status === 'done'))
+    return { message: `Every phase is finished and the plan is in ${STAGE_LABEL[pre.stage]}: continue there (cairn next).`, data: { phase: null, next: null, stage: pre.stage } };
   if (pre.stage !== 'execute' || !phase) throw new Refusal(`the plan is in ${pre.stage}, with no phase to finish`, ['cairn next']);
   if (pre.paused) throw new Refusal('the plan is paused', ['cairn resume']);
   // Tasks set aside, and the ones waiting behind them, are left out: the phase finishes and the PR lists them as not done.
@@ -73,7 +76,7 @@ export function cmdPhase(ctx: Ctx, action: string | undefined, opts: Opts): Resu
       finishLastPhase(s, cur, linearConfig(pc.cfg));
       const driftText = drift.length ? `; ${drift.length} out-of-scope edit(s): ${drift.slice(0, 5).map((d) => d.path).join(', ')}` : '';
       return {
-        message: `Phase "${cur.name}" finished: ${cur.tasks.length} tasks, ${suggestions}${driftText}; moved to Check, which runs the full suite next.`,
+        message: `Phase "${cur.name}" finished: ${cur.tasks.length} tasks, ${suggestions}${driftText}; moved to ${STAGE_LABEL[s.stage]}, which runs the full suite next.`,
         data: { phase: cur.id, next: null, stage: s.stage },
       };
     }

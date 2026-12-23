@@ -19,6 +19,8 @@ const TRACKS: Record<string, [stage: string, label: string][]> = {
     ['verify', 'Check'], ['review', 'Review'], ['ship', 'Ship'], ['learn', 'Learn'],
   ],
   fix: [['repro', 'Repro'], ['execute', 'Build'], ['review', 'Review'], ['ship', 'Ship']],
+  quick: [['execute', 'Build'], ['review', 'Review'], ['ship', 'Ship']],
+  batch: [['plan', 'Plan'], ['execute', 'Build'], ['review', 'Review'], ['ship', 'Ship']],
 }
 
 /** Merged is done, a closed pull request is a problem, an open one waits on the person. */

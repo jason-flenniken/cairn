@@ -8,7 +8,7 @@ import { isCairnPath } from '../paths.ts';
 import { phaseStatus } from '../plan-parse.ts';
 import { allTasks, currentPhase, findTask, readySet, earlyBuild } from '../ready.ts';
 import { levelOf, loadState, log, setStage } from '../state.ts';
-import { SUBSTEPS, type State, type Substep, type Task } from '../types.ts';
+import { STAGE_LABEL, SUBSTEPS, type State, type Substep, type Task } from '../types.ts';
 import { CliError, now, Refusal } from '../util.ts';
 import { builderLine, builderOf, MAX_FIX_ROUNDS, type Builder } from '../builder.ts';
 import { recordTestRun, taskBrief, taskReport, writeBrief } from './brief.ts';
@@ -210,7 +210,7 @@ function taskDone(pc: PlanCtx, id: string, opts: Opts): Result {
       !s.paused && !phase.tasks.some((x) => x.substep === 'blocked') && phase.verdict?.result !== 'red' && !(s.linear?.changes ?? []).some((c) => !c.handled);
     if (toCheck) finishLastPhase(s, phase, linearConfig(pc.cfg));
     const built = toCheck
-      ? `Every task is built: the plan moved to Check, which runs the full suite next.${outOfScope(s)}`
+      ? `Every task is built: the plan moved to ${STAGE_LABEL[s.stage]}, which runs the full suite next.${outOfScope(s)}`
       : fastLane(s) ? 'The fix is built: `cairn advance` to review.' : currentPhase(s) === phase ? `Phase "${phase.name}" is built: run \`cairn phase finish\`.` : `Phase "${phase.name}" is built; it finishes after the earlier phases.`;
     return {
       message: `Task "${cur.name}" done${tests ? ` (${tests.quick ? 'quick tests' : 'tests'}: ${tests.tail})` : deferTests ? ' (tests left to the phase end)' : ' (no test command configured: nothing was run)'}. ${left ? `${left} task(s) left in phase "${phase.name}".` : built}`,

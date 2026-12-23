@@ -99,7 +99,7 @@ export function requireHumanProof(kind: string, opts: Opts, io?: ProofIO, action
 export type GateKind = 'must' | 'how' | 'what';
 
 /** True once the goal is fixed and the run is hands-off. */
-export const goalSet = (s: State): boolean => !!s.approvals.prd || !!s.repro || !!s.intent;
+export const goalSet = (s: State): boolean => !!s.approvals.prd || !!s.repro || !!s.intent || (s.track === 'batch' && !!s.linear);
 
 /** Refuse unless the condition holds. Past the goal, a `how` check passes with --call and a `what` check with --not-done; both are recorded. */
 export function gate(ok: boolean, s: State, event: string, opts: Opts, message: string, fixes: string[] = [], kind: GateKind = 'must'): void {
@@ -170,12 +170,18 @@ export const testSummary = (lines: string[]): string | undefined => [...lines].r
 
 export const DEFAULT_TEST_TIMEOUT_MINUTES = 30;
 
-/** HEAD plus the tracked changes outside cairn's own folders: what a test run is a run of. Untracked output (coverage, caches) is not part of it. */
-function testInput(cwd: string): string | undefined {
+/** HEAD, and the tracked changes outside cairn's own folders: what a test run is a run of. Untracked output (coverage, caches) is not part of it. */
+function testInput(cwd: string): { head: string; edits: string } | undefined {
   const head = gitTry(['rev-parse', 'HEAD'], cwd);
   if (!head.ok) return undefined;
   const status = gitTry(['status', '--porcelain', '--untracked-files=no', '--', '.', ...PLANS_DIRS.map((d) => `:!${d}`)], cwd);
-  return `${head.out}\n${status.ok ? status.out : '?'}`;
+  return { head: head.out, edits: status.ok ? status.out : '?' };
+}
+
+/** The same code before and after a run. A commit of cairn's own bookkeeping (a Linear update marked sent) changes none of it. */
+function sameInput(a: ReturnType<typeof testInput>, b: ReturnType<typeof testInput>, cwd: string): boolean {
+  if (!a || !b) return a === b;
+  return a.edits === b.edits && (a.head === b.head || gitOk(['diff', '--quiet', a.head, b.head, '--', '.', ...cairnPathspecExcludes()], cwd));
 }
 
 /** True when the last full-suite run was green on this checkout: nothing but cairn's own folders changed since, and no red run since. */
@@ -227,9 +233,9 @@ export function runSuite(cmd: string, cfg: Config, cwd: string, extraEnv: Record
   if ((r.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT')
     return { ok: false, ran: true, timedOut: true, cmd, tail: `timed out after ${minutes} min (testTimeoutMinutes); the suite was stopped`, output };
   const after = testInput(cwd);
-  if (before !== after)
+  if (!sameInput(before, after, cwd))
     return { ok: false, ran: true, cmd, tail: 'the checkout changed while the tests ran (a commit, checkout or edit), so the result belongs to no single commit; run again', output };
-  return { ok: r.status === 0, ran: !r.error, cmd, tail: testSummary(lines) ?? `exit ${r.status}`, output, head: before?.split('\n')[0] };
+  return { ok: r.status === 0, ran: !r.error, cmd, tail: testSummary(lines) ?? `exit ${r.status}`, output, head: before?.head };
 }
 
 /** A hardening item is a follow-up an MVP plan leaves behind; its `where` is never empty. */

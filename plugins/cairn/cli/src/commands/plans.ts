@@ -10,12 +10,13 @@ import { CliError, now, pluginVersion, readText, Refusal, SLUG, writeText } from
 import { removed } from './memory.ts';
 import { stackBase } from './status.ts';
 import { planBuilt } from '../board.ts';
+import { linearConfig } from '../linear.ts';
 import { hostFor } from '../host.ts';
 import { ensureExcluded, excludeScratch, planCtx, planFile, runSetup, template, type Opts, type PlanCtx, type Result } from '../shared.ts';
 
 export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
   if (!slug || !SLUG.test(slug)) throw new CliError('usage: cairn new <kebab-case-slug> --title "…"');
-  const track = opts.track === 'fix' ? 'fix' : opts.track === 'quick' ? 'quick' : 'feature';
+  const track = opts.track === 'fix' ? 'fix' : opts.track === 'quick' ? 'quick' : opts.track === 'batch' ? 'batch' : 'feature';
   const intent = typeof opts.intent === 'string' ? opts.intent.trim() : '';
   if (track === 'quick' && intent.length < 20) throw new Refusal('a quick plan needs its goal up front', ['cairn new <slug> --track quick --title "…" --intent "<what changes, and what must stay as it is>"']);
   // A pass over the user's own notes (/cairn:pass): the notes are the source, the PRD is written from them, and it
@@ -28,6 +29,8 @@ export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
     notes = n === '-' ? (typeof opts.stdin === 'string' ? opts.stdin : '') : (readText(join(ctx.cwd, n)) ?? readText(n) ?? '');
     if (!notes.trim()) throw new CliError(n === '-' ? '--notes - needs the notes piped in' : `cannot read the notes at ${n}`);
   }
+  if (track === 'batch' && !linearConfig(loadConfig(ctx.top, ctx.mainRoot)))
+    throw new Refusal('a batch is built from Linear tickets, and .cairn/config.json has no linear block', ['add "linear": { "team": "<KEY>", "workspace": "<name>" } to .cairn/config.json', 'or build from your own notes with /cairn:pass']);
   const branch = planBranch(slug, track);
   const existing = planBranchesFor(slug, ctx.top)[0];
   if (existing) throw new Refusal(`a plan named "${slug}" already exists (${existing})`, [`cairn resume ${slug}`, 'or pick another slug']);
@@ -95,7 +98,7 @@ export function cmdNew(ctx: Ctx, slug: string | undefined, opts: Opts): Result {
   writeText(join(dir, 'decisions.md'), `# Decisions: ${title}\n\nAppend-only. Written by \`cairn decide\` as each decision is made.\n${track === 'quick' ? `\nIntent: ${intent}\n` : ''}${notes !== undefined ? '\nSource: the user\'s notes in notes.md. Each note is a requirement, an assumption, or moved out.\n' : ''}`);
   // The notes are what discover would have found out: a pass starts at the PRD.
   if (notes !== undefined) writeText(join(dir, 'notes.md'), notes.endsWith('\n') ? notes : `${notes}\n`);
-  const state = newState(slug, title, track, branch, base, track === 'fix' ? 'repro' : track === 'quick' ? 'execute' : notes !== undefined ? 'prd' : 'discover');
+  const state = newState(slug, title, track, branch, base, track === 'fix' ? 'repro' : track === 'quick' ? 'execute' : track === 'batch' ? 'plan' : notes !== undefined ? 'prd' : 'discover');
   if (notes !== undefined) {
     state.source = 'notes';
     log(state, 'source', 'notes');
