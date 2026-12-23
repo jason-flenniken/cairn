@@ -445,3 +445,135 @@ test('escalate turns a quick plan into a feature plan at the PRD, keeping the ch
   assert.deepEqual([s.track, s.stage, s.phases[0].tasks[0].id], ['feature', 'prd', 'change']);
   assert.match(readFileSync(join(dirOf(wt, 'q-grow'), 'decisions.md'), 'utf8'), /bigger than a quick change[\s\S]*task id "change"/);
 });
+
+// ---------- Test runs a fix does not repeat, and the slow suite ----------
+
+/** Set the plan's config, committed on its branch. */
+const configure = (wt: string, cfg: object) => {
+  write(join(wt, '.sdlc/config.json'), JSON.stringify({ maxParallel: 3, ...cfg }));
+  commitAll(wt, 'config');
+};
+const runsIn = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).length : 0);
+
+test('a fix over the file limit is refused before the tests run, and the call runs them once', () => {
+  const marks = join(repo, '../', `marks-size-${process.pid}`);
+  const wt = newFix('sizefirst');
+  configure(wt, { test: `echo ran >> ${marks}` });
+  ok(wt, 'repro', REPRO);
+  ok(wt, 'advance');
+  const swt = ok(wt, 'task', 'start', 'fix').data!.worktree as string;
+  const files: Record<string, string> = { 'bug.txt': 'fixed\n' };
+  for (let i = 1; i <= 8; i++) files[`src/f${i}.ts`] = `${i}\n`;
+  landOnTask(wt, swt, 'sizefirst', files);
+  try {
+    refused(wt, /changed 9 files/, 'task', 'done', 'fix');
+    assert.equal(runsIn(marks), 0);
+    assert.equal(stateOf(wt, 'sizefirst').calls, undefined);
+    ok(wt, 'task', 'done', 'fix', '--call', 'every caller changes');
+    assert.equal(runsIn(marks), 1);
+    assert.equal(stateOf(wt, 'sizefirst').calls.length, 1, 'the call is recorded once');
+  } finally {
+    rmSync(marks, { force: true });
+  }
+});
+
+test('task done does not repeat a suite that is green on this code', () => {
+  const marks = join(repo, '../', `marks-reuse-${process.pid}`);
+  const wt = newFix('reuse');
+  configure(wt, { test: `echo ran >> ${marks}` });
+  ok(wt, 'repro', REPRO);
+  ok(wt, 'advance');
+  const swt = ok(wt, 'task', 'start', 'fix').data!.worktree as string;
+  landOnTask(wt, swt, 'reuse', { 'bug.txt': 'fixed\n' });
+  try {
+    ok(wt, 'test');
+    ok(wt, 'task', 'done', 'fix');
+    assert.equal(runsIn(marks), 1);
+    assert.equal(stateOf(wt, 'reuse').phases[0].tasks[0].testedCommit.length, 40);
+  } finally {
+    rmSync(marks, { force: true });
+  }
+});
+
+/** A fix at review whose config has a slow suite: red while slow.txt says "bad". It logs each run's folder. */
+function slowAtReview(slug: string, files: Record<string, string>): { wt: string; marks: string } {
+  const marks = join(repo, '../', `marks-${slug}-${process.pid}`);
+  const wt = newFix(slug);
+  configure(wt, { test: 'true', testSlow: `pwd >> ${marks}; ! grep -qs bad db/slow.txt || { echo "1 failed"; exit 1; }`, testSlowPaths: ['db/**'] });
+  ok(wt, 'repro', REPRO);
+  ok(wt, 'advance');
+  const swt = ok(wt, 'task', 'start', 'fix').data!.worktree as string;
+  landOnTask(wt, swt, slug, { 'bug.txt': 'fixed\n', ...files });
+  ok(wt, 'task', 'done', 'fix');
+  ok(wt, 'advance');
+  ok(wt, 'evidence', 'review', 'pass', '--blocking', '0');
+  return { wt, marks };
+}
+
+test('the slow suite runs once in its own worktree, and leaving review needs it green', () => {
+  const { wt, marks } = slowAtReview('slowgreen', { 'db/slow.txt': 'good\n' });
+  try {
+    refused(wt, /slow tests .* have not run[\s\S]*cairn test --slow[\s\S]*--not-done/, 'advance');
+    assert.match(ok(wt, 'test', '--slow').message, /Slow tests green/);
+    const dir = readFileSync(marks, 'utf8').trim();
+    assert.match(dir, /--slow-tests$/);
+    assert.ok(!existsSync(dir), 'its worktree is removed');
+    // A change outside testSlowPaths leaves the run standing.
+    write(join(wt, 'other.txt'), 'x\n');
+    commitAll(wt, 'elsewhere');
+    assert.match(ok(wt, 'test', '--slow').message, /not re-run/);
+    assert.equal(runsIn(marks), 1);
+    // A change inside them does not.
+    write(join(wt, 'db/slow.txt'), 'good again\n');
+    commitAll(wt, 'db change');
+    refused(wt, /have not run on the current code/, 'advance');
+    ok(wt, 'test', '--slow');
+    ok(wt, 'advance');
+    assert.equal(stateOf(wt, 'slowgreen').stage, 'ship');
+    assert.match(ok(wt, 'pr', 'body').message, /Slow tests: green/);
+  } finally {
+    rmSync(marks, { force: true });
+  }
+});
+
+test('a red slow suite blocks review, is named in the fix brief, and makes the pull request a draft with --not-done', () => {
+  const { wt, marks } = slowAtReview('slowred', { 'db/slow.txt': 'bad\n' });
+  try {
+    const r = ok(wt, 'test', '--slow');
+    assert.match(r.message, /Slow tests RED[\s\S]*Full output: .*slow-tests\.log/);
+    refused(wt, /the slow tests failed/, 'advance');
+    ok(wt, 'task', 'start', 'fix');
+    const brief = readFileSync(ok(wt, 'task', 'brief', 'fix', '--role', 'fix').data!.path as string, 'utf8');
+    assert.match(brief, /## Last red slow test run[\s\S]*slow-tests\.log/);
+    assert.match(brief, /## Slow tests[\s\S]*never the whole suite/);
+    ok(wt, 'task', 'merge', 'fix');
+    ok(wt, 'advance');
+    ok(wt, 'evidence', 'review', 'pass', '--blocking', '0');
+    ok(wt, 'advance', '--not-done', 'could not fix it');
+    assert.match(ok(wt, 'pr', 'body').message, /## Not done \(\d+\)[\s\S]*slow tests failed/i);
+  } finally {
+    rmSync(marks, { force: true });
+  }
+});
+
+test('the slow suite is not needed when the plan changed nothing under its paths', () => {
+  const { wt, marks } = slowAtReview('slowskip', {});
+  assert.match(ok(wt, 'test', '--slow').message, /not needed/);
+  assert.equal(runsIn(marks), 0);
+  ok(wt, 'advance');
+  assert.equal(stateOf(wt, 'slowskip').stage, 'ship');
+});
+
+test('a slow suite is not started twice, and a killed run leaves nothing in the way', () => {
+  const { wt, marks } = slowAtReview('slowtwice', { 'db/slow.txt': 'good\n' });
+  const pid = join(wt, '.cairn/work/slowtwice/slow-tests.pid');
+  try {
+    write(pid, String(process.pid));
+    refused(wt, /already running/, 'test', '--slow');
+    write(pid, '99999999');
+    assert.match(ok(wt, 'test', '--slow').message, /Slow tests green/);
+    assert.ok(!existsSync(pid));
+  } finally {
+    rmSync(marks, { force: true });
+  }
+});

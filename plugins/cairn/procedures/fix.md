@@ -55,6 +55,8 @@ Run `cd <plan worktree> && cairn step reviewing`, sent in the same message as th
 
 When the fix touches auth, money, deletes, migrations, a public API, untrusted input, personal data, a new dependency, model output, or shell commands and paths built from data, also dispatch the `security-reviewer` agent in the same message, so both run in parallel (`model: sonnet`, `description` "Review · fix (security)"), with the same paths.
 
+**The slow tests.** When `.cairn/config.json` sets `testSlow`, start them in the same message as the reviewers: `cd <plan worktree> && cairn test --slow`, with Bash `run_in_background: true`. They run in a worktree of their own, so recording a review or merging a fix does not disturb them. cairn runs nothing when the change needs no slow tests. Do not wait for them before you record the reviews or start a fix. Before you record a review pass, wait for the run to end: with nothing else to do, end the turn, and its result wakes you. A red run counts as one more must-fix finding (class `slow-tests`): the fix brief names its log. After a fix, start `cairn test --slow` again beside the re-review; it runs only when the fix changed code the slow tests cover.
+
 Each reviewer ends with `Verdict`, `Counts` and `Report`. Record each: `cd <plan worktree> && cairn review record fix <report path>`. It logs the Optional, Nit and pre-existing findings as follow-ups itself (a pre-existing finding never blocks the fix; name a pre-existing Critical to the user in one line) and prints `PASS` or `FIX` with the must-fix findings, which block the fix. Mention FYI findings once to the user.
 
 Record the result with the existing evidence command. Pre-existing findings never count as blocking here.
@@ -63,7 +65,7 @@ Record the result with the existing evidence command. Pre-existing findings neve
 
 When a Critical or Required finding is still open after the second attempt, run `cairn advance --not-done "<each finding with its path:line; what was tried; the fix you propose>"`. The pull request opens as a draft that lists it. For anything no check covers, run `cairn pr not-done "<what is not done>" --why "<why; what was tried; the fix you propose>"`. Never drop a finding.
 
-Run `cairn advance` without that flag only when there were no Critical or Required findings other than pre-existing ones.
+Run `cairn advance` without that flag only when there were no Critical or Required findings other than pre-existing ones, and the slow tests are green or not needed (it refuses otherwise).
 
 **Done when:** `cairn status --json` shows a review pass with `--blocking 0`, or the open findings are recorded as not done, and the stage is ship.
 

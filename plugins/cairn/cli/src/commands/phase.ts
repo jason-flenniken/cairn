@@ -9,6 +9,7 @@ import { gate, mutate, planCtx, reusedRun, runTests, suiteGreenOnTree, testsGate
 import { linearPhaseGate, onPhaseFinished } from './linear.ts';
 import { linearConfig } from '../linear.ts';
 import { recordTestRun } from './brief.ts';
+import { runSlow } from './slow.ts';
 
 /** "3 new suggestions (2 tests, 1 security)" for suggestions logged since the last phase boundary. */
 export function newSuggestionsText(s: State): string {
@@ -111,6 +112,7 @@ export function cmdPhase(ctx: Ctx, action: string | undefined, opts: Opts): Resu
  */
 export function cmdTest(ctx: Ctx, opts: Opts): Result {
   const pc = planCtx(ctx);
+  if (opts.slow) return runSlow(pc, opts);
   const reused = !opts.fresh && suiteGreenOnTree(pc) ? reusedRun(pc.cfg) : undefined;
   const tests = reused ?? recordTestRun(pc, runTests(pc.cfg, pc.plan.worktree));
   // The build command (when set) runs in the same pass; a red build is reported, like a red suite below MVP.

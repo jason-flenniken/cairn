@@ -12,6 +12,7 @@ import { fastLane } from './fix.ts';
 import { closingKeys, crossPlanBlockers } from './linear.ts';
 import { changesSince } from './merge.ts';
 import { proofProblems } from './prove.ts';
+import { slowProblem, slowStanding } from './slow.ts';
 import { trackPlan } from './settle.ts';
 import { prdEditedSinceApproval } from './stages.ts';
 import { approvedPage, copyStanding, refreshAfter, VISUAL_PAGE } from './visual.ts';
@@ -48,6 +49,8 @@ export function prReport(pc: PlanCtx, s: State): PrReport {
   for (const p of proofs) notDone.push(`Proof: ${p}`);
   const suite = !pc.cfg.test ? 'no test command is configured' : suiteGreenAtHead(pc) ? 'green on this commit' : undefined;
   if (!suite) notDone.push(`The full test suite is not green on this commit${s.lastRed?.failing?.length ? ` (${s.lastRed.failing[0]})` : ''}`);
+  const slow = slowProblem(pc, s);
+  if (slow) notDone.push(slow.charAt(0).toUpperCase() + slow.slice(1));
   const fix = fastLane(s);
   if (!fix && s.evidence.verify?.result !== 'pass') notDone.push('The check stage did not pass');
   const review = s.evidence.review;
@@ -60,6 +63,7 @@ export function prReport(pc: PlanCtx, s: State): PrReport {
   const done = [
     `Tasks: ${built.length} of ${tasks.length} merged`,
     `Full test suite: ${suite ?? 'not green'}`,
+    ...(slowStanding(pc, s) === 'green' ? [`Slow tests: green (${s.lastSlow?.tail})`] : []),
     ...(total ? [`Proofs: ${proofs.length ? `${proofs.length} problem${proofs.length === 1 ? '' : 's'} (see Not done)` : `all ${total} green`}`] : []),
     `Review: ${review?.result === 'pass' ? `passed${review.blocking ? `, ${review.blocking} blocking open` : ', nothing blocking'}` : 'not passed'}`,
   ];

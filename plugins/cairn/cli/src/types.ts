@@ -324,7 +324,7 @@ export interface State {
   visual?: { on: boolean; page?: { at: string; prd: string; data: string }; built?: { at: string }; copy?: { at: string; url: string; html: string } };
   configHash?: string;
   /** The setup, test and build commands the user last approved, shown as old → new when they change. */
-  approvedCommands?: { setup?: string; test?: string; build?: string; proofSetup?: string; proofServer?: string };
+  approvedCommands?: { setup?: string; test?: string; build?: string; proofSetup?: string; proofServer?: string; testSlow?: string };
   phases: Phase[];
   /** End-state proofs (proofs.md), loaded with the plan. */
   endProofs?: EndProofs;
@@ -337,6 +337,8 @@ export interface State {
   lastRed?: { at: string; log: string; failing: string[]; task?: string };
   /** The commit the last green full-suite run (not a quick one) ran on; Check's pass needs it to cover the current code. */
   lastGreen?: { commit: string; at: string };
+  /** The last run of the slow suite (`cairn test --slow`), and the commit it ran on. */
+  lastSlow?: { commit: string; ok: boolean; at: string; cmd: string; tail: string; log?: string; failing?: string[] };
   /** The last `plan load` read plan.md alone (`--plan-only`): the proofs in state may be behind proofs.md. */
   planOnly?: boolean;
   /** The plan branch's commit when the build ended and Check began. A proof that passed at or after it counts in Check. */
@@ -463,6 +465,13 @@ export interface Config {
    * paths, space-separated). The full `test` suite still runs at phase finish, verify and the merge check.
    */
   testQuick?: string;
+  /**
+   * Optional slow suite `test` leaves out, such as tests against a local database stack. `cairn test --slow` runs it once,
+   * beside the review, in a worktree of its own (after `setup`); leaving the review needs it green.
+   */
+  testSlow?: string;
+  /** Globs of the files whose change needs `testSlow`. Unset: any change does. */
+  testSlowPaths?: string[];
   /** Run a red `test` or `testQuick` once more before reporting it; a pass on the rerun is recorded as flaky. Off unless true. */
   testRerunOnRed?: boolean;
   build?: string;
