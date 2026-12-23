@@ -271,7 +271,7 @@ function statusOf(ctx: Ctx, opts: Opts): Result {
   const timing = stageTimes(s);
   const usage = planUsage(commonDir(ctx.mainRoot), s.slug);
   // Who reviews the branch, and the done tasks that had no task review, which the branch reviewer reads in full.
-  const branchReviewer = s.track !== 'feature' ? undefined : { ...branchReviewerOf(s, allTasks(s)), unreviewed: allTasks(s).filter((t) => t.status === 'done' && t.lean && !taskReviewOf(t).review).map((t) => t.id) };
+  const branchReviewer = s.track !== 'feature' && s.track !== 'batch' ? undefined : { ...branchReviewerOf(s, allTasks(s)), unreviewed: allTasks(s).filter((t) => t.status === 'done' && t.lean && !taskReviewOf(t, s.track).review).map((t) => t.id) };
   return {
     message: [summary(s, label), `Next: ${prOpen ? `merge the pull request in GitHub, or say "merge" here.${s.linear ? ' Its Linear tickets move to Done when it merges.' : ''}` : check ? `${check} Follow: ${procedurePath('linear-settle')}` : next.text}`,
       ...(s.level ? [`Level: ${levelLabel(s)}`] : []),

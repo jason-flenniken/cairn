@@ -1,6 +1,6 @@
 # Running without asking
 
-After the user approves the PRD, the run is hands-off. You never ask and never wait, with one exception: the goal itself changed (see "What is the user's"). The run ends in an open pull request, and the user reads there what you did. The goal is fixed: the PRD (requirements and "done when") and the proofs. You choose how to reach it. You never change what it is.
+After the user approves the PRD, the run is hands-off. (A batch has no PRD: it is hands-off from the moment its tickets are named, and its tickets are the goal.) You never ask and never wait, with one exception: the goal itself changed (see "What is the user's"). The run ends in an open pull request, and the user reads there what you did. The goal is fixed: the PRD (requirements and "done when") and the proofs. You choose how to reach it. You never change what it is.
 
 ## A choice about how to build: decide, and record it
 Take the default and record it. The pull request lists each one under "Calls made for you".

@@ -99,6 +99,7 @@ export function cmdEscalate(ctx: Ctx, opts: Opts): Result {
   const pc = planCtx(ctx);
   const pre = loadState(pc.plan.dir);
   if (pre.track === 'feature') throw new Refusal('only a fix or quick plan can be escalated; this is a feature plan');
+  if (pre.track === 'batch') throw new Refusal('a batch does not turn into a feature plan', ['leave the ticket out (cairn linear release <KEY> --reason "…") and plan it on its own with /cairn:new <KEY>']);
   if (pre.stage === 'closed') throw new Refusal('the plan is closed');
   // The files each started task changed: committed from its base to its branch (or its recorded tip once merged
   // and removed), plus uncommitted work in a running task's worktree. Glob characters become `?` so the scope

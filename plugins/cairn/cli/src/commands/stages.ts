@@ -4,7 +4,7 @@ import { commitPath, git, gitOk, gitTry } from '../git.ts';
 import { planRelOf, type Ctx } from '../locate.ts';
 import { allTasks, currentPhase } from '../ready.ts';
 import { nextFor } from '../render.ts';
-import { FIX_RECORD_SECTIONS, QUICK_RECORD_SECTIONS, FIX_RECORD_WORD_BUDGET, PRD_SECTIONS, proseWordCount, sections, uncheckedItems } from '../sections.ts';
+import { BATCH_RECORD_SECTIONS, BATCH_RECORD_WORD_BUDGET, FIX_RECORD_SECTIONS, QUICK_RECORD_SECTIONS, FIX_RECORD_WORD_BUDGET, PRD_SECTIONS, proseWordCount, sections, uncheckedItems } from '../sections.ts';
 import { levelOf, loadState, log, setStage } from '../state.ts';
 import { STAGES, type Config, type Stage, type State, type Track } from '../types.ts';
 import { CliError, hashText, now, readText, Refusal } from '../util.ts';
@@ -16,6 +16,7 @@ import { VISUAL_FIX, visualPage, visualProblems } from './visual.ts';
 import { proofApprovalProblems, proofCheckProblems, proofSummary } from './prove.ts';
 import { filesHash } from '../endproofs.ts';
 import { slowProblem } from './slow.ts';
+import { isBatch } from '../batch.ts';
 import { fastLane } from './fix.ts';
 import { collectSuggestions, MAX_OPEN_PER_PLAN } from './suggest.ts';
 import { isFoundational, isPublished, linearConfig, prdLinearProblems } from '../linear.ts';
@@ -25,9 +26,10 @@ const STAGE_ORDER: Record<Track, Stage[]> = {
   feature: STAGES.filter((x) => x !== 'repro'),
   fix: ['repro', 'execute', 'review', 'ship', 'closed'],
   quick: ['execute', 'review', 'ship', 'closed'],
+  batch: ['plan', 'execute', 'review', 'ship', 'closed'],
 };
 const nextStage = (s: State): Stage | undefined => {
-  const order = STAGE_ORDER[fastLane(s) ? (s.track === 'quick' ? 'quick' : 'fix') : 'feature'];
+  const order = STAGE_ORDER[isBatch(s) ? 'batch' : fastLane(s) ? (s.track === 'quick' ? 'quick' : 'fix') : 'feature'];
   return order[order.indexOf(s.stage) + 1];
 };
 
@@ -49,8 +51,19 @@ function quickRecordProblems(pc: PlanCtx): string[] {
   return p;
 }
 
-const recordCheck = (pc: PlanCtx, track: Track) =>
-  track === 'quick'
+/** The batch record: a line per ticket, so its budget is larger than a fix's. */
+function batchRecordProblems(pc: PlanCtx): string[] {
+  const md = readText(planFile(pc, 'RECORD.md'));
+  const p = docProblems(md, 'RECORD.md', BATCH_RECORD_SECTIONS);
+  const n = md ? proseWordCount(md) : 0;
+  if (n > BATCH_RECORD_WORD_BUDGET) p.push(`RECORD.md is ${n} words; the budget is ${BATCH_RECORD_WORD_BUDGET}`);
+  return p;
+}
+
+export const recordCheck = (pc: PlanCtx, track: Track) =>
+  track === 'batch'
+    ? { problems: batchRecordProblems(pc), fix: 'write RECORD.md from templates/record-batch.md' }
+    : track === 'quick'
     ? { problems: quickRecordProblems(pc), fix: 'write RECORD.md from templates/record-quick.md' }
     : track === 'fix'
     ? { problems: fixRecordProblems(pc), fix: 'write RECORD.md from templates/record-fix.md' }
@@ -265,8 +278,8 @@ export function cmdAdvance(ctx: Ctx, opts: Opts): Result {
   const decisions = readText(planFile(pc, 'decisions.md')) ?? '';
   const pre = loadState(pc.plan.dir);
   // Advancing a fix plan from ship closes it, with the close checks. Tests run before the lock: they can be slow.
-  const closing = fastLane(pre) && pre.stage === 'ship';
-  const record = closing ? recordCheck(pc, pre.track === 'quick' ? 'quick' : 'fix') : undefined;
+  const closing = (fastLane(pre) || isBatch(pre)) && pre.stage === 'ship';
+  const record = closing ? recordCheck(pc, pre.track) : undefined;
   const tests = closing ? (suiteGreenAtHead(pc) ? reusedRun(pc.cfg) : runTests(pc.cfg, pc.plan.worktree)) : undefined;
   const followups: FollowupInfo[] | undefined = closing && (pre.linear || pre.source === 'notes') ? followupsFor(pc, pre.slug) : undefined;
   let to: Stage | undefined;
@@ -289,6 +302,7 @@ export function cmdAdvance(ctx: Ctx, opts: Opts): Result {
         gate(!!s.approvals.prd, s, 'advance', opts, 'the PRD is not approved', ['cairn approve prd']);
         break;
       case 'plan':
+        if (isBatch(s)) throw new Refusal('the build of a batch opens when its groups are loaded', ['write batch.md, then cairn plan load']);
         lockPlan(pc, s, opts);
         stale = refreshEarlyTasks(pc, s);
         break;

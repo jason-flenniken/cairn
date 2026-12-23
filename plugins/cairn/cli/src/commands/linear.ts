@@ -2,6 +2,8 @@ import { sections } from '../sections.ts';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildBoard, ownerOf, type BoardIssue } from '../board.ts';
+import { isBatch } from '../batch.ts';
+import { afterLeaving, leaveOut, leftOutText, refuseMerged } from './batch.ts';
 import { loadConfig } from '../config.ts';
 import { commonDir, gitOk, gitTry, landedState, mergeState, planPrState, prCacheFile, safeRef } from '../git.ts';
 import {
@@ -40,12 +42,11 @@ import {
   finishedIssues,
   requireWorkspace,
   workspaceOf,
-  type BoardSnapshot,
-} from '../linear.ts';
+  type BoardSnapshot, ticketsOf } from '../linear.ts';
 import { planRelOf, resolvePlanDir, type Ctx } from '../locate.ts';
 import { loadState, log } from '../state.ts';
 import { prRefOf, repoBase, targetOf } from '../target.ts';
-import type { LinearChange, LinearConfig, LinearIssue, LinearLink, State } from '../types.ts';
+import type { LinearChange, LinearConfig, LinearIssue, LinearLink, State, Task } from '../types.ts';
 import { CliError, hashText, now, readText, Refusal, writeText } from '../util.ts';
 import { gate, mutate, planCtx, planFile, type Opts, type PlanCtx, type Result } from '../shared.ts';
 import { collectSuggestions } from './suggest.ts';
@@ -53,7 +54,7 @@ import { listPlans, stackBase } from './status.ts';
 import { onPublishSent, publish } from './publish.ts';
 import { finishedOnGitHub, settle } from './settle.ts';
 import { issueDescription, renderSpecPrd, specCheck } from '../spec.ts';
-import { chainText } from '../ready.ts';
+import { allTasks, chainText } from '../ready.ts';
 import { shapeOf } from '../shape.ts';
 
 const USAGE = `usage: cairn linear [status] | import (--file <path> | stdin) [--refresh | --board] | pending [--claim --workspace <name>] [--json] | settle [<slug>] [--read (--file <path> | stdin)] [--dry-run] | closes [--json] | sent <id> [--ref <key or url>]
@@ -147,6 +148,22 @@ export function wellFormed(l: unknown): l is LinearLink {
   return issuesOk(x.issues) && issuesOk(x.known) && Array.isArray(x.depends) && x.depends.every((d) => d && typeof d.key === 'string' && typeof d.on === 'string') && Array.isArray(x.outbox) && Array.isArray(x.changes);
 }
 
+/** Tickets another plan already holds, with that plan's slug: one still open, or one that closed while its pull request waits for the merge. */
+export function claimedElsewhere(ctx: Ctx, slug: string, issues: LinearIssue[]): Map<string, string> {
+  const others = otherPlans(ctx, slug);
+  const waits = new Map<string, boolean>();
+  const holds = (o: (typeof others)[number]): boolean => {
+    if (o.stage !== 'closed') return true;
+    if (!o.state.pullRequest) return false;
+    if (!waits.has(o.slug)) waits.set(o.slug, landing(ctx, o.state) === 'open');
+    return waits.get(o.slug)!;
+  };
+  return new Map(issues.flatMap((i) => {
+    const o = others.find((x) => takenIssues(x.state.linear!).some((t) => t.key === i.key) && holds(x));
+    return o ? [[i.key, o.slug] as const] : [];
+  }));
+}
+
 /** An import read from another workspace than the one the repo names is refused before anything is stored. */
 function sameWorkspace(cfg: LinearConfig | undefined, issues: LinearIssue[]): void {
   if (!cfg?.workspace) return;
@@ -162,7 +179,8 @@ function importPlan(ctx: Ctx, opts: Opts): Result {
   const others = otherPlans(ctx, pc.plan.slug);
   return mutate(pc, 'Linear issues imported', (s) => {
     if (s.linear) throw new Refusal('this plan already has its Linear issues', ['to re-read them from Linear: cairn linear import --refresh --file <issues.json>']);
-    if (!['discover', 'prd', 'repro'].includes(s.stage)) throw new Refusal(`issues are pulled in when a plan starts; this one is in ${s.stage}`, ['start a new plan for them with /cairn:new --from-linear']);
+    const batch = isBatch(s);
+    if (!['discover', 'prd', 'repro'].includes(s.stage) && !(batch && s.stage === 'plan')) throw new Refusal(`issues are pulled in when a plan starts; this one is in ${s.stage}`, ['start a new plan for them with /cairn:new --from-linear']);
     const l: LinearLink = { ...emptyLink(doc.team ?? cfg.team), ...(doc.project ? { project: doc.project } : {}), ...(doc.milestone ? { milestone: doc.milestone } : {}), ...(doc.epic ? { epic: doc.epic } : {}), ...(doc.selection ? { selection: doc.selection } : {}), issues: doc.issues, known: doc.known };
     s.linear = l;
     writeIssueTexts(pc, s, doc.descriptions);
@@ -171,6 +189,16 @@ function importPlan(ctx: Ctx, opts: Opts): Result {
     const lines = [`Pulled in ${doc.issues.length} Linear issue${doc.issues.length === 1 ? '' : 's'}: ${keysText(doc.issues)}.`];
     const texts = doc.issues.filter((i) => doc.descriptions.has(i.key)).length;
     lines.push(texts ? `Saved the text of ${texts} issue${texts === 1 ? '' : 's'} under ${planRelOf(pc.plan)}/issues/.` : 'No issue text was read: fetch the issues with "description" in the fields list and refresh, or discover works from titles only.');
+    if (batch) {
+      const taken = claimedElsewhere(ctx, s.slug, doc.issues);
+      const done = doc.issues.filter((i) => isDone(i));
+      if (done.length) lines.push(`Done already, so left out by itself: ${keysText(done)}.`);
+      if (taken.size) lines.push(`In another plan that is not merged yet, so left out by itself: ${[...taken].map(([k, p]) => `${k} (${p})`).join(', ')}.`);
+      const ob = outsideBlockers(l).filter((x) => !isDone(l.issues.find((i) => i.key === x.key)));
+      if (ob.length) lines.push(`Waiting on work outside the batch: ${blockersText(ob)}. Leave each waiting ticket out.`);
+      lines.push('Next: write batch.md (the groups and the tickets left out), then cairn plan load.');
+      return { message: lines.join('\n'), data: { issues: doc.issues.map((i) => i.key), parents: [...parentKeys(doc.issues)], outsideBlockers: ob, claimed: Object.fromEntries(taken) } };
+    }
     if (spec?.ok) lines.push('Specced: every issue carries the cairn-spec label and its sections, so the PRD can be built from the tickets (cairn linear prd) instead of the full discover. Ask the user which.');
     else if (spec) lines.push(`Specced, but not all of it: ${spec.problems.join('; ')}. Discover runs as usual; fix the tickets with /cairn:spec and refresh to build from them.`);
     if (isFoundational(l, cfg)) lines.push(`Foundational: an issue carries the "${cfg.foundationalLabel ?? 'foundational'}" label, so the plan must name its approach and the ones it rejected (## Approaches considered).`);
@@ -497,6 +525,19 @@ function needKey(v: unknown, what: string): string {
 }
 
 /** A dependency found while building: record it, link it in Linear, and settle any refresh change it answers. */
+/** A dependency found while a batch builds: the waiting group starts after the other one, when it has not started yet. */
+function orderGroups(s: State, k: string, on: string): string {
+  const groupOf = (key: string) => allTasks(s).find((t) => ticketsOf(t).includes(key));
+  const mine = groupOf(k);
+  const other = groupOf(on);
+  if (!mine || !other || mine === other || other.status === 'done') return 'Nothing has to wait: go on.';
+  const needs = (id: string, seen = new Set<string>()): boolean => id === mine.id || (!seen.has(id) && (seen.add(id), (allTasks(s).find((t) => t.id === id)?.blockedBy ?? []).some((b) => needs(b, seen))));
+  if (needs(other.id)) return `Group ${other.id} already waits on group ${mine.id}, so neither order works: leave ${k} out (cairn linear release ${k} --reason "it waits on ${on}").`;
+  if (mine.status !== 'pending') return `Group ${mine.id} is already being built: set it aside (cairn task step ${mine.id} blocked --note "waits on group ${other.id}"), and when group ${other.id} has merged, before any cairn phase finish, merge ${s.branch} into ${mine.branch} in ${mine.worktree} and continue it (cairn task step ${mine.id} implementing).`;
+  if (!mine.blockedBy.includes(other.id)) mine.blockedBy.push(other.id);
+  return `Group ${mine.id} now starts after group ${other.id}.`;
+}
+
 function depends(ctx: Ctx, keyArg: string | undefined, opts: Opts): Result {
   const k = needKey(keyArg, 'the blocked issue');
   const on = needKey(opts.on, '--on');
@@ -521,7 +562,9 @@ function depends(ctx: Ctx, keyArg: string | undefined, opts: Opts): Result {
     log(s, 'Linear dependency', `${k} on ${on}: ${reason}`);
     const inPlan = l.issues.some((i) => i.key === on && !i.released);
     const blocker = [...l.issues, ...l.known].find((i) => i.key === on);
-    const next = inPlan
+    const next = isBatch(s) && !isDone(blocker)
+      ? inPlan ? orderGroups(s, k, on) : `${on} is outside this batch and not done: leave ${k} out (cairn linear release ${k} --reason "it waits on ${on}").`
+      : inPlan
       ? 'Both issues are in this plan: re-plan so the tasks for it come after the tasks for the blocker (cairn plan load --replan), then the plan needs approval again.'
       : isDone(blocker)
         ? `${on} is already done in Linear; nothing to wait for.`
@@ -569,11 +612,18 @@ function release(ctx: Ctx, keyArg: string | undefined, opts: Opts): Result {
   if (typeof opts.reason !== 'string' || !opts.reason.trim()) throw new CliError('cairn linear release needs --reason "…"');
   const reason = opts.reason.trim();
   const pc = planCtx(ctx);
-  return mutate(pc, `Linear: released ${k}`, (s) => {
+  let dropped: Task[] = [];
+  const r = mutate(pc, `Linear: released ${k}`, (s) => {
     const l = linkOf(s);
     const i = l.issues.find((x) => x.key === k);
     if (!i) throw new Refusal(`${k} is not one of this plan's issues`, ['cairn linear status lists them']);
     if (i.released) return { message: `${k} was already released.` };
+    if (isBatch(s) && s.stage === 'execute') {
+      refuseMerged(pc, s, [k]);
+      const gone = leaveOut(s, linearConfig(pc.cfg), [{ key: k, reason }]);
+      dropped = gone.dropped;
+      return { message: leftOutText(gone) };
+    }
     i.released = { at: now(), reason };
     for (const c of l.changes) if (!c.handled && (c.key === k || c.issue?.key === k)) c.handled = { at: now(), how: 'released', note: reason };
     queueComment(l, k, `Released from cairn plan "${s.title}" (\`${s.branch}\`): ${reason}`, `${k} left the plan`, 'released');
@@ -581,6 +631,8 @@ function release(ctx: Ctx, keyArg: string | undefined, opts: Opts): Result {
     const tagged = i.requirements?.length ? ` Its requirements (${i.requirements.join(', ')}) are still in the PRD: move them under ## Non-goals or drop them, then re-plan.` : '';
     return { message: `Released ${k}: ${reason}.${tagged}` };
   });
+  afterLeaving(pc, dropped);
+  return r;
 }
 
 /** Undo a release: put an issue that was taken out of the plan back in. */
@@ -595,6 +647,7 @@ function take(ctx: Ctx, keyArg: string | undefined, opts: Opts): Result {
     const i = l.issues.find((x) => x.key === k);
     if (!i) throw new Refusal(`${k} is not one of this plan's issues`, ['cairn linear status lists them']);
     if (!i.released) return { message: `${k} is already in the plan.` };
+    if (isBatch(s)) throw new Refusal('a ticket left out of a batch has no group to go back to', ['build it on its own or with the next tickets: /cairn:new <KEY>']);
     if (prdMd && notTakenReason(prdMd, k)) throw new Refusal(`prd.md still lists ${k} under ## Issues not taken`, [`remove that line from prd.md, then run cairn linear take ${k} again`]);
     delete i.released;
     // A "left out" comment not sent yet would now be wrong; one already sent gets a correction.
@@ -669,6 +722,7 @@ export function onAdvance(pc: PlanCtx, s: State, from: State['stage'], to: State
   }
   if (from === 'ship' && (to === 'learn' || to === 'closed')) {
     if (typeof opts.pr === 'string' && opts.pr.trim()) l.pr = opts.pr.trim();
+    else if (!l.pr && s.pullRequest?.url) l.pr = s.pullRequest.url;
     const finished = finishedIssues(s);
     const parents = parentKeys(taken);
     for (const i of taken) {
@@ -883,12 +937,15 @@ export function stackLanded(ctx: Ctx, st: NonNullable<State['stackedOn']>, row: 
 }
 
 /** Whether another plan's branch has landed in its base. Its state came from another branch, so its refs are checked first (`mergeState` does). */
-export function merged(ctx: Ctx, s: State): boolean {
+export const merged = (ctx: Ctx, s: State): boolean => landing(ctx, s) === 'merged';
+
+/** Where another plan's pull request or branch stands; undefined when it cannot be read. */
+function landing(ctx: Ctx, s: State): ReturnType<typeof landedState> | undefined {
   try {
     const rel = resolvePlanDir(s.slug, { ref: s.branch, cwd: ctx.top }) ?? '';
-    return landedState(ctx.top, prRefOf(s), targetOf(s), rel, prCacheFile(ctx.mainRoot)) === 'merged';
+    return landedState(ctx.top, prRefOf(s), targetOf(s), rel, prCacheFile(ctx.mainRoot));
   } catch {
-    return false;
+    return undefined;
   }
 }
 

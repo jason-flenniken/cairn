@@ -5,7 +5,7 @@ Start a feature plan: title, slug, repo config, branch and worktree. Then contin
 Templates live in `templates/`, next to this `procedures/` folder (`${CLAUDE_PLUGIN_ROOT}/templates/<file>`). Talk to the user per `references/reporting.md`. `cairn` is on PATH; if not, run `node "${CLAUDE_PLUGIN_ROOT}/dist/cairn.mjs"`.
 
 ## Nothing before the plan exists
-Until `cairn new` has exited 0, run only steps 1 to 5 (and 2a with `--from-linear`), in order. Apart from step 1a's short read to size the work, that means no reading of documents the arguments point at, no research, no agents, no edits, no tests, no brainstorming and no Claude Code plan-mode planning. The arguments are the plan's description, even when they ask to read, discuss or brainstorm something: take the title from them and hand them on to discover, whose interview and research are where that discussion happens (discover reads the documents they name). The level question (step 4) is always asked; the CLI refuses to create a feature plan without the answer.
+Until `cairn new` has exited 0, run only steps 1 to 5 (and 2a with `--from-linear`), in order. Apart from step 1a's short read to size the work, that means no reading of documents the arguments point at, no research, no agents, no edits, no tests, no brainstorming and no Claude Code plan-mode planning. The arguments are the plan's description, even when they ask to read, discuss or brainstorm something: take the title from them and hand them on to discover, whose interview and research are where that discussion happens (discover reads the documents they name). The level question (step 4) is always asked for a feature plan; the CLI refuses to create one without the answer. Several clear tickets are built as a batch instead, which asks nothing (step 2a).
 
 If the session is in plan mode, say in one line that cairn writes the plan itself and ask the user to leave plan mode (shift+tab), then continue.
 
@@ -73,9 +73,17 @@ Build one JSON object:
 - `team`, `project`, `milestone`, `epic` and `selection` are optional. Unknown fields are refused.
 - Linear's field names differ from the import's. Ask `list_issues` for `fields: ["id", "title", "url", "status", "statusType", "projectMilestone", "parentId", "description", "labels"]` and `get_issue` for the same list plus `"relations"`, then map each issue: `key` is the issue identifier (`SAV-101`); `title` and `url` as given; `stateType` is `statusType`; `stateName` is `status`; `milestone` is the name of `projectMilestone`; `parent` is `parentId` written as the parent's identifier; `description` goes in as given (`null` when the ticket has none); `labels` is the list of label names. When `parentId` comes back as an internal id rather than `SAV-n`, find that parent in the same results (or with `get_issue`) and use its identifier. `blockedBy` lists the identifiers from the "blocked by" relations `get_issue` returns with `includeRelations: true`. For every issue you read in full, always give `parent` (`null` when it has none) and `blockedBy` (`[]` when nothing blocks it): on a refresh, a missing field means "not read" and keeps the old value, while `null` or `[]` means the link is gone. Leave out every other field: the import refuses fields it does not know.
 
+**Batch or plan.** With two or more tickets to build (an epic itself does not count), decide now from their texts and links, before any question. Never ask the user which. A **batch** (`procedures/batch.md`) builds them side by side with no PRD, and is the default. Take a **feature plan** only when one of these holds:
+- The user asked for one: a PRD, a level, a visual brief, `--after`, or words such as "as one plan".
+- The tickets are steps of one new thing that needs a shared design first: a new subsystem, a data model most of them build on, or a chain of blocked-by links through most of them.
+- A ticket carries the foundational label.
+- Half of them or more leave open what the product should do. A batch leaves such a ticket out, so with a few of them it is still a batch.
+
+For a batch, tell the user in one line, for example "9 separate tickets, so I'm building them together in one run, with no PRD. Say so if you want a full plan instead.", and go on without waiting: follow `procedures/batch.md` from its step 2 with what you fetched, and stop this procedure. For a feature plan with several tickets, say the reason in one line and continue here.
+
 Name the plan. When the selection is exactly one issue, put its key in the slug so the branch carries it (`feature/sav-101-card-form`); the slug stays kebab-case and at most 40 characters. Otherwise derive the title from the epic, milestone or project. Confirm the title and slug with AskUserQuestion as in step 2, the first option marked "(Recommended)".
 
-**Done when:** you hold the import JSON, a title and a slug.
+**Done when:** you hold the import JSON, a title and a slug, or the tickets went on as a batch.
 
 ## 3. Repo config
 Check for `.cairn/config.json`, then for the legacy `.sdlc/config.json`.

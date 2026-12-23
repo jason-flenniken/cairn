@@ -3,6 +3,7 @@ import { CliError, now, readText, Refusal } from '../util.ts';
 import { computeVerdict, parseScorecard } from '../direction.ts';
 import { currentPhase } from '../ready.ts';
 import { gate, mutate, planCtx, planFile, type Opts, type Result } from '../shared.ts';
+import { isBatch } from '../batch.ts';
 import { git, gitOk } from '../git.ts';
 import { cairnPathspecExcludes } from '../paths.ts';
 import { levelOf, loadState, log } from '../state.ts';
@@ -43,6 +44,9 @@ export function cmdEvidence(ctx: Ctx, kind: string | undefined, result: string |
     gate(s.stage === kind, s, `evidence ${kind}`, opts, `the plan is in ${s.stage}, not ${kind}`);
     const blocking = opts.blocking !== undefined ? Number(opts.blocking) : undefined;
     if (result === 'pass' && blocking) throw new Refusal(`a review with ${blocking} blocking finding(s) can't pass`, ['fix them in place, then record the review with --blocking 0']);
+    // A batch has no Check stage, so its review is where the full suite must be green.
+    if (kind === 'review' && result === 'pass' && isBatch(s) && pc.cfg.test)
+      gate(suiteCovers && !s.lastRed, s, 'evidence review', opts, 'the full suite has not passed on the current code', ['cairn test, fixing until it is green'], 'what');
     if (kind === 'verify' && result === 'pass') {
       if (pc.cfg.test && levelOf(s) !== 'mvp')
         gate(suiteCovers && !s.lastRed, s, 'evidence verify', opts, 'the full suite has not passed on the current code', ['cairn test (procedures/verify.md step 2), fixing until it is green'], 'what');

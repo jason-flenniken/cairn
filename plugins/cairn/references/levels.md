@@ -1,6 +1,6 @@
 # Levels
 
-Every feature plan has one level: MVP, Standard or Polished. It is the plan's `level` in `cairn status --json` (`levelLabel` is the display name). The fix track has no level. The level sets how much effort each stage spends; the floors below do not move with it.
+Every feature plan has one level: MVP, Standard or Polished. It is the plan's `level` in `cairn status --json` (`levelLabel` is the display name). The fix, quick and batch tracks have no level. The level sets how much effort each stage spends; the floors below do not move with it.
 
 ## What each level does
 

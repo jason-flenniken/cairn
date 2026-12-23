@@ -10,10 +10,13 @@ import { loadState } from '../state.ts';
 import { onPlanLoaded } from './linear.ts';
 import { keepPublishedTickets } from './publish.ts';
 import { mutate, planCtx, planFile, type Opts, type Result } from '../shared.ts';
+import { isBatch } from '../batch.ts';
+import { loadBatch } from './batch.ts';
 import { mergeProofs, parseProofs, proofsRequired, type ParsedProofs } from '../endproofs.ts';
 
 export function cmdPlanLoad(ctx: Ctx, opts: Opts): Result {
   const pc = planCtx(ctx);
+  if (isBatch(loadState(pc.plan.dir))) return loadBatch(pc, opts);
   const planMd = readText(planFile(pc, 'plan.md'));
   const prdMd = readText(planFile(pc, 'prd.md')) ?? '';
   if (!planMd) throw new Refusal('plan.md does not exist', ['write it from templates/plan.md']);

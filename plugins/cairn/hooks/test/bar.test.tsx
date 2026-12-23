@@ -40,6 +40,12 @@ describe('stage steps (FR-02)', () => {
     expect(text).toBe('✓ Repro  ✓ Build  ● Review  ○ Ship')
   })
 
+  test('a batch and a quick change show only the stages they have', () => {
+    const text = (track: string) => stageSteps(plan({ track, stage: 'review' }) as CairnPlanState).map(lineText).join('  ')
+    expect(text('batch')).toBe('✓ Plan  ✓ Build  ● Review  ○ Ship')
+    expect(text('quick')).toBe('✓ Build  ● Review  ○ Ship')
+  })
+
   test('a closed plan with its PR open: every step done, then PR open, wrapped not cut', () => {
     const lines = stageSteps(CLOSED as CairnPlanState, 'PR open')
     expect(lines).toHaveLength(2)

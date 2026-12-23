@@ -144,10 +144,17 @@ test('a green run records the commit it ran on', () => {
 
 test('a run during which HEAD moves is not a pass and names no commit', () => {
   const d = repo();
-  const r = runTests(cfg('git -c user.email=t@t -c user.name=t commit -q --allow-empty -m moved'), d)!;
+  const r = runTests(cfg('echo x > code.ts && git add code.ts && git -c user.email=t@t -c user.name=t commit -q -m moved'), d)!;
   assert.equal(r.ok, false);
   assert.equal(r.head, undefined);
   assert.match(r.tail, /checkout changed while the tests ran/);
+});
+
+test("a commit of cairn's own files during a run does not spoil it", () => {
+  const d = repo();
+  const r = runTests(cfg('mkdir -p docs/cairn/plans/x && echo x > docs/cairn/plans/x/RECORD.md && git add docs && git -c user.email=t@t -c user.name=t commit -q -m bookkeeping'), d)!;
+  assert.equal(r.ok, true, r.tail);
+  assert.ok(r.head);
 });
 
 test('a run past testTimeoutMinutes is stopped and reported as timed out', () => {

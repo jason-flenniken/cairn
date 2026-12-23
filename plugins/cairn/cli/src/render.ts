@@ -1,4 +1,5 @@
 import { LEVEL_LABEL, STAGES, STAGE_LABEL, STEP_LABEL } from './types.ts';
+import { leftOut } from './ready.ts';
 import type { Approval, Phase, Stage, Task, State } from './types.ts';
 
 const day = (iso?: string) => (iso ? iso.slice(0, 10) : '');
@@ -17,6 +18,7 @@ const SLOW_DUE = 'The pull request is open as a draft until the slow tests pass.
 
 /** The single correct next step for a plan. */
 export function nextFor(s: State): Next {
+  if (s.stage === 'closed' && s.track === 'batch' && !s.phases.length) return { procedure: 'status', text: 'Every ticket of this batch was left out, so it closed with nothing built.' };
   if (s.stage === 'closed') return { procedure: 'status', text: 'This plan is closed. Its record is in RECORD.md.' };
   if (s.paused) return { procedure: 'resume', text: `Paused ${day(s.paused.at)}. Resume to pick up where it stopped.` };
   const all = s.phases.flatMap((p) => p.tasks);
@@ -26,6 +28,16 @@ export function nextFor(s: State): Next {
     if (s.stage === 'execute') return { procedure: 'quick', text: built ? 'The change is built. Advance to review.' : all.some((x) => x.status === 'in_progress') ? 'Continue building the change.' : 'Build the change in its one task.' };
     if (s.stage === 'review') return { procedure: 'quick', text: 'Review the change and record the result.' };
     return { procedure: 'quick', text: slowDue(s) ? SLOW_DUE : s.pullRequest ? `The pull request is open${s.pullRequest.draft ? ' as a draft' : ''} (${s.pullRequest.url}). Advance to close the plan, then run cairn pr open again and end the turn.` : 'Write the short record, then open the pull request (cairn pr open).' };
+  }
+  if (s.track === 'batch') {
+    const p = { procedure: 'batch' };
+    if (s.stage === 'plan') return { ...p, text: s.linear ? 'Group the tickets in batch.md, then load it (cairn plan load): that starts the build.' : 'Pull the tickets in (cairn linear import).' };
+    if (s.stage === 'review') return { ...p, text: 'Review the whole branch once, with the full suite beside it, and record the result.' };
+    if (s.stage === 'ship') return { ...p, text: slowDue(s) ? SLOW_DUE : s.pullRequest ? `The pull request is open${s.pullRequest.draft ? ' as a draft' : ''} (${s.pullRequest.url}). Advance to close the plan, then run cairn pr open again and end the turn.` : 'Write the short record, then open the pull request (cairn pr open).' };
+    const out = new Set(leftOut(s).map((x) => x.id));
+    if (all.every((x) => x.status === 'done' || out.has(x.id))) return { ...p, text: 'Every group that can be built is built. Run `cairn phase finish` to go to review.' };
+    const running = all.filter((x) => x.status === 'in_progress' && !out.has(x.id));
+    return { ...p, text: running.length ? `Continue the running groups: ${names(running)}.` : 'Start the groups (cairn task start --ready).' };
   }
   switch (s.stage) {
     case 'repro':

@@ -48,8 +48,11 @@ export interface Step {
   count?: number;
   at: string;
 }
-/** `quick` is a small change that is not a bug: one task, one review, no PRD; `cairn escalate` turns it into a feature plan. */
-export type Track = 'feature' | 'fix' | 'quick';
+/**
+ * `quick` is a small change that is not a bug: one task, one review, no PRD; `cairn escalate` turns it into a feature plan.
+ * `batch` is many Linear tickets in one run: a task per group of tickets, no PRD, one review (batch.ts).
+ */
+export type Track = 'feature' | 'fix' | 'quick' | 'batch';
 export const LEVELS = ['mvp', 'standard', 'polished'] as const;
 export type Level = (typeof LEVELS)[number];
 export const isLevel = (v: unknown): v is Level => (LEVELS as readonly unknown[]).includes(v);

@@ -195,6 +195,7 @@ describe('the parts of the tab', () => {
     expect(text('execute', { done: 3, of: 5 }, 48)).toBe('✓ plan ─ ● build 3/5 ─ ○ check ─ ○ review ─ ○ PR')
     expect(text('execute', { done: 12, of: 19 }, 42).length).toBeLessThanOrEqual(42)
     expect(text('ship', { done: 5, of: 5 }, 60)).toBe('✓ plan ── ✓ build ── ✓ check ── ✓ review ── ● PR')
+    expect(text('review', { done: 5, of: 5 }, 60, false, 'batch')).toBe('✓ plan ── ✓ build ── ● review ── ○ PR')
   })
 
   test('a ticket is done once every task building it merged in every plan that has it, or its plan landed', () => {

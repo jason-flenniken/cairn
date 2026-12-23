@@ -1,5 +1,5 @@
 import { levelOf } from './state.ts';
-import type { Complexity, State, Task } from './types.ts';
+import type { Complexity, State, Task, Track } from './types.ts';
 
 export const MAX_FIX_ROUNDS = 2;
 export const MODELS = ['haiku', 'sonnet', 'opus'] as const;
@@ -38,7 +38,8 @@ export function builderOf(s: Pick<State, 'level'>, t: Pick<Task, 'complexity' | 
 export const builderLine = (b: Builder): string => `Builder: ${b.model}${b.effort ? `, effort ${b.effort}` : ''}${b.reason ? ` — ${b.reason}` : ''}`;
 
 /** Whether a task gets its own task review. MVP skips it; lean Standard keeps it only for risky or complex tasks. */
-export function taskReviewOf(t: Pick<Task, 'level' | 'lean' | 'risky' | 'complexity'>): { review: boolean; reason: string } {
+export function taskReviewOf(t: Pick<Task, 'level' | 'lean' | 'risky' | 'complexity'>, track?: Track): { review: boolean; reason: string } {
+  if (track === 'batch') return { review: false, reason: 'a batch is reviewed once, as a whole' };
   if (levelOf(t) === 'mvp') return { review: false, reason: 'MVP has no task review' };
   if (!t.lean) return { review: true, reason: 'every task is reviewed at this level' };
   if (t.risky) return { review: true, reason: 'the task is risky' };
@@ -54,7 +55,8 @@ export const OPUS_BRANCH_TASKS = 10;
  * or a task started before lean Standard; otherwise sonnet. Risk does not decide it: risky work already gets a task
  * review and a security review, and the branch gets its own security review.
  */
-export function branchReviewerOf(s: Pick<State, 'level'>, tasks: Pick<Task, 'complexity' | 'lean' | 'startedAt'>[]): Builder {
+export function branchReviewerOf(s: Pick<State, 'level'> & { track?: Track }, tasks: Pick<Task, 'complexity' | 'lean' | 'startedAt'>[]): Builder {
+  if (s.track === 'batch') return { model: 'opus', effort: 'high', reason: 'the only review of a batch' };
   const level = levelOf(s);
   if (level === 'polished') return { model: 'opus', effort: 'high', reason: 'Polished' };
   if (level === 'mvp') return { model: 'sonnet', effort: 'high', reason: 'MVP' };

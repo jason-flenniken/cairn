@@ -118,13 +118,14 @@ export function buildStep(row: Row): string {
 /**
  * The hands-off lines under the plan title: "Hands-off · <step>" once the PRD is approved and the plan is not closed
  * (a PRD edited since waits on the person, so it is not hands-off), and the pull request as the CLI recorded it:
+ * A batch has no approval and is hands-off from its start.
  * "PR ready: <url>", or "PR draft · 2 not done: <url>" (the count is the recorded not-done entries; "PR draft: <url>" when none).
  */
 export function handsOffLines(row: Row): string[] {
   const s = row.state
   const lines: string[] = []
   const isFixing = s.track === 'fix' && s.stage !== 'discover' && s.stage !== 'repro'
-  if (s.stage !== 'closed' && row.ready?.kind !== 'prd' && (Boolean(s.approvals?.prd) || isFixing)) {
+  if (s.stage !== 'closed' && row.ready?.kind !== 'prd' && (Boolean(s.approvals?.prd) || isFixing || s.track === 'batch')) {
     lines.push(row.stepText !== undefined && row.stepText !== '' ? `Hands-off · ${row.stepText}` : 'Hands-off')
   }
   const pr = s.pullRequest

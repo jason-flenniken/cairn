@@ -51,6 +51,9 @@ export const HANDOFF_SECTIONS = ['In flight', 'Open questions', 'Next action'] a
 export const RECORD_WORD_BUDGET = 600;
 export const FIX_RECORD_SECTIONS = ['Links', 'Bug', 'Cause', 'Fix', 'Evidence'] as const;
 export const FIX_RECORD_WORD_BUDGET = 200;
+/** A batch's record: one line per ticket under What was built, which the pull request opens with. */
+export const BATCH_RECORD_SECTIONS = ['Links', 'What was built', 'Evidence'] as const;
+export const BATCH_RECORD_WORD_BUDGET = 500;
 export const QUICK_RECORD_SECTIONS = ['Links', 'Change', 'Why', 'Evidence'] as const;
 
 export const FR_ID = /\bFR-\d+\b/g;

@@ -14,7 +14,7 @@ export interface ParsedPlan {
 }
 
 /** A YAML list of strings, or a problem naming the field. Absent is fine (empty); any other shape is reported, not read as empty. */
-function strList(v: unknown, field: string, where: string, problems: string[]): string[] {
+export function strList(v: unknown, field: string, where: string, problems: string[]): string[] {
   if (v === undefined || v === null) return [];
   if (Array.isArray(v) && v.every((x) => typeof x === 'string')) return v;
   problems.push(`${where}: \`${field}\` must be a list of strings, like [a, b]`);
@@ -125,7 +125,7 @@ function badRequirementIds(requirements = ''): string[] {
   return [...bad].map((id) => `PRD requirement id "${id}" must have the form FR-<digits>`);
 }
 
-function findCycle(tasks: Task[]): string[] | undefined {
+export function findCycle(tasks: Pick<Task, 'id' | 'blockedBy'>[]): string[] | undefined {
   const deps = new Map(tasks.map((s) => [s.id, s.blockedBy]));
   const state = new Map<string, 1 | 2>();
   const stack: string[] = [];
