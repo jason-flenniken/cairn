@@ -435,3 +435,65 @@ export const CAIRN_DIR = /\/\.git\/cairn(\/|$)/i
 export function pathProtected(abs: string): boolean {
   return PLAN_FILE.test(abs) || CAIRN_DIR.test(abs)
 }
+
+// ---------- The slow suite runs once ----------
+// Not a safety rule: a full run of a slow suite costs the plan a quarter of an hour, and cairn makes the one that counts.
+// Best effort on spellings, and it fails open.
+
+/** The parts of `.cairn/config.json` that name the slow suite. */
+export type SlowConfig = { testSlow?: unknown; testSlowGuard?: unknown }
+
+const words = (c: Command) => c.words.slice(commandAt(c.words))
+const plain = (list: string[]) => list.filter(w => !w.startsWith('-')).join(' ')
+
+/** The commands that run a slow suite whole: the last command of each step's `run` (what comes before it sets up), and `testSlowGuard`. */
+function slowCommands(cfg: SlowConfig): string[] {
+  const steps = Array.isArray(cfg.testSlow) ? cfg.testSlow.map(s => (s as { run?: unknown } | null)?.run) : [cfg.testSlow]
+  const more = Array.isArray(cfg.testSlowGuard) ? cfg.testSlowGuard : []
+  return [...steps, ...more].flatMap(run => {
+    const last = typeof run === 'string' ? commands(run).at(-1) : undefined
+    const text = last === undefined ? '' : plain(words(last))
+    return text === '' ? [] : [text]
+  })
+}
+
+/**
+ * The command in the line that runs one of the slow suites whole, or undefined. A file or a test name after it makes it a
+ * part of the suite, which is fine; flags alone do not.
+ */
+export function fullSlowRun(cmd: string, cfg: SlowConfig): string | undefined {
+  const slow = slowCommands(cfg)
+  if (slow.length === 0) return undefined
+  for (const c of commands(cmd)) {
+    const mine = words(c)
+    if (mine.includes('--help') || mine.includes('-h')) continue
+    if (SHELLS.has(base(mine[0] ?? ''))) {
+      const script = mine[mine.findIndex(w => /^-\w*c\w*$/.test(w)) + 1]
+      const inner = mine.some(w => /^-\w*c\w*$/.test(w)) && script !== undefined ? fullSlowRun(script, cfg) : undefined
+      if (inner !== undefined) return inner
+    }
+    if (slow.includes(plain(mine))) return mine.join(' ')
+  }
+  return undefined
+}
+
+/** The folders a line's commands run in: where it starts, then each `cd` with a plain path. */
+export function runFolders(cmd: string, cwd: string): string[] {
+  const out = [cwd]
+  for (const c of commands(cmd)) {
+    const [name, args] = split(c)
+    const to = name === 'cd' ? args.find(a => !a.startsWith('-')) : undefined
+    if (to === undefined || /[$~`]/.test(to)) continue
+    out.push(to.startsWith('/') ? to : `${out.at(-1)}/${to}`)
+  }
+  return [...new Set(out)]
+}
+
+/** The stages in which a plan leaves the full run to cairn. */
+const SLOW_STAGES = new Set(['repro', 'plan', 'execute', 'verify', 'review', 'ship'])
+
+/** Why a full slow run is refused in a plan at this stage, or undefined when it may run. */
+export function slowReason(command: string, stage: unknown): string | undefined {
+  if (typeof stage !== 'string' || !SLOW_STAGES.has(stage)) return undefined
+  return `cairn: \`${command}\` runs a slow test suite whole, and cairn runs it once itself, at the end of the plan (cairn test --slow, when the pull request is open). Run only the test files your change touches, by name. When the user asked for a full run now: cairn test --slow --fresh, in the plan worktree.`
+}

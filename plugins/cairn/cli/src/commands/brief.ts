@@ -6,6 +6,7 @@ import { builderLine, builderOf, taskReviewOf, type Builder } from '../builder.t
 const REVIEW_FIX_ROUNDS = 1;
 import { commonDir } from '../git.ts';
 import { taskBranch, type Ctx } from '../locate.ts';
+import { slowSteps } from '../config.ts';
 import { allTasks, findTask } from '../ready.ts';
 import { proofsOfTask, replacementOf } from '../endproofs.ts';
 import { sections } from '../sections.ts';
@@ -117,13 +118,13 @@ function factsBlock(pc: PlanCtx, sl: Task): string[] {
 
 /** With a slow suite configured, who runs it: cairn, once. Neither a builder nor a reviewer asks for a full run of it. */
 function slowBlock(pc: PlanCtx, role: Role): string[] {
-  const { testSlow } = pc.cfg;
-  if (!testSlow) return [];
+  const steps = slowSteps(pc.cfg);
+  if (!steps.length) return [];
   const said =
     role === 'build' || role === 'fix'
-      ? 'cairn runs it whole, once, beside the review. Run only the files in it that test the code you changed, by name, and never the whole suite, even when `REVIEW.md` or a finding asks for a full run.'
-      : 'cairn runs it whole, beside this review, and the plan cannot ship as done without it green. A missing or partial run of it in the implementer\'s report is not a finding, even when `REVIEW.md` asks for one.';
-  return ['## Slow tests', '', `\`${testSlow}\` is slow. ${said}`, ''];
+      ? 'cairn runs it whole, once, when the pull request is open. Run only the files in it that test the code you changed, by name, and never the whole suite, even when `REVIEW.md` or a finding asks for a full run.'
+      : 'cairn runs it whole, once, after this review, and the plan cannot ship as done without it green. A missing or partial run of it in the implementer\'s report is not a finding, even when `REVIEW.md` asks for one.';
+  return ['## Slow tests', '', `${steps.map((s) => `\`${s.run}\``).join(', ')} ${steps.length > 1 ? 'are' : 'is'} slow. ${said}`, ''];
 }
 
 /** The PRD's Security section, quoted for the security reviewer. */
@@ -217,7 +218,7 @@ function buildBrief(pc: PlanCtx, s: State, sl: Task, role: Role, again = false):
     if (red?.task === sl.id) parts.push(`Merge ${b.plan} into ${b.branch} in ${worktree} first, so the failure below reproduces there; then fix and commit on ${b.branch}.`, '');
     if (red) parts.push('## Last red test run', '', ...(red.failing.length ? red.failing.map((l) => `  ${l}`) : ['  (no failing line was picked out)']), `Full output: ${red.log}`, '');
     const slow = s.lastSlow;
-    if (slow && !slow.ok) parts.push('## Last red slow test run', '', `\`${slow.cmd}\` → ${slow.tail}`, ...(slow.failing ?? []).map((l) => `  ${l}`), `Full output: ${slow.log}`, 'Rerun only the test files that failed. cairn runs the whole slow suite again itself.', '');
+    if (slow && !slow.ok) parts.push('## Last red slow test run', '', `\`${slow.cmd}\` → ${slow.tail}`, ...(slow.failing ?? []).map((l) => `  ${l}`), `Full output: ${slow.log}`, 'Rerun only the test files that failed. cairn reruns them itself after the fix.', '');
     parts.push('## Task', '', b.section, '');
   } else {
     parts.push('## Task', '', b.section, '', '## Requirements this task covers', '', b.reqs.length ? b.reqs.join('\n\n') : 'None (a prefactor task).', '');

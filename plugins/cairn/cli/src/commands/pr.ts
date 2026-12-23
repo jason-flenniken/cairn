@@ -12,7 +12,7 @@ import { fastLane } from './fix.ts';
 import { closingKeys, crossPlanBlockers } from './linear.ts';
 import { changesSince } from './merge.ts';
 import { proofProblems } from './prove.ts';
-import { slowProblem, slowStanding } from './slow.ts';
+import { slowDone, slowProblem, slowStanding } from './slow.ts';
 import { trackPlan } from './settle.ts';
 import { prdEditedSinceApproval } from './stages.ts';
 import { approvedPage, copyStanding, refreshAfter, VISUAL_PAGE } from './visual.ts';
@@ -63,7 +63,7 @@ export function prReport(pc: PlanCtx, s: State): PrReport {
   const done = [
     `Tasks: ${built.length} of ${tasks.length} merged`,
     `Full test suite: ${suite ?? 'not green'}`,
-    ...(slowStanding(pc, s) === 'green' ? [`Slow tests: green (${s.lastSlow?.tail})`] : []),
+    ...(slowStanding(pc, s) === 'green' ? [slowDone(s)] : []),
     ...(total ? [`Proofs: ${proofs.length ? `${proofs.length} problem${proofs.length === 1 ? '' : 's'} (see Not done)` : `all ${total} green`}`] : []),
     `Review: ${review?.result === 'pass' ? `passed${review.blocking ? `, ${review.blocking} blocking open` : ', nothing blocking'}` : 'not passed'}`,
   ];
@@ -205,14 +205,16 @@ export function cmdPr(ctx: Ctx, action: string | undefined, opts: Opts, what?: s
     url = made.out.split('\n').filter((l) => /^https?:\/\//.test(l)).pop() ?? made.out;
   }
   rememberPrState({ url, branch: s0.branch }, 'open', prCacheFile(ctx.mainRoot));
+  // The slow tests run once the pull request is open: until then the plan is still at work, not left as a draft.
+  const slowDue = s0.stage === 'ship' && ['not run', 'stale'].includes(slowStanding(pc, s0));
   return mutate(pc, 'pull request opened', (s) => {
-    s.pullRequest = { url: url as string, draft: report.draft, base: target, notDone: report.notDone.length, at: now(), head };
+    s.pullRequest = { url: url as string, draft: report.draft, base: target, notDone: report.notDone.length, ...(slowDue ? { awaitingSlow: true } : {}), at: now(), head };
     trackPlan(ctx, s);
     log(s, s0.pullRequest ? 'pull request updated' : 'pull request opened', `${report.draft ? 'draft' : 'ready'}: ${url}`);
     const state = report.draft ? `a draft: ${report.notDone.length} not done` : 'ready to merge';
     const copy = s.stage === 'ship' ? undefined : copyStanding(pc.cfg, approvedPage(pc, s), s.visual?.copy);
     return {
-      message: `Pull request ${s0.pullRequest ? 'updated' : 'opened'} (${state}): ${url}\nThe user merging it is the sign-off.${s.stage === 'ship' ? ' Next: cairn advance, then finish the record and close (procedures/learn.md).' : `${copy?.due ? ` The visual brief's private copy is out of date: follow ${copy.guide}.` : ''} End the turn with the link.`}`,
+      message: `Pull request ${s0.pullRequest ? 'updated' : 'opened'} (${state}): ${url}\nThe user merging it is the sign-off.${slowDue ? ' Next: the slow tests, as the procedure says (cairn merge-check, then cairn test --slow in the background), and cairn pr open again.' : s.stage === 'ship' ? ' Next: cairn advance, then finish the record and close (procedures/learn.md).' : `${copy?.due ? ` The visual brief's private copy is out of date: follow ${copy.guide}.` : ''} End the turn with the link.`}`,
       data: { url, head, ...report, ...(copy ? { copy } : {}) },
     };
   });

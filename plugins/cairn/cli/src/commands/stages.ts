@@ -305,14 +305,14 @@ export function cmdAdvance(ctx: Ctx, opts: Opts): Result {
         break;
       case 'review':
         gate(s.evidence.review?.result === 'pass' && !s.evidence.review.blocking, s, 'advance', opts, 'review has not passed with zero blocking findings', ['fix the blocking findings, re-review, then cairn evidence review pass --blocking 0'], 'what');
-        // At MVP red tests warn; the pull request still lists them.
-        if (levelOf(s) !== 'mvp') {
-          const slow = slowProblem(pc, s);
-          gate(!slow, s, 'advance', opts, slow ?? '', ['cairn test --slow (in the background), fixing until it is green'], 'what');
-        }
         break;
       case 'ship':
         gate(!!s.pullRequest, s, 'advance', opts, 'the pull request is not open', ['cairn pr open']);
+        // At MVP red tests warn; the pull request still lists them.
+        if (levelOf(s) !== 'mvp') {
+          const slow = slowProblem(pc, s);
+          gate(!slow, s, 'advance', opts, slow ?? '', ['cairn test --slow (in the background), fixing what fails; then cairn pr open'], 'what');
+        }
         if (record) closeGates(pc, s, opts, record, tests);
         break;
     }

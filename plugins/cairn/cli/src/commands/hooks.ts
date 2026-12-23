@@ -16,7 +16,7 @@ import { pendingCount } from './linear.ts';
 import { unsettledSafe, unsettledText } from './settle.ts';
 import { workDirIfUsed } from './brief.ts';
 import { contextLine } from './context.ts';
-import { bashVerdict, pathProtected, WHY } from '../../../hooks/mod/guard-rules.ts';
+import { bashVerdict, fullSlowRun, pathProtected, runFolders, slowReason, WHY } from '../../../hooks/mod/guard-rules.ts';
 import { addRepo, runningServer, webInUse } from '../web.ts';
 import type { Ctx } from '../locate.ts';
 
@@ -69,6 +69,21 @@ function landing(path: string, cwd: string): string | undefined {
 
 const denyOut = (reason: string) => JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } });
 
+/** Why the command is refused as a full slow run in a running plan, as the mod's guard does. Whatever goes wrong lets it through. */
+function slowDenial(cmd: string, cwd: string): string | undefined {
+  for (const folder of runFolders(cmd, cwd)) {
+    try {
+      const pc = planCtx(context(folder));
+      const command = fullSlowRun(cmd, pc.cfg);
+      const reason = command && slowReason(command, loadState(pc.plan.dir).stage);
+      if (reason) return reason;
+    } catch {
+      // Not a plan's folder.
+    }
+  }
+  return undefined;
+}
+
 /**
  * PreToolUse for hosts without the cairn mod (Codex): the same rules the mod's guards apply. A Bash command goes
  * through the shell deny-list; an apply_patch may not write plan state or cairn's folder under .git. Best effort,
@@ -85,7 +100,7 @@ export function hookPreTool(input: HookInput): string {
     return '';
   }
   if (cmd === undefined) return '';
-  const { deny } = bashVerdict(cmd);
+  const deny = bashVerdict(cmd).deny ?? slowDenial(cmd, input.cwd ?? process.cwd());
   return deny ? denyOut(deny) : '';
 }
 

@@ -5,7 +5,7 @@ import type { CairnRun } from '../../types/index.d.ts'
 export async function cairn(
   $: EngineInterface,
   args: string[],
-  opts: { cwd?: string; env?: Record<string, string> } = {},
+  opts: { cwd?: string; env?: Record<string, string>; timeoutMs?: number } = {},
 ): Promise<CairnRun> {
   const { exitCode, stdout, stderr, isStdoutTruncated } = await $.process.run([`${$.plugin.root}/cli/bin/cairn`, ...args], opts)
   return { exitCode, stdout, stderr, json: parseJson(stdout), ...(isStdoutTruncated ? { isCut: true } : {}) }

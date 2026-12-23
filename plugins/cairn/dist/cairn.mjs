@@ -7849,14 +7849,25 @@ function readConfig(root) {
   return void 0;
 }
 var worktreeRoot = (cfg, mainRoot) => cfg.worktreeRoot ? join4(mainRoot, cfg.worktreeRoot) : join4(mainRoot, ".claude", "worktrees");
-var RUN_COMMANDS = ["setup", "test", "build", "proofSetup", "proofServer", "testSlow"];
+function slowSteps(cfg) {
+  const { testSlow } = cfg;
+  if (!testSlow) return [];
+  if (typeof testSlow === "string") return [{ name: "slow tests", run: testSlow }];
+  const text = (v) => typeof v === "string" && !!v.trim();
+  if (!Array.isArray(testSlow) || !testSlow.every((s) => s && text(s.name) && text(s.run))) throw new CliError(`testSlow in ${CONFIG_REL} must be a command, or a list of steps that each have a "name" and a "run"`);
+  if (new Set(testSlow.map((s) => s.name)).size !== testSlow.length) throw new CliError(`testSlow in ${CONFIG_REL} has two steps with the same name`);
+  return testSlow;
+}
+var slowCommand = (cfg) => slowSteps(cfg).map((s) => s.run).join("; ");
+var RUN_COMMANDS = ["setup", "test", "build", "proofSetup", "proofServer", "testSlow", "testSlowSetup"];
 var runCommands = (cfg) => ({
   setup: cfg.setup,
   test: cfg.test,
   build: cfg.build,
   ...cfg.proofSetup ? { proofSetup: cfg.proofSetup } : {},
   ...cfg.proofServer ? { proofServer: cfg.proofServer } : {},
-  ...cfg.testSlow ? { testSlow: cfg.testSlow } : {}
+  ...cfg.testSlow ? { testSlow: slowCommand(cfg) } : {},
+  ...cfg.testSlowSetup ? { testSlowSetup: cfg.testSlowSetup } : {}
 });
 function noteCommands(s, cfg) {
   const cur = runCommands(cfg);
@@ -8028,12 +8039,12 @@ var chainText = (ids2) => (ids2.length <= 4 ? ids2 : [ids2[0], "\u2026", ...ids2
 function scopeClashes(phases) {
   const tasks = phases.flatMap((p, i) => p.tasks.map((t) => ({ t, phase: i })));
   const byId = new Map(tasks.map((x) => [x.t.id, x.t]));
-  const needs = /* @__PURE__ */ new Map();
+  const needs2 = /* @__PURE__ */ new Map();
   const closure = (id) => {
-    const seen = needs.get(id);
+    const seen = needs2.get(id);
     if (seen) return seen;
     const out2 = /* @__PURE__ */ new Set();
-    needs.set(id, out2);
+    needs2.set(id, out2);
     for (const b of byId.get(id)?.blockedBy ?? []) {
       out2.add(b);
       for (const c of closure(b)) out2.add(c);
@@ -8275,6 +8286,8 @@ var LINEAR_DONE_TYPES = ["completed", "canceled", "duplicate"];
 
 // plugins/cairn/cli/src/render.ts
 var day = (iso) => iso ? iso.slice(0, 10) : "";
+var slowDue = (s) => s.stage === "ship" && !!s.pullRequest?.awaitingSlow;
+var SLOW_DUE = "The pull request is open as a draft until the slow tests pass. Run them (cairn merge-check, then cairn test --slow in the background), fix what fails, then run cairn pr open again.";
 function nextFor(s) {
   if (s.stage === "closed") return { procedure: "status", text: "This plan is closed. Its record is in RECORD.md." };
   if (s.paused) return { procedure: "resume", text: `Paused ${day(s.paused.at)}. Resume to pick up where it stopped.` };
@@ -8283,7 +8296,7 @@ function nextFor(s) {
     const built = all.length > 0 && all.every((x) => x.status === "done");
     if (s.stage === "execute") return { procedure: "quick", text: built ? "The change is built. Advance to review." : all.some((x) => x.status === "in_progress") ? "Continue building the change." : "Build the change in its one task." };
     if (s.stage === "review") return { procedure: "quick", text: "Review the change and record the result." };
-    return { procedure: "quick", text: s.pullRequest ? `The pull request is open${s.pullRequest.draft ? " as a draft" : ""} (${s.pullRequest.url}). Advance to close the plan, then run cairn pr open again and end the turn.` : "Write the short record, then open the pull request (cairn pr open)." };
+    return { procedure: "quick", text: slowDue(s) ? SLOW_DUE : s.pullRequest ? `The pull request is open${s.pullRequest.draft ? " as a draft" : ""} (${s.pullRequest.url}). Advance to close the plan, then run cairn pr open again and end the turn.` : "Write the short record, then open the pull request (cairn pr open)." };
   }
   switch (s.stage) {
     case "repro":
@@ -8310,6 +8323,7 @@ function nextFor(s) {
     case "review":
       return { procedure: "review", text: "Review the whole branch and record the result." };
     case "ship":
+      if (slowDue(s)) return { procedure: "ship", substep: "slow-tests", text: SLOW_DUE };
       return s.pullRequest ? { procedure: "ship", substep: "advance", text: `The pull request is open${s.pullRequest.draft ? " as a draft" : ""} (${s.pullRequest.url}). Advance, finish the record and close, then run cairn pr open again and end the turn: the user merges or sends it back.` } : { procedure: "ship", text: "Write the completion record, then open the pull request (cairn pr open)." };
     case "learn":
       return { procedure: "learn", text: "Capture anything worth keeping, then close the plan." };
@@ -8514,11 +8528,11 @@ function humanOnce(opts, io) {
   if (current.human === void 0) current.human = humanProof(current.ctx, opts, io) ?? null;
   return current.human ?? void 0;
 }
-function requireHumanProof(kind, opts, io, action = "approve") {
+function requireHumanProof(kind2, opts, io, action = "approve") {
   const p = humanOnce(opts, io);
   if (p) return p.source;
   const slug = current?.ctx.plan?.slug;
-  const cmd = `cd ${current?.ctx.plan?.worktree ?? "<plan worktree>"} && ${pluginRoot()}/cli/bin/cairn ${action} ${kind} --human`;
+  const cmd = `cd ${current?.ctx.plan?.worktree ?? "<plan worktree>"} && ${pluginRoot()}/cli/bin/cairn ${action} ${kind2} --human`;
   if (action === "level")
     throw new Refusal("level changes come from the user, and this command has no proof that one did", [
       `the user answers the level menu tagged [cairn:level ${slug}]`,
@@ -8526,13 +8540,13 @@ function requireHumanProof(kind, opts, io, action = "approve") {
       "or the user changes the level in the cairn pane (or runs /cairn-level)"
     ]);
   throw new Refusal("approvals come from the user, and this command has no proof that one did", [
-    `the user answers "Approve (Recommended)" in the approval menu tagged [cairn:approve ${kind} ${slug}]`,
+    `the user answers "Approve (Recommended)" in the approval menu tagged [cairn:approve ${kind2} ${slug}]`,
     `or the user runs, in their own terminal: ${cmd}`,
     "or the user presses Approve in the cairn pane (or runs /cairn-approve)"
   ]);
 }
 var goalSet = (s) => !!s.approvals.prd || !!s.repro || !!s.intent;
-function gate(ok, s, event, opts, message, fixes = [], kind = "must") {
+function gate(ok, s, event, opts, message, fixes = [], kind2 = "must") {
   if (ok) return;
   if (opts.override !== void 0)
     throw new Refusal(`${message}; --override was removed`, [
@@ -8541,18 +8555,18 @@ function gate(ok, s, event, opts, message, fixes = [], kind = "must") {
     ]);
   const open = goalSet(s);
   const at = now();
-  if (open && kind === "how" && typeof opts.call === "string" && opts.call.trim()) {
+  if (open && kind2 === "how" && typeof opts.call === "string" && opts.call.trim()) {
     (s.calls ??= []).push({ at, event, what: message, why: opts.call.trim() });
     log(s, `call: ${event}`, message, opts.call);
     return;
   }
   const notDone = opts["not-done"];
-  if (open && kind === "what" && typeof notDone === "string" && notDone.trim()) {
+  if (open && kind2 === "what" && typeof notDone === "string" && notDone.trim()) {
     (s.notDone ??= []).push({ at, event, what: message, why: notDone.trim() });
     log(s, `not done: ${event}`, message, notDone);
     return;
   }
-  const way = !open || kind === "must" ? [] : kind === "how" ? ['or make the call yourself and go on: add --call "<what you chose and why>" (the PR lists it)'] : ['or, only when the fix attempts are used up: add --not-done "<why; what was tried; the fix you propose>" (the run goes on and the PR opens as a draft listing it)'];
+  const way = !open || kind2 === "must" ? [] : kind2 === "how" ? ['or make the call yourself and go on: add --call "<what you chose and why>" (the PR lists it)'] : ['or, only when the fix attempts are used up: add --not-done "<why; what was tried; the fix you propose>" (the run goes on and the PR opens as a draft listing it)'];
   throw new Refusal(message, [...fixes, ...way]);
 }
 function planCtx(ctx) {
@@ -9581,16 +9595,16 @@ function logFollowUp(s, item, dedupe = false) {
 function suggestAdd(ctx, opts) {
   const area2 = String(opts.area ?? "");
   if (!SUGGESTION_AREAS.includes(area2)) throw new CliError(`--area must be one of ${SUGGESTION_AREAS.join(", ")}`);
-  const kind = opts.kind === void 0 ? void 0 : String(opts.kind);
-  if (kind !== void 0 && kind !== "hardening" && kind !== "moved") throw new CliError("--kind must be hardening or moved");
-  const from = String(opts.from ?? (kind === "hardening" ? "mvp" : kind === "moved" ? "user" : "implementer"));
+  const kind2 = opts.kind === void 0 ? void 0 : String(opts.kind);
+  if (kind2 !== void 0 && kind2 !== "hardening" && kind2 !== "moved") throw new CliError("--kind must be hardening or moved");
+  const from = String(opts.from ?? (kind2 === "hardening" ? "mvp" : kind2 === "moved" ? "user" : "implementer"));
   if (!SUGGESTION_SOURCES.includes(from)) throw new CliError(`--from must be one of ${SUGGESTION_SOURCES.join(", ")}`);
   const text = typeof opts.text === "string" ? opts.text.trim() : "";
   if (!text) throw new CliError("--text or --text-file is required");
-  if (kind === "hardening" && !list(opts.where).length) throw new CliError("--kind hardening needs at least one --where glob: the item is found later by path");
+  if (kind2 === "hardening" && !list(opts.where).length) throw new CliError("--kind hardening needs at least one --where glob: the item is found later by path");
   const pc = planCtx(ctx);
   return mutate(pc, void 0, (s) => {
-    const { id } = logFollowUp(s, { area: area2, text, where: list(opts.where), from, ...kind ? { kind } : {}, ...opts["blocks-milestone"] ? { blocksMilestone: true } : {} });
+    const { id } = logFollowUp(s, { area: area2, text, where: list(opts.where), from, ...kind2 ? { kind: kind2 } : {}, ...opts["blocks-milestone"] ? { blocksMilestone: true } : {} });
     return { message: `${s.slug}:${id}`, data: { id, key: `${s.slug}:${id}` } };
   });
 }
@@ -11325,10 +11339,10 @@ function factsBlock(pc, sl) {
   ];
 }
 function slowBlock(pc, role) {
-  const { testSlow } = pc.cfg;
-  if (!testSlow) return [];
-  const said2 = role === "build" || role === "fix" ? "cairn runs it whole, once, beside the review. Run only the files in it that test the code you changed, by name, and never the whole suite, even when `REVIEW.md` or a finding asks for a full run." : "cairn runs it whole, beside this review, and the plan cannot ship as done without it green. A missing or partial run of it in the implementer's report is not a finding, even when `REVIEW.md` asks for one.";
-  return ["## Slow tests", "", `\`${testSlow}\` is slow. ${said2}`, ""];
+  const steps = slowSteps(pc.cfg);
+  if (!steps.length) return [];
+  const said2 = role === "build" || role === "fix" ? "cairn runs it whole, once, when the pull request is open. Run only the files in it that test the code you changed, by name, and never the whole suite, even when `REVIEW.md` or a finding asks for a full run." : "cairn runs it whole, once, after this review, and the plan cannot ship as done without it green. A missing or partial run of it in the implementer's report is not a finding, even when `REVIEW.md` asks for one.";
+  return ["## Slow tests", "", `${steps.map((s) => `\`${s.run}\``).join(", ")} ${steps.length > 1 ? "are" : "is"} slow. ${said2}`, ""];
 }
 function securityBlock(pc) {
   const prd = readText(planFile(pc, "prd.md")) ?? "";
@@ -11407,7 +11421,7 @@ function buildBrief(pc, s, sl, role, again = false) {
     if (red?.task === sl.id) parts.push(`Merge ${b.plan} into ${b.branch} in ${worktree} first, so the failure below reproduces there; then fix and commit on ${b.branch}.`, "");
     if (red) parts.push("## Last red test run", "", ...red.failing.length ? red.failing.map((l) => `  ${l}`) : ["  (no failing line was picked out)"], `Full output: ${red.log}`, "");
     const slow = s.lastSlow;
-    if (slow && !slow.ok) parts.push("## Last red slow test run", "", `\`${slow.cmd}\` \u2192 ${slow.tail}`, ...(slow.failing ?? []).map((l) => `  ${l}`), `Full output: ${slow.log}`, "Rerun only the test files that failed. cairn runs the whole slow suite again itself.", "");
+    if (slow && !slow.ok) parts.push("## Last red slow test run", "", `\`${slow.cmd}\` \u2192 ${slow.tail}`, ...(slow.failing ?? []).map((l) => `  ${l}`), `Full output: ${slow.log}`, "Rerun only the test files that failed. cairn reruns them itself after the fix.", "");
     parts.push("## Task", "", b.section, "");
   } else {
     parts.push("## Task", "", b.section, "", "## Requirements this task covers", "", b.reqs.length ? b.reqs.join("\n\n") : "None (a prefactor task).", "");
@@ -13300,28 +13314,41 @@ function ownChanges(cwd, sha, vouched) {
   }
   return [...files];
 }
+function needs(cfg, step, files) {
+  const globs = step.paths ?? cfg.testSlowPaths;
+  return globs?.length ? files.some((f) => matchesAny(f, globs)) : files.length > 0;
+}
+var planBase = (pc, s) => [s.base, `origin/${s.base}`].map((b) => gitTry(["merge-base", b, "HEAD"], pc.plan.worktree)).find((r) => r.ok)?.out;
+function neededSteps(pc, s) {
+  const base3 = planBase(pc, s);
+  const mine = base3 ? ownChanges(pc.plan.worktree, base3, s.baseMerges ?? []) : void 0;
+  return slowSteps(pc.cfg).filter((x) => !mine || needs(pc.cfg, x, mine));
+}
 function slowStanding(pc, s) {
-  const { testSlow, testSlowPaths } = pc.cfg;
-  if (!testSlow) return "unneeded";
-  const wt = pc.plan.worktree;
-  const counts = (files) => testSlowPaths?.length ? files.some((f) => matchesAny(f, testSlowPaths)) : files.length > 0;
-  const vouched = s.baseMerges ?? [];
-  const base3 = [s.base, `origin/${s.base}`].map((b) => gitTry(["merge-base", b, "HEAD"], wt)).find((r) => r.ok)?.out;
-  const mine = base3 ? ownChanges(wt, base3, vouched) : void 0;
-  if (mine && !counts(mine)) return "unneeded";
+  if (!slowSteps(pc.cfg).length) return "unneeded";
+  const steps = neededSteps(pc, s);
+  if (!steps.length) return "unneeded";
   const last = s.lastSlow;
-  if (!last || last.cmd !== testSlow) return "not run";
-  const since = ownChanges(wt, last.commit, vouched);
-  if (!since || counts(since)) return "stale";
-  return last.ok ? "green" : "red";
+  if (!last || last.cmd !== slowCommand(pc.cfg)) return "not run";
+  if (!last.ok) return "red";
+  const since = ownChanges(pc.plan.worktree, last.commit, s.baseMerges ?? []);
+  return !since || steps.some((x) => needs(pc.cfg, x, since)) ? "stale" : "green";
 }
 function slowProblem(pc, s) {
   const standing = slowStanding(pc, s);
   if (standing === "unneeded" || standing === "green") return void 0;
-  const cmd = `\`${pc.cfg.testSlow}\``;
+  const cmd = `\`${slowCommand(pc.cfg)}\``;
   if (standing === "red") return `the slow tests failed (${cmd} \u2192 ${s.lastSlow?.tail})`;
   return standing === "stale" ? `the slow tests (${cmd}) have not run on the current code` : `the slow tests (${cmd}) have not run`;
 }
+var some = (xs) => `${xs.slice(0, 5).join(", ")}${xs.length > 5 ? ` and ${xs.length - 5} more` : ""}`;
+function slowDone(s) {
+  const r = s.lastSlow;
+  const fixed = r?.fixed?.length ? ` The full run failed in ${some(r.fixed)}; that was fixed and passes now. Only what failed ran again after the fix, not the whole suite.` : "";
+  const flaky = r?.flaky?.length ? ` Failed once and passed on a rerun of the same code: ${some(r.flaky)}.` : "";
+  return `Slow tests: green (${r?.tail})${fixed || flaky ? "." : ""}${fixed}${flaky}`;
+}
+var awaitingSlow = (s) => s.stage === "ship" && !!s.pullRequest?.draft && !!s.pullRequest.awaitingSlow;
 var isAlive = (pid) => {
   try {
     process.kill(pid, 0);
@@ -13330,13 +13357,48 @@ var isAlive = (pid) => {
     return e.code === "EPERM";
   }
 };
+var FAIL_LINE = /^(?:FAIL(?:ED)?|not ok|✗|✖|×)(?=[\s:])/;
+var ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
+function failedFiles(output, tracked2) {
+  const lines = output.replace(ANSI, "").split("\n").map((l) => l.trim());
+  if (lines.some((l) => /\bUnhandled (?:Errors?|Rejections?)\b/i.test(l))) return [];
+  const found = /* @__PURE__ */ new Set();
+  for (const l of lines) {
+    if (!FAIL_LINE.test(l)) continue;
+    for (const word of l.split(" > ")[0].split(/[\s:,]+/)) {
+      const w = word.replace(/^\.\//, "");
+      if (!/[^/]\.\w+$/.test(w)) continue;
+      const hits = tracked2.filter((f) => f === w || f.endsWith(`/${w}`));
+      if (!hits.length) continue;
+      for (const h of hits) found.add(h);
+      break;
+    }
+  }
+  const files = [...found];
+  return files.some((f) => /\s/.test(f)) ? [] : files;
+}
+var kind = (f) => /\..+$/.exec(basename4(f))?.[0] ?? "";
+function rerunJobs(pc, last, since, tracked2) {
+  return slowSteps(pc.cfg).flatMap((step) => {
+    if (step.rerunAll?.length && since.some((f) => matchesAny(f, step.rerunAll))) return [{ step }];
+    const red = last.failed?.find((f) => f.step === step.name);
+    if (!red) return [];
+    const kinds = new Set(red.files.map(kind));
+    const files = [.../* @__PURE__ */ new Set([...red.files, ...since.filter((f) => kinds.has(kind(f)))])].filter((f) => tracked2.includes(f));
+    return [step.rerun && files.length ? { step, files } : { step }];
+  });
+}
 function runSlow(pc, opts) {
   const { cfg, ctx, plan: plan2 } = pc;
-  const cmd = cfg.testSlow;
-  if (!cmd) return { message: "No slow test command configured (testSlow): nothing was run.", data: { ran: false } };
-  const standing = slowStanding(pc, loadState(plan2.dir));
-  if (!opts.fresh && standing === "unneeded") return { message: "Slow tests not needed: the plan changed nothing under testSlowPaths.", data: { ran: false, needed: false } };
+  if (!slowSteps(cfg).length) return { message: "No slow test command configured (testSlow): nothing was run.", data: { ran: false } };
+  const cmd = slowCommand(cfg);
+  const s0 = loadState(plan2.dir);
+  const last = s0.lastSlow;
+  const standing = slowStanding(pc, s0);
+  if (!opts.fresh && standing === "unneeded") return { message: "Slow tests not needed: the plan changed nothing they cover.", data: { ran: false, needed: false } };
   if (!opts.fresh && standing === "green") return { message: `Slow tests green (\`${cmd}\` \u2192 green on this code already, not re-run).`, data: { ran: false, ok: true } };
+  if (!opts.fresh && !["ship", "learn", "closed"].includes(s0.stage))
+    throw new Refusal(`the slow tests run once, at ship, on the finished code; the plan is in ${s0.stage}`, ["run only the slow test files your change touches, by name", "when the user asked for a full run now: cairn test --slow --fresh"]);
   const dirty = git(["status", "--porcelain", "--untracked-files=no", "--", ".", ...cairnPathspecExcludes()], plan2.worktree);
   if (dirty) throw new Refusal("the plan worktree has uncommitted changes, and the slow tests run on the last commit", ["commit them, then run cairn test --slow again"]);
   const dir = join18(worktreeRoot(cfg, ctx.mainRoot), `${basename4(plan2.worktree)}--slow-tests`);
@@ -13350,30 +13412,100 @@ function runSlow(pc, opts) {
     }
     rmSync6(pidFile, { force: true });
   };
+  const logPath = join18(workDir(pc), "reports", "slow-tests.log");
+  const writeLog = (text) => {
+    mkdirSync7(dirname4(logPath), { recursive: true });
+    writeFileSync6(logPath, `${text}
+`);
+  };
   clear();
   writeFileSync6(pidFile, String(process.pid));
   try {
     const commit = git(["rev-parse", "HEAD"], plan2.worktree);
+    const tracked2 = git(["ls-tree", "-r", "--name-only", "-z", commit], plan2.worktree).split("\0").filter(Boolean);
+    const since = last ? ownChanges(plan2.worktree, last.commit, s0.baseMerges ?? []) : void 0;
+    const partial = !opts.fresh && standing === "red" && !!last?.failed?.length && last.failed.every((f) => slowSteps(cfg).some((x) => x.name === f.step));
+    let jobs;
+    if (partial) jobs = rerunJobs(pc, last, since ?? [], tracked2);
+    else {
+      const needed = opts.fresh ? slowSteps(cfg) : neededSteps(pc, s0);
+      jobs = (standing === "stale" && !opts.fresh && since ? needed.filter((x) => needs(cfg, x, since)) : needed).map((step) => ({ step }));
+    }
     mkdirSync7(dirname4(dir), { recursive: true });
     ensureExcluded(ctx.mainRoot, ".claude/worktrees/");
     git(["worktree", "add", "-q", "--detach", dir, commit], plan2.worktree);
     const setup = runSetup(cfg, dir, ctx.mainRoot).trim();
     if (setup.startsWith("Setup failed")) throw new Refusal(`the slow tests did not start. ${setup}`, ["fix the setup command, then run cairn test --slow again"]);
-    const t = runSuite(cmd, cfg, dir);
-    const logPath = t.ok ? void 0 : join18(workDir(pc), "reports", "slow-tests.log");
-    if (logPath) {
-      mkdirSync7(dirname4(logPath), { recursive: true });
-      writeFileSync6(logPath, `${t.output ?? ""}
-`);
+    if (cfg.testSlowSetup) {
+      const up = runSuite(cfg.testSlowSetup, cfg, dir);
+      if (!up.ok) {
+        writeLog(up.output ?? up.tail);
+        throw new Refusal(`the slow tests did not start: testSlowSetup failed (\`${cfg.testSlowSetup}\` \u2192 ${up.tail}). Full output: ${logPath}`, ["fix what the setup needs, then run cairn test --slow again"]);
+      }
     }
-    const failing = t.ok ? [] : failingLines(t.output ?? "");
+    const failed = [];
+    const flaky = [];
+    const tails = [];
+    const logs = [];
+    const redOutput = [];
+    for (const { step, files } of jobs) {
+      const go = (only) => {
+        const t2 = runSuite(only ? step.rerun : step.run, cfg, dir, only ? { CAIRN_FAILED_FILES: only.join(" ") } : {});
+        logs.push(`### ${step.name}${only ? ` (only ${only.join(" ")})` : ""}: ${t2.cmd} \u2192 ${t2.ok ? "passed" : "FAILED"}`, t2.output ?? "", "");
+        return t2;
+      };
+      let t = go(files);
+      let red = t.ok ? [] : failedFiles(t.output ?? "", tracked2);
+      if (!t.ok && !files && !t.timedOut && step.rerun && red.length) {
+        const again = go(red);
+        if (again.ok) {
+          flaky.push(...red);
+          t = { ...again, tail: `${t.tail}; ${red.length} failed file${red.length === 1 ? "" : "s"} passed on a rerun` };
+        } else {
+          const still = failedFiles(again.output ?? "", tracked2);
+          if (still.length) {
+            flaky.push(...red.filter((f) => !still.includes(f)));
+            red = still;
+          }
+          t = again;
+        }
+      }
+      if (!t.ok) {
+        failed.push({ step: step.name, files: red.length ? red : files ?? [] });
+        redOutput.push(t.output ?? t.tail);
+      }
+      tails.push(`${jobs.length > 1 || typeof cfg.testSlow !== "string" ? `${step.name}: ` : ""}${t.tail}${files ? ` (${files.length} file${files.length === 1 ? "" : "s"} only)` : ""}`);
+    }
+    const okNow = !failed.length;
+    if (!okNow) writeLog(logs.join("\n"));
+    const names = (list5) => (list5 ?? []).flatMap((f) => f.files.length ? f.files : [f.step]);
+    const stillRed = names(failed);
+    const fixed = partial ? [.../* @__PURE__ */ new Set([...last.fixed ?? [], ...names(last.failed)])].filter((f) => !stillRed.includes(f)) : [];
+    const shaky = [.../* @__PURE__ */ new Set([...partial ? last.flaky ?? [] : [], ...flaky])];
+    const failing = okNow ? [] : failingLines(redOutput.join("\n"));
+    const tail = tails.join("; ");
     return mutate(pc, void 0, (s) => {
-      s.lastSlow = { commit, ok: t.ok, at: now(), cmd, tail: t.tail, ...logPath ? { log: logPath, failing } : {} };
-      log(s, `slow tests ${t.ok ? "green" : "red"}`, `${cmd} \u2192 ${t.tail}`);
-      const more = logPath ? `${failing.map((l) => `
+      s.lastSlow = {
+        commit,
+        ok: okNow,
+        at: now(),
+        cmd,
+        tail,
+        ...okNow ? {} : { log: logPath, failing, failed },
+        ...fixed.length ? { fixed } : {},
+        ...shaky.length ? { flaky: shaky } : {}
+      };
+      log(s, `slow tests ${okNow ? "green" : "red"}`, `${partial ? "only what failed: " : ""}${tail}`);
+      const more = okNow ? "" : `
+Failed: ${stillRed.join(", ")}${failing.map((l) => `
   ${l}`).join("")}
-Full output: ${logPath}` : "";
-      return { message: `Slow tests ${t.ok ? "green" : "RED"} (\`${cmd}\` \u2192 ${t.tail}) at ${commit.slice(0, 7)}.${more}`, data: { ran: t.ran, ok: t.ok, command: cmd, summary: t.tail, commit, ...logPath ? { log: logPath, failing } : {} } };
+Full output: ${logPath}
+After a fix, cairn test --slow runs only what failed.`;
+      const shook = shaky.length ? ` Failed once and passed on a rerun of the same code: ${shaky.join(", ")}.` : "";
+      return {
+        message: `Slow tests ${okNow ? "green" : "RED"} (${tail}) at ${commit.slice(0, 7)}.${partial ? " Only what failed was run again." : ""}${shook}${more}`,
+        data: { ran: true, ok: okNow, command: cmd, summary: tail, commit, partial, failed, flaky: shaky, ...okNow ? {} : { log: logPath, failing } }
+      };
     });
   } finally {
     clear();
@@ -13409,7 +13541,7 @@ function prReport(pc, s) {
   const done = [
     `Tasks: ${built.length} of ${tasks.length} merged`,
     `Full test suite: ${suite ?? "not green"}`,
-    ...slowStanding(pc, s) === "green" ? [`Slow tests: green (${s.lastSlow?.tail})`] : [],
+    ...slowStanding(pc, s) === "green" ? [slowDone(s)] : [],
     ...total ? [`Proofs: ${proofs.length ? `${proofs.length} problem${proofs.length === 1 ? "" : "s"} (see Not done)` : `all ${total} green`}`] : [],
     `Review: ${review?.result === "pass" ? `passed${review.blocking ? `, ${review.blocking} blocking open` : ", nothing blocking"}` : "not passed"}`
   ];
@@ -13526,15 +13658,16 @@ function cmdPr(ctx, action, opts, what) {
     url2 = made.out.split("\n").filter((l) => /^https?:\/\//.test(l)).pop() ?? made.out;
   }
   rememberPrState({ url: url2, branch: s0.branch }, "open", prCacheFile(ctx.mainRoot));
+  const slowDue2 = s0.stage === "ship" && ["not run", "stale"].includes(slowStanding(pc, s0));
   return mutate(pc, "pull request opened", (s) => {
-    s.pullRequest = { url: url2, draft: report.draft, base: target, notDone: report.notDone.length, at: now(), head };
+    s.pullRequest = { url: url2, draft: report.draft, base: target, notDone: report.notDone.length, ...slowDue2 ? { awaitingSlow: true } : {}, at: now(), head };
     trackPlan(ctx, s);
     log(s, s0.pullRequest ? "pull request updated" : "pull request opened", `${report.draft ? "draft" : "ready"}: ${url2}`);
     const state = report.draft ? `a draft: ${report.notDone.length} not done` : "ready to merge";
     const copy = s.stage === "ship" ? void 0 : copyStanding(pc.cfg, approvedPage(pc, s), s.visual?.copy);
     return {
       message: `Pull request ${s0.pullRequest ? "updated" : "opened"} (${state}): ${url2}
-The user merging it is the sign-off.${s.stage === "ship" ? " Next: cairn advance, then finish the record and close (procedures/learn.md)." : `${copy?.due ? ` The visual brief's private copy is out of date: follow ${copy.guide}.` : ""} End the turn with the link.`}`,
+The user merging it is the sign-off.${slowDue2 ? " Next: the slow tests, as the procedure says (cairn merge-check, then cairn test --slow in the background), and cairn pr open again." : s.stage === "ship" ? " Next: cairn advance, then finish the record and close (procedures/learn.md)." : `${copy?.due ? ` The visual brief's private copy is out of date: follow ${copy.guide}.` : ""} End the turn with the link.`}`,
       data: { url: url2, head, ...report, ...copy ? { copy } : {} }
     };
   });
@@ -13779,11 +13912,11 @@ var REMOVED_KINDS = {
   ship: "the ship needs no approval: cairn opens the pull request (cairn pr open) and the user merging it is the sign-off",
   commands: "changed commands need no approval: cairn records the change and the pull request lists it"
 };
-function cmdApprove(ctx, kind, opts, io) {
-  if (kind && REMOVED_KINDS[kind]) throw new Refusal(REMOVED_KINDS[kind]);
-  if (kind !== "prd") throw new CliError(APPROVE_USAGE);
+function cmdApprove(ctx, kind2, opts, io) {
+  if (kind2 && REMOVED_KINDS[kind2]) throw new Refusal(REMOVED_KINDS[kind2]);
+  if (kind2 !== "prd") throw new CliError(APPROVE_USAGE);
   const pc = planCtx(ctx);
-  const source = requireHumanProof(kind, opts, io);
+  const source = requireHumanProof(kind2, opts, io);
   const md = readText(planFile(pc, "prd.md"));
   return mutate(pc, "PRD approved", (s) => {
     const again = !!s.approvals.prd;
@@ -13879,13 +14012,13 @@ function cmdAdvance(ctx, opts) {
         break;
       case "review":
         gate(s.evidence.review?.result === "pass" && !s.evidence.review.blocking, s, "advance", opts, "review has not passed with zero blocking findings", ["fix the blocking findings, re-review, then cairn evidence review pass --blocking 0"], "what");
-        if (levelOf(s) !== "mvp") {
-          const slow = slowProblem(pc, s);
-          gate(!slow, s, "advance", opts, slow ?? "", ["cairn test --slow (in the background), fixing until it is green"], "what");
-        }
         break;
       case "ship":
         gate(!!s.pullRequest, s, "advance", opts, "the pull request is not open", ["cairn pr open"]);
+        if (levelOf(s) !== "mvp") {
+          const slow = slowProblem(pc, s);
+          gate(!slow, s, "advance", opts, slow ?? "", ["cairn test --slow (in the background), fixing what fails; then cairn pr open"], "what");
+        }
         if (record) closeGates(pc, s, opts, record, tests);
         break;
     }
@@ -14514,8 +14647,8 @@ function renderChangelog(root, plans) {
 var INDEX_ENTRIES = 5;
 var INDEX_WORDS = 120;
 function cutWords(text, n2) {
-  const words = text.split(/\s+/).filter(Boolean);
-  return words.length > n2 ? `${words.slice(0, n2).join(" ")}\u2026` : words.join(" ");
+  const words2 = text.split(/\s+/).filter(Boolean);
+  return words2.length > n2 ? `${words2.slice(0, n2).join(" ")}\u2026` : words2.join(" ");
 }
 function memoryIndex(root, plansOf) {
   const plans = typeof plansOf === "function" ? plansOf() : plansOf;
@@ -14976,9 +15109,9 @@ function parsePlan(planMd, prdMd) {
       const blockedBy = strList2(rs.blocked_by, "blocked_by", where, problems);
       const scope = strList2(rs.scope, "scope", where, problems);
       const complexity = rs?.complexity ?? "standard";
-      const kind = rs?.kind === void 0 ? void 0 : String(rs.kind);
-      if (kind !== void 0 && !KINDS2.includes(kind)) problems.push(`${where}: kind must be ${KINDS2.join(" or ")}, or left out`);
-      if (!covers.length && kind !== "prefactor") problems.push(`${where}: \`covers\` must list the PRD FR ids it implements (only kind: prefactor may leave it empty)`);
+      const kind2 = rs?.kind === void 0 ? void 0 : String(rs.kind);
+      if (kind2 !== void 0 && !KINDS2.includes(kind2)) problems.push(`${where}: kind must be ${KINDS2.join(" or ")}, or left out`);
+      if (!covers.length && kind2 !== "prefactor") problems.push(`${where}: \`covers\` must list the PRD FR ids it implements (only kind: prefactor may leave it empty)`);
       for (const c of covers) if (!prdIds2.has(c)) problems.push(`${where}: covers ${c}, which is not in the PRD's Requirements`);
       if (!scope.length) problems.push(`${where}: \`scope\` must list the file globs it may touch`);
       if (!COMPLEXITY.includes(complexity)) problems.push(`${where}: complexity must be simple, standard, or complex`);
@@ -14992,7 +15125,7 @@ function parsePlan(planMd, prdMd) {
       const riskReason = typeof rs?.riskReason === "string" && rs.riskReason.trim() ? rs.riskReason.trim() : void 0;
       const ticket2 = rs?.ticket === void 0 ? void 0 : typeof rs.ticket === "string" && rs.ticket.trim() ? rs.ticket.trim() : void 0;
       if (rs?.ticket !== void 0 && !ticket2) problems.push(`${where}: ticket must be a short title, or left out`);
-      tasks.push({ id: sid, name: String(rs?.name ?? sid), ...kind === "prefactor" ? { kind } : {}, covers, ...ticket2 ? { ticket: ticket2 } : {}, blockedBy, scope, complexity, ...model && modelReason && MODELS.includes(model) ? { model, modelReason } : {}, status: "pending", fixRound: 0, risky, ...risky && riskReason ? { riskReason } : {} });
+      tasks.push({ id: sid, name: String(rs?.name ?? sid), ...kind2 === "prefactor" ? { kind: kind2 } : {}, covers, ...ticket2 ? { ticket: ticket2 } : {}, blockedBy, scope, complexity, ...model && modelReason && MODELS.includes(model) ? { model, modelReason } : {}, status: "pending", fixRound: 0, risky, ...risky && riskReason ? { riskReason } : {} });
     }
     if (rp?.overlap !== void 0 && typeof rp.overlap !== "boolean") problems.push(`phase "${pid}": overlap must be true or false`);
     if (rp?.overlap === true && pi === 0) problems.push(`phase "${pid}": the first phase has nothing to overlap with; leave out overlap`);
@@ -15818,18 +15951,18 @@ function cmdEvidencePhase(ctx, opts) {
     return { message: `Recorded the direction verdict for "${phase.name}": ${result} at ${commit.slice(0, 7)}.`, data: { verdict: result, commit } };
   });
 }
-function cmdEvidence(ctx, kind, result, opts) {
-  if (kind === "phase") return cmdEvidencePhase(ctx, opts);
-  if (kind !== "verify" && kind !== "review" || result !== "pass" && result !== "fail")
+function cmdEvidence(ctx, kind2, result, opts) {
+  if (kind2 === "phase") return cmdEvidencePhase(ctx, opts);
+  if (kind2 !== "verify" && kind2 !== "review" || result !== "pass" && result !== "fail")
     throw new CliError('usage: cairn evidence verify|review pass|fail [--note "\u2026"] [--blocking N] | evidence phase [--note "\u2026"]');
   const pc = planCtx(ctx);
   const green = loadState(pc.plan.dir).lastGreen;
   const suiteCovers = !!green && gitOk(["diff", "--quiet", green.commit, "HEAD", "--", ".", ...cairnPathspecExcludes()], pc.plan.worktree);
-  return mutate(pc, `${kind} ${result}`, (s) => {
-    gate(s.stage === kind, s, `evidence ${kind}`, opts, `the plan is in ${s.stage}, not ${kind}`);
+  return mutate(pc, `${kind2} ${result}`, (s) => {
+    gate(s.stage === kind2, s, `evidence ${kind2}`, opts, `the plan is in ${s.stage}, not ${kind2}`);
     const blocking = opts.blocking !== void 0 ? Number(opts.blocking) : void 0;
     if (result === "pass" && blocking) throw new Refusal(`a review with ${blocking} blocking finding(s) can't pass`, ["fix them in place, then record the review with --blocking 0"]);
-    if (kind === "verify" && result === "pass") {
+    if (kind2 === "verify" && result === "pass") {
       if (pc.cfg.test && levelOf(s) !== "mvp")
         gate(suiteCovers && !s.lastRed, s, "evidence verify", opts, "the full suite has not passed on the current code", ["cairn test (procedures/verify.md step 2), fixing until it is green"], "what");
       const last = s.phases.at(-1);
@@ -15837,9 +15970,9 @@ function cmdEvidence(ctx, kind, result, opts) {
       const open = (s.linear?.changes ?? []).filter((c) => !c.handled);
       gate(!open.length, s, "evidence verify", opts, `changes in Linear are not handled yet: ${open.map((c) => c.id).join(", ")}`, ["handle each as procedures/phase-end.md says (cairn linear depends | ack | release)"], "how");
     }
-    s.evidence[kind] = { result, at: now(), ...opts.note ? { note: String(opts.note) } : {}, ...blocking !== void 0 ? { blocking } : {} };
-    log(s, `${kind} ${result}`, opts.note ? String(opts.note) : void 0);
-    return { message: `Recorded ${kind}: ${result}.` };
+    s.evidence[kind2] = { result, at: now(), ...opts.note ? { note: String(opts.note) } : {}, ...blocking !== void 0 ? { blocking } : {} };
+    log(s, `${kind2} ${result}`, opts.note ? String(opts.note) : void 0);
+    return { message: `Recorded ${kind2}: ${result}.` };
   });
 }
 function cmdDriftAck(ctx, path, opts) {
@@ -15947,7 +16080,7 @@ function isDenied(cmd) {
 }
 function commands(cmd) {
   const out = [];
-  let words = [];
+  let words2 = [];
   let spans = [];
   let redirects = [];
   let bodies = [];
@@ -15966,7 +16099,7 @@ function commands(cmd) {
       else if (role === "string") bodies.push(word);
       else if (role === "delimiter") waiting.push({ delimiter: word, isIndented, isQuoted, bodies, inert });
       else {
-        words.push(word);
+        words2.push(word);
         spans.push([wordAt, at]);
       }
       role = "word";
@@ -15977,8 +16110,8 @@ function commands(cmd) {
   };
   const endCommand = (at, pipesOut = false) => {
     endWord(at);
-    if (words.length > 0 || redirects.length > 0) out.push({ words, spans, redirects, bodies, inert, pipesOut });
-    words = [];
+    if (words2.length > 0 || redirects.length > 0) out.push({ words: words2, spans, redirects, bodies, inert, pipesOut });
+    words2 = [];
     spans = [];
     redirects = [];
     bodies = [];
@@ -16066,27 +16199,27 @@ function commands(cmd) {
 function base(word) {
   return word.slice(word.lastIndexOf("/") + 1);
 }
-function commandAt(words) {
+function commandAt(words2) {
   let isAfterPrefix = false;
-  for (let at = 0; at < words.length; at++) {
-    const word = words[at];
+  for (let at = 0; at < words2.length; at++) {
+    const word = words2[at];
     if (PREFIXES.has(base(word))) isAfterPrefix = true;
     else if (/^\w+\+?=/.test(word)) continue;
     else if (!(isAfterPrefix && /^-|^\d+[smhd]?$/.test(word))) return at;
   }
-  return words.length;
+  return words2.length;
 }
-function split({ words }) {
-  const at = commandAt(words);
-  return [base(words[at] ?? ""), words.slice(at + 1)];
+function split({ words: words2 }) {
+  const at = commandAt(words2);
+  return [base(words2[at] ?? ""), words2.slice(at + 1)];
 }
-function cairnArgsAt({ words }) {
-  const at = commandAt(words);
-  const name = base(words[at] ?? "");
+function cairnArgsAt({ words: words2 }) {
+  const at = commandAt(words2);
+  const name = base(words2[at] ?? "");
   if (name === "cairn" || name === "cairn.mjs") return at + 1;
   if (!RUNTIMES.has(name)) return -1;
-  const script = words.findIndex((word, i) => i > at && !word.startsWith("-"));
-  return script >= 0 && base(words[script]) === "cairn.mjs" ? script + 1 : -1;
+  const script = words2.findIndex((word, i) => i > at && !word.startsWith("-"));
+  return script >= 0 && base(words2[script]) === "cairn.mjs" ? script + 1 : -1;
 }
 function proseWords(command) {
   const prose = /* @__PURE__ */ new Set();
@@ -16148,10 +16281,10 @@ function changesLevel(command) {
   const prose = proseWords(command);
   return command.words.some((word, at) => at >= from && word === "level" && !prose.has(at));
 }
-function setsApprover({ words }) {
-  const at = commandAt(words);
-  if (words.slice(0, at + 1).some((word) => /^CAIRN_APPROVER\+?=/.test(word))) return true;
-  const [name, args] = split({ words });
+function setsApprover({ words: words2 }) {
+  const at = commandAt(words2);
+  if (words2.slice(0, at + 1).some((word) => /^CAIRN_APPROVER\+?=/.test(word))) return true;
+  const [name, args] = split({ words: words2 });
   if (!DECLARERS.has(name) && !(name === "printf" && args.includes("-v"))) return false;
   return args.some((arg) => /^CAIRN_APPROVER(\+?=|$)/.test(arg));
 }
@@ -16264,6 +16397,47 @@ var CAIRN_DIR2 = /\/\.git\/cairn(\/|$)/i;
 function pathProtected(abs) {
   return PLAN_FILE.test(abs) || CAIRN_DIR2.test(abs);
 }
+var words = (c) => c.words.slice(commandAt(c.words));
+var plain2 = (list5) => list5.filter((w) => !w.startsWith("-")).join(" ");
+function slowCommands(cfg) {
+  const steps = Array.isArray(cfg.testSlow) ? cfg.testSlow.map((s) => s?.run) : [cfg.testSlow];
+  const more = Array.isArray(cfg.testSlowGuard) ? cfg.testSlowGuard : [];
+  return [...steps, ...more].flatMap((run3) => {
+    const last = typeof run3 === "string" ? commands(run3).at(-1) : void 0;
+    const text = last === void 0 ? "" : plain2(words(last));
+    return text === "" ? [] : [text];
+  });
+}
+function fullSlowRun(cmd, cfg) {
+  const slow = slowCommands(cfg);
+  if (slow.length === 0) return void 0;
+  for (const c of commands(cmd)) {
+    const mine = words(c);
+    if (mine.includes("--help") || mine.includes("-h")) continue;
+    if (SHELLS.has(base(mine[0] ?? ""))) {
+      const script = mine[mine.findIndex((w) => /^-\w*c\w*$/.test(w)) + 1];
+      const inner = mine.some((w) => /^-\w*c\w*$/.test(w)) && script !== void 0 ? fullSlowRun(script, cfg) : void 0;
+      if (inner !== void 0) return inner;
+    }
+    if (slow.includes(plain2(mine))) return mine.join(" ");
+  }
+  return void 0;
+}
+function runFolders(cmd, cwd) {
+  const out = [cwd];
+  for (const c of commands(cmd)) {
+    const [name, args] = split(c);
+    const to = name === "cd" ? args.find((a) => !a.startsWith("-")) : void 0;
+    if (to === void 0 || /[$~`]/.test(to)) continue;
+    out.push(to.startsWith("/") ? to : `${out.at(-1)}/${to}`);
+  }
+  return [...new Set(out)];
+}
+var SLOW_STAGES = /* @__PURE__ */ new Set(["repro", "plan", "execute", "verify", "review", "ship"]);
+function slowReason(command, stage) {
+  if (typeof stage !== "string" || !SLOW_STAGES.has(stage)) return void 0;
+  return `cairn: \`${command}\` runs a slow test suite whole, and cairn runs it once itself, at the end of the plan (cairn test --slow, when the pull request is open). Run only the test files your change touches, by name. When the user asked for a full run now: cairn test --slow --fresh, in the plan worktree.`;
+}
 
 // plugins/cairn/cli/src/web.ts
 import { spawnSync as spawnSync9 } from "node:child_process";
@@ -16290,16 +16464,16 @@ var BARE_WORD = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/;
 var ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 function bashCall(command) {
   const first = command.split(/\|\||&&|[|;&\r\n]/)[0] ?? "";
-  const words = clean2(first).split(/\s+/).filter(Boolean);
-  while (words[0] !== void 0 && (ASSIGNMENT.test(words[0]) || words[0] === "sudo")) {
-    if (/["'\\`$]/.test(words[0])) return "";
-    words.shift();
+  const words2 = clean2(first).split(/\s+/).filter(Boolean);
+  while (words2[0] !== void 0 && (ASSIGNMENT.test(words2[0]) || words2[0] === "sudo")) {
+    if (/["'\\`$]/.test(words2[0])) return "";
+    words2.shift();
   }
-  const program = (words[0] ?? "").split("/").pop() ?? "";
+  const program = (words2[0] ?? "").split("/").pop() ?? "";
   if (!PROGRAM.test(program)) return "";
-  const sub = words[1];
+  const sub = words2[1];
   if (!SUBCOMMANDS.has(program) || sub === void 0 || !BARE_WORD.test(sub)) return program;
-  const script = RUNNERS.has(program) && sub === "run" && words[2] !== void 0 && BARE_WORD.test(words[2]) ? ` ${words[2]}` : "";
+  const script = RUNNERS.has(program) && sub === "run" && words2[2] !== void 0 && BARE_WORD.test(words2[2]) ? ` ${words2[2]}` : "";
   return `${program} ${sub}${script}`;
 }
 var HANDBACK = "SubagentHandback";
@@ -16878,6 +17052,18 @@ function landing(path, cwd) {
   return void 0;
 }
 var denyOut = (reason) => JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: reason } });
+function slowDenial(cmd, cwd) {
+  for (const folder of runFolders(cmd, cwd)) {
+    try {
+      const pc = planCtx(context(folder));
+      const command = fullSlowRun(cmd, pc.cfg);
+      const reason = command && slowReason(command, loadState(pc.plan.dir).stage);
+      if (reason) return reason;
+    } catch {
+    }
+  }
+  return void 0;
+}
 function hookPreTool(input) {
   const cmd = commandText(input);
   if (input.tool_name === "apply_patch") {
@@ -16889,7 +17075,7 @@ function hookPreTool(input) {
     return "";
   }
   if (cmd === void 0) return "";
-  const { deny } = bashVerdict(cmd);
+  const deny = bashVerdict(cmd).deny ?? slowDenial(cmd, input.cwd ?? process.cwd());
   return deny ? denyOut(deny) : "";
 }
 var hookOut = (event, text) => JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: text } });
@@ -17185,10 +17371,10 @@ import { join as join33 } from "node:path";
 // plugins/cairn/cli/src/milestone-page.ts
 var start = (text, n2) => text.slice(0, n2).replace(/[\uD800-\uDBFF]$/, "");
 function boxLabel(title) {
-  const words = title.split(/\s+/).filter(Boolean).map((w) => w.length > LABEL_CHARS ? `${start(w, LABEL_CHARS - 3)}...` : w);
-  if (wrapLabel(words.join(" "), LABEL_CHARS)) return words.join(" ");
-  for (let n2 = words.length - 1; n2 > 0; n2--) {
-    const cut = `${words.slice(0, n2).join(" ")}...`;
+  const words2 = title.split(/\s+/).filter(Boolean).map((w) => w.length > LABEL_CHARS ? `${start(w, LABEL_CHARS - 3)}...` : w);
+  if (wrapLabel(words2.join(" "), LABEL_CHARS)) return words2.join(" ");
+  for (let n2 = words2.length - 1; n2 > 0; n2--) {
+    const cut = `${words2.slice(0, n2).join(" ")}...`;
     if (wrapLabel(cut, LABEL_CHARS)) return cut;
   }
   return `${start(title, LABEL_CHARS - 3)}...`;
@@ -17233,7 +17419,7 @@ function renderMilestone(r, summary2) {
     const it = item("What changes", c.after, [planKey(p)], `Today: ${c.before}`);
     return `<div>${esc(c.before)}</div><div><span class="press" ${it.attrs}><span class="num">${it.n}</span> ${esc(c.after)}</span><small>${esc(`${planKey(p)} ${p.title}`)}</small></div>`;
   }).join("")}</div>`) : "";
-  const needs = listed2("Needed from you", "Nobody else can supply these.", (summary2?.needs ?? []).map((n2) => ({ title: n2.what, rest: n2.why })));
+  const needs2 = listed2("Needed from you", "Nobody else can supply these.", (summary2?.needs ?? []).map((n2) => ({ title: n2.what, rest: n2.why })));
   const g = planMap(r);
   const map = g ? part("The order", `An arrow means the plan below starts once the one above has landed. ${chainLine(planChain(r.plans), r.plans.length)}`, `<div class="sheet">${drawing(g, "The order", false)}</div>`) : "";
   const flows = (summary2?.drawings ?? []).map((d) => part(d.title, d.intro ?? KIND_INTRO[d.kind], `${key2(d)}<div class="sheet">${drawing(d, d.title)}</div>`));
@@ -17251,7 +17437,7 @@ function renderMilestone(r, summary2) {
   const waits = listed2("Waiting on work outside this run", "These plans cannot start until that work is done.", r.plans.filter((p) => p.waitsOn.length).map((p) => ({ title: `${planKey(p)} ${p.title}`, rest: p.waitsOn.map((k) => `${k} ${byKey.has(k) ? titleOf(k) : ""}`.trim()).join(", ") })));
   const out = listed2("Left out", "In the milestone, and built by no plan of this run.", r.out.map((o) => ({ title: `${o.key} ${byKey.has(o.key) ? titleOf(o.key) : ""}`.trim(), rest: o.reason })));
   const lead = `${summary2 ? `${summary2.outcome} ` : ""}${many(count, "ticket")} in ${many(r.plans.length, "plan")}. ${howBuilt(r)}`;
-  return { html: pageShell(r.milestone, lead, [changes, needs, map, ...flows, plans, waits, out]), items };
+  return { html: pageShell(r.milestone, lead, [changes, needs2, map, ...flows, plans, waits, out]), items };
 }
 
 // plugins/cairn/cli/src/commands/milestone-page.ts
@@ -17362,7 +17548,7 @@ function stageOf2(ctx, r) {
     if (stuck) return `held: ${stuck.why}`;
     const s = rows2.find((x) => x.state.slug === slug)?.state;
     if (!s) return void 0;
-    if (s.pullRequest) return s.pullRequest.draft ? `held: its pull request is a draft with ${s.pullRequest.notDone ?? "something"} not done (${s.pullRequest.url})` : `ready to land (${s.pullRequest.url})`;
+    if (s.pullRequest && !awaitingSlow(s)) return s.pullRequest.draft ? `held: its pull request is a draft with ${s.pullRequest.notDone ?? "something"} not done (${s.pullRequest.url})` : `ready to land (${s.pullRequest.url})`;
     return `${s.stage}${s.paused ? ", paused" : ""}`;
   };
 }
@@ -17670,7 +17856,7 @@ function lanesOf(r, rows2, sessions = /* @__PURE__ */ new Map()) {
     const s = row?.state;
     const at = { ...s ? { stage: s.stage } : {}, ...row?.worktree ? { worktree: row.worktree } : {} };
     if (heldBy.has(p.slug)) return { ...base3, ...at, where: "held", why: heldBy.get(p.slug) };
-    if (s?.pullRequest) {
+    if (s?.pullRequest && !awaitingSlow(s)) {
       const pr = s.pullRequest;
       return pr.draft ? { ...base3, ...at, where: "held", why: `its pull request is a draft with ${pr.notDone ?? "something"} not done (${pr.url})`, url: pr.url } : { ...base3, ...at, where: "toLand", url: pr.url };
     }

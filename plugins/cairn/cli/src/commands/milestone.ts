@@ -4,6 +4,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { loadConfig } from '../config.ts';
+import { awaitingSlow } from './slow.ts';
 import { commonDir, git, gitOk, gitTry, prCacheFile, readingOnce, rememberPrState } from '../git.ts';
 import { isDone, linearConfig, outsideBlockers, parentKeys, parseJson, readPlanImport } from '../linear.ts';
 import { context, type Ctx } from '../locate.ts';
@@ -96,7 +97,7 @@ function stageOf(ctx: Ctx, r: MilestoneRecord): (slug: string) => string | undef
     if (stuck) return `held: ${stuck.why}`;
     const s = rows.find((x) => x.state.slug === slug)?.state;
     if (!s) return undefined;
-    if (s.pullRequest) return s.pullRequest.draft ? `held: its pull request is a draft with ${s.pullRequest.notDone ?? 'something'} not done (${s.pullRequest.url})` : `ready to land (${s.pullRequest.url})`;
+    if (s.pullRequest && !awaitingSlow(s)) return s.pullRequest.draft ? `held: its pull request is a draft with ${s.pullRequest.notDone ?? 'something'} not done (${s.pullRequest.url})` : `ready to land (${s.pullRequest.url})`;
     return `${s.stage}${s.paused ? ', paused' : ''}`;
   };
 }
@@ -461,7 +462,7 @@ export function lanesOf(r: MilestoneRecord, rows: ReturnType<typeof listPlans>, 
     const s = row?.state;
     const at = { ...(s ? { stage: s.stage } : {}), ...(row?.worktree ? { worktree: row.worktree } : {}) };
     if (heldBy.has(p.slug)) return { ...base, ...at, where: 'held', why: heldBy.get(p.slug)! };
-    if (s?.pullRequest) {
+    if (s?.pullRequest && !awaitingSlow(s)) {
       const pr = s.pullRequest;
       return pr.draft ? { ...base, ...at, where: 'held', why: `its pull request is a draft with ${pr.notDone ?? 'something'} not done (${pr.url})`, url: pr.url } : { ...base, ...at, where: 'toLand', url: pr.url };
     }

@@ -11,6 +11,10 @@ export interface Next {
 
 const names = (xs: Task[]) => xs.map((x) => x.name).join(', ');
 
+/** The pull request was opened so the slow tests could run on it, and they have not ended green yet. */
+const slowDue = (s: State): boolean => s.stage === 'ship' && !!s.pullRequest?.awaitingSlow;
+const SLOW_DUE = 'The pull request is open as a draft until the slow tests pass. Run them (cairn merge-check, then cairn test --slow in the background), fix what fails, then run cairn pr open again.';
+
 /** The single correct next step for a plan. */
 export function nextFor(s: State): Next {
   if (s.stage === 'closed') return { procedure: 'status', text: 'This plan is closed. Its record is in RECORD.md.' };
@@ -21,7 +25,7 @@ export function nextFor(s: State): Next {
     const built = all.length > 0 && all.every((x) => x.status === 'done');
     if (s.stage === 'execute') return { procedure: 'quick', text: built ? 'The change is built. Advance to review.' : all.some((x) => x.status === 'in_progress') ? 'Continue building the change.' : 'Build the change in its one task.' };
     if (s.stage === 'review') return { procedure: 'quick', text: 'Review the change and record the result.' };
-    return { procedure: 'quick', text: s.pullRequest ? `The pull request is open${s.pullRequest.draft ? ' as a draft' : ''} (${s.pullRequest.url}). Advance to close the plan, then run cairn pr open again and end the turn.` : 'Write the short record, then open the pull request (cairn pr open).' };
+    return { procedure: 'quick', text: slowDue(s) ? SLOW_DUE : s.pullRequest ? `The pull request is open${s.pullRequest.draft ? ' as a draft' : ''} (${s.pullRequest.url}). Advance to close the plan, then run cairn pr open again and end the turn.` : 'Write the short record, then open the pull request (cairn pr open).' };
   }
   switch (s.stage) {
     case 'repro':
@@ -52,6 +56,7 @@ export function nextFor(s: State): Next {
     case 'review':
       return { procedure: 'review', text: 'Review the whole branch and record the result.' };
     case 'ship':
+      if (slowDue(s)) return { procedure: 'ship', substep: 'slow-tests', text: SLOW_DUE };
       return s.pullRequest
         ? { procedure: 'ship', substep: 'advance', text: `The pull request is open${s.pullRequest.draft ? ' as a draft' : ''} (${s.pullRequest.url}). Advance, finish the record and close, then run cairn pr open again and end the turn: the user merges or sends it back.` }
         : { procedure: 'ship', text: 'Write the completion record, then open the pull request (cairn pr open).' };
