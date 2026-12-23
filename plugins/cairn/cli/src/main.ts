@@ -52,7 +52,7 @@ import { sendable } from './linear.ts';
 import { loadState } from './state.ts';
 import { procedurePath } from './commands/status.ts';
 
-const BOOLEAN = new Set(['json', 'full', 'all', 'replan', 'now', 'no-worktree', 'human', 'open', 'dismiss', 'lasting', 'refresh', 'board', 'merge', 'links', 'claim', 'again', 'force', 'here', 'proofs', 'no-proofs', 'visual', 'summary', 'no-summary', 'as-built', 'ready', 'clear', 'unproven', 'failed', 'blocks-milestone', 'plan-only', 'fresh', 'read', 'dry-run', 'foreground']);
+const BOOLEAN = new Set(['json', 'full', 'all', 'replan', 'now', 'no-worktree', 'human', 'open', 'dismiss', 'lasting', 'refresh', 'board', 'merge', 'links', 'claim', 'again', 'force', 'here', 'proofs', 'no-proofs', 'visual', 'summary', 'no-summary', 'as-built', 'ready', 'clear', 'unproven', 'failed', 'blocks-milestone', 'plan-only', 'fresh', 'slow', 'read', 'dry-run', 'foreground']);
 /** Flags that may repeat; the values are joined with newlines. */
 const REPEATABLE = new Set(['where', 'for']);
 

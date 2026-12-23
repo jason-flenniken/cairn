@@ -304,6 +304,12 @@ test('milestone land: a draft stays out, a ready plan lands, and the next plan c
   assert.match(ok(repo, 'milestone', 'status').message, /Now: held: its pull request is a draft/);
   refused(repo, /no plan has landed/, 'milestone', 'pr');
   assert.deepEqual((ok(repo, 'milestone', 'next').data as { held: { slug: string }[] }).held.map((x) => x.slug), ['sav-100-checkout']);
+  // A draft opened so the slow tests can run on it is still at work: not held, and not landed.
+  const waiting = loadState(pd(first, 'sav-100-checkout'));
+  waiting.pullRequest!.awaitingSlow = true;
+  saveState(pd(first, 'sav-100-checkout'), waiting);
+  assert.equal((ok(repo, 'milestone', 'status').data as { lanes: { where: string }[] }).lanes[0].where, 'running');
+  refused(repo, /its pull request is a draft/, 'milestone', 'land', 'sav-100-checkout');
   atShip(first, 'sav-100-checkout', false);
   assert.deepEqual((ok(repo, 'milestone', 'next').data as { toLand: string[] }).toLand, ['sav-100-checkout']);
   const r = ok(repo, 'milestone', 'land', 'sav-100-checkout');

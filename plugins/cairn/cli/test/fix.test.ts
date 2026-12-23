@@ -6,9 +6,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { hookPreTool } from '../src/commands/hooks.ts';
+import { failedFiles } from '../src/commands/slow.ts';
 import { run } from '../src/main.ts';
 import { Refusal } from '../src/util.ts';
-import { setPullRequest } from './handsoff-helpers.ts';
+import { addOrigin, fakeGh, setPullRequest } from './handsoff-helpers.ts';
 import { pd } from './plandir.ts';
 
 let repo: string;
@@ -444,4 +446,324 @@ test('escalate turns a quick plan into a feature plan at the PRD, keeping the ch
   const s = stateOf(wt, 'q-grow');
   assert.deepEqual([s.track, s.stage, s.phases[0].tasks[0].id], ['feature', 'prd', 'change']);
   assert.match(readFileSync(join(dirOf(wt, 'q-grow'), 'decisions.md'), 'utf8'), /bigger than a quick change[\s\S]*task id "change"/);
+});
+
+// ---------- Test runs a fix does not repeat, and the slow suite ----------
+
+/** Set the plan's config, committed on its branch. */
+const configure = (wt: string, cfg: object) => {
+  write(join(wt, '.sdlc/config.json'), JSON.stringify({ maxParallel: 3, ...cfg }));
+  commitAll(wt, 'config');
+};
+const runsIn = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean).length : 0);
+
+test('a fix over the file limit is refused before the tests run, and the call runs them once', () => {
+  const marks = join(repo, '../', `marks-size-${process.pid}`);
+  const wt = newFix('sizefirst');
+  configure(wt, { test: `echo ran >> ${marks}` });
+  ok(wt, 'repro', REPRO);
+  ok(wt, 'advance');
+  const swt = ok(wt, 'task', 'start', 'fix').data!.worktree as string;
+  const files: Record<string, string> = { 'bug.txt': 'fixed\n' };
+  for (let i = 1; i <= 8; i++) files[`src/f${i}.ts`] = `${i}\n`;
+  landOnTask(wt, swt, 'sizefirst', files);
+  try {
+    refused(wt, /changed 9 files/, 'task', 'done', 'fix');
+    assert.equal(runsIn(marks), 0);
+    assert.equal(stateOf(wt, 'sizefirst').calls, undefined);
+    ok(wt, 'task', 'done', 'fix', '--call', 'every caller changes');
+    assert.equal(runsIn(marks), 1);
+    assert.equal(stateOf(wt, 'sizefirst').calls.length, 1, 'the call is recorded once');
+  } finally {
+    rmSync(marks, { force: true });
+  }
+});
+
+test('task done does not repeat a suite that is green on this code', () => {
+  const marks = join(repo, '../', `marks-reuse-${process.pid}`);
+  const wt = newFix('reuse');
+  configure(wt, { test: `echo ran >> ${marks}` });
+  ok(wt, 'repro', REPRO);
+  ok(wt, 'advance');
+  const swt = ok(wt, 'task', 'start', 'fix').data!.worktree as string;
+  landOnTask(wt, swt, 'reuse', { 'bug.txt': 'fixed\n' });
+  try {
+    ok(wt, 'test');
+    ok(wt, 'task', 'done', 'fix');
+    assert.equal(runsIn(marks), 1);
+    assert.equal(stateOf(wt, 'reuse').phases[0].tasks[0].testedCommit.length, 40);
+  } finally {
+    rmSync(marks, { force: true });
+  }
+});
+
+/**
+ * A fix at ship, its pull request open, whose slow suite has two steps. `tests` runs the *.db.test.txt files it is given,
+ * or all of them, and fails each that says "bad" (or "flaky", the first time); `smoke` always passes. Every run leaves a line in `marks`.
+ */
+const RUNNER = `echo "tests $*" >> "$MARKS"; pwd >> "$MARKS.dir"; red=0
+for f in \${*:-db/*.db.test.txt}; do
+  if grep -q bad "$f" || { grep -q flaky "$f" && [ ! -e "$MARKS.seen" ]; }; then red=1; echo " FAIL  $(basename "$f") > a case"; fi
+done
+touch "$MARKS.seen"; [ $red = 0 ] && echo "2 passed" || { echo "1 failed"; exit 1; }
+`;
+function slowAtShip(slug: string, files: Record<string, string>, cfg: object = {}) {
+  const marks = join(repo, '../', `marks-${slug}-${process.pid}`);
+  const wt = newFix(slug);
+  const at = `MARKS='${marks}'; export MARKS;`;
+  write(join(wt, 'run.sh'), RUNNER);
+  configure(wt, {
+    test: 'true',
+    testSlowSetup: `echo setup >> '${marks}'`,
+    testSlow: [
+      { name: 'tests', run: `${at} sh run.sh`, rerun: `${at} sh run.sh $CAIRN_FAILED_FILES`, rerunAll: ['db/migrations/**'] },
+      { name: 'smoke', run: `echo smoke >> '${marks}'` },
+    ],
+    testSlowPaths: ['db/**'],
+    ...cfg,
+  });
+  ok(wt, 'repro', REPRO);
+  ok(wt, 'advance');
+  const swt = ok(wt, 'task', 'start', 'fix').data!.worktree as string;
+  landOnTask(wt, swt, slug, { 'bug.txt': 'fixed\n', ...files });
+  ok(wt, 'task', 'done', 'fix');
+  ok(wt, 'advance');
+  ok(wt, 'evidence', 'review', 'pass', '--blocking', '0');
+  write(join(dirOf(wt, slug), 'RECORD.md'), fixRecord(150));
+  const change = (path: string, text: string) => {
+    write(join(wt, path), text);
+    commitAll(wt, `change ${path}`);
+  };
+  const lines = () => (existsSync(marks) ? readFileSync(marks, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean) : []);
+  const done = () => ['', '.dir', '.seen'].forEach((x) => rmSync(`${marks}${x}`, { force: true }));
+  return { wt, marks, change, lines, done };
+}
+const A = 'db/a.db.test.txt';
+const B = 'db/b.db.test.txt';
+
+test('the slow suite waits for ship, runs once in its own worktree, and closing needs it green', () => {
+  const x = slowAtShip('slowgreen', { [A]: 'good\n', [B]: 'good\n' });
+  const { wt } = x;
+  try {
+    refused(wt, /run once, at ship[\s\S]*--fresh/, 'test', '--slow');
+    ok(wt, 'advance');
+    assert.equal(stateOf(wt, 'slowgreen').stage, 'ship', 'the review does not wait for the slow tests');
+    setPullRequest(wt, 'slowgreen');
+    refused(wt, /slow tests .* have not run[\s\S]*cairn test --slow[\s\S]*--not-done/, 'advance');
+    assert.match(ok(wt, 'test', '--slow').message, /Slow tests green \(tests: 2 passed; smoke: /);
+    assert.deepEqual(x.lines(), ['setup', 'tests', 'smoke']);
+    const dir = readFileSync(`${x.marks}.dir`, 'utf8').trim();
+    assert.match(dir, /--slow-tests$/);
+    assert.ok(!existsSync(dir), 'its worktree is removed');
+    x.change('other.txt', 'x\n');
+    assert.match(ok(wt, 'test', '--slow').message, /not re-run/, 'a change outside testSlowPaths leaves the run standing');
+    x.change(A, 'good again\n');
+    refused(wt, /have not run on the current code/, 'advance');
+    ok(wt, 'test', '--slow');
+    assert.match(ok(wt, 'pr', 'body').message, /Slow tests: green/);
+    ok(wt, 'advance');
+    assert.equal(stateOf(wt, 'slowgreen').stage, 'closed');
+  } finally {
+    x.done();
+  }
+});
+
+test('a red slow run goes through every step, and after a fix only the failed files run', () => {
+  const x = slowAtShip('slowred', { [A]: 'bad\n', [B]: 'good\n' });
+  const { wt } = x;
+  try {
+    ok(wt, 'advance');
+    setPullRequest(wt, 'slowred');
+    const r = ok(wt, 'test', '--slow');
+    assert.match(r.message, /Slow tests RED[\s\S]*Failed: db\/a\.db\.test\.txt[\s\S]*Full output: .*slow-tests\.log[\s\S]*only what failed/);
+    assert.deepEqual(x.lines(), ['setup', 'tests', `tests ${A}`, 'smoke'], 'the failed file is tried again on the same code, and the next step still runs');
+    refused(wt, /the slow tests failed/, 'advance');
+
+    x.change(A, 'good\n');
+    x.change('db/c.db.test.txt', 'good\n');
+    rmSync(x.marks);
+    assert.match(ok(wt, 'test', '--slow').message, /Slow tests green \(tests: 2 passed \(2 files only\)\)[\s\S]*Only what failed was run again/);
+    assert.deepEqual(x.lines(), ['setup', `tests ${A} db/c.db.test.txt`], 'the failed file and the test file the fix added, nothing else');
+    assert.match(ok(wt, 'pr', 'body').message, /Slow tests: green .*failed in db\/a\.db\.test\.txt; that was fixed and passes now\. Only what failed ran again after the fix, not the whole suite/);
+    ok(wt, 'advance');
+  } finally {
+    x.done();
+  }
+});
+
+test('a fix that did not work stays red, and --not-done ships a draft that says so', () => {
+  const x = slowAtShip('slowstuck', { [A]: 'bad\n', [B]: 'bad\n' });
+  const { wt } = x;
+  try {
+    ok(wt, 'advance');
+    setPullRequest(wt, 'slowstuck');
+    ok(wt, 'test', '--slow');
+    x.change(A, 'good\n');
+    assert.match(ok(wt, 'test', '--slow').message, /RED[\s\S]*Failed: db\/b\.db\.test\.txt\n/);
+    rmSync(x.marks);
+    ok(wt, 'test', '--slow');
+    assert.deepEqual(x.lines(), ['setup', `tests ${B}`], 'the file already fixed is not run again');
+    ok(wt, 'advance', '--not-done', 'could not fix it');
+    assert.match(ok(wt, 'pr', 'body').message, /## Not done \(\d+\)[\s\S]*slow tests failed/i);
+  } finally {
+    x.done();
+  }
+});
+
+test('a fix that touches rerunAll runs that step whole, and one test that fails once sends nobody to fix it', () => {
+  const x = slowAtShip('slowall', { [A]: 'bad\n', [B]: 'good\n' });
+  const y = slowAtShip('slowflaky', { [A]: 'flaky\n', [B]: 'good\n' });
+  try {
+    for (const [z, slug] of [[x, 'slowall'], [y, 'slowflaky']] as const) {
+      ok(z.wt, 'advance');
+      setPullRequest(z.wt, slug);
+    }
+    ok(x.wt, 'test', '--slow');
+    x.change(A, 'good\n');
+    x.change('db/migrations/1.sql', 'select 1;\n');
+    rmSync(x.marks);
+    ok(x.wt, 'test', '--slow');
+    assert.deepEqual(x.lines(), ['setup', 'tests']);
+
+    assert.match(ok(y.wt, 'test', '--slow').message, /Slow tests green[\s\S]*passed on a rerun of the same code: db\/a\.db\.test\.txt/);
+    assert.match(ok(y.wt, 'pr', 'body').message, /Failed once and passed on a rerun/);
+  } finally {
+    x.done();
+    y.done();
+  }
+});
+
+test('a step the time limit cut off runs whole again, whatever it had named', () => {
+  const x = slowAtShip('slowcut', { [A]: 'good\n', [B]: 'good\n' });
+  const step = (run: string) => {
+    configure(x.wt, { test: 'true', testTimeoutMinutes: 0.05, testSlowPaths: ['db/**'], testSlow: [{ name: 'tests', run, rerun: `echo "only $CAIRN_FAILED_FILES" >> '${x.marks}'; [ -e '${x.marks}.ok' ] || { echo 'FAIL a.db.test.txt'; sleep 8; }` }] });
+    x.change('db/note.txt', `${run}\n`);
+  };
+  try {
+    ok(x.wt, 'advance');
+    setPullRequest(x.wt, 'slowcut');
+    const run = `echo whole >> '${x.marks}'; [ -e '${x.marks}.ok' ] || { echo 'FAIL a.db.test.txt'; [ -e '${x.marks}.quick' ] || sleep 8; exit 1; }`;
+    step(run);
+    assert.match(ok(x.wt, 'test', '--slow').message, /RED \(tests: timed out/);
+    assert.deepEqual(stateOf(x.wt, 'slowcut').lastSlow.failed, [{ step: 'tests', files: [] }]);
+
+    write(`${x.marks}.quick`, '');
+    ok(x.wt, 'test', '--slow');
+    assert.deepEqual(stateOf(x.wt, 'slowcut').lastSlow.failed, [{ step: 'tests', files: [A] }], 'a retry cut off leaves what failed red');
+    assert.equal(stateOf(x.wt, 'slowcut').lastSlow.flaky, undefined);
+
+    x.change(B, 'changed\n');
+    ok(x.wt, 'test', '--slow');
+    assert.deepEqual(stateOf(x.wt, 'slowcut').lastSlow.failed, [{ step: 'tests', files: [A, B] }], 'so does a rerun cut off: all it was asked to run');
+
+    write(`${x.marks}.ok`, '');
+    ok(x.wt, 'test', '--slow');
+    assert.deepEqual(x.lines(), ['whole', 'whole', `only ${A}`, `only ${A} ${B}`, `only ${A} ${B}`]);
+  } finally {
+    x.done();
+    ['.ok', '.quick'].forEach((e) => rmSync(`${x.marks}${e}`, { force: true }));
+  }
+});
+
+test('a suite with no rerun runs whole after a fix, and the pull request does not claim otherwise', () => {
+  const x = slowAtShip('slowplain', { [A]: 'bad\n' }, { testSlow: '! grep -q bad db/a.db.test.txt || { echo FAIL a.db.test.txt; exit 1; }' });
+  try {
+    ok(x.wt, 'advance');
+    setPullRequest(x.wt, 'slowplain');
+    ok(x.wt, 'test', '--slow');
+    x.change(A, 'good\n');
+    assert.doesNotMatch(ok(x.wt, 'test', '--slow').message, /Only what failed/);
+    assert.match(ok(x.wt, 'pr', 'body').message, /passes now\. The whole suite ran again after the fix/);
+  } finally {
+    x.done();
+  }
+});
+
+test('the pull request opens as a draft that is still at work, then turns ready, or a plain draft when the run is red', () => {
+  const x = slowAtShip('slowpr', { [A]: 'bad\n' });
+  addOrigin(repo);
+  const gh = fakeGh();
+  const pr = () => stateOf(x.wt, 'slowpr').pullRequest;
+  try {
+    ok(x.wt, 'advance');
+    assert.match(ok(x.wt, 'pr', 'open').message, /draft[\s\S]*Next: the slow tests/);
+    assert.deepEqual([pr().draft, pr().awaitingSlow], [true, true]);
+    assert.match(ok(x.wt, 'next').message, /cairn test --slow/);
+
+    ok(x.wt, 'test', '--slow');
+    process.env.FAKE_PR_VIEW = 'https://example.test/pull/7 true OPEN';
+    ok(x.wt, 'pr', 'open');
+    assert.deepEqual([pr().draft, pr().awaitingSlow], [true, undefined], 'red: a draft with nothing left to wait for');
+
+    x.change(A, 'good\n');
+    ok(x.wt, 'test');
+    ok(x.wt, 'test', '--slow');
+    ok(x.wt, 'pr', 'open');
+    assert.deepEqual([pr().draft, pr().awaitingSlow], [false, undefined]);
+    assert.match(readFileSync(gh.log, 'utf8'), /pr ready/);
+  } finally {
+    delete process.env.FAKE_PR_VIEW;
+    gh.restore();
+    g(repo, 'remote', 'remove', 'origin');
+    x.done();
+  }
+});
+
+test('a setup that fails says so and records no run', () => {
+  const x = slowAtShip('slowsetup', { [A]: 'good\n' }, { testSlowSetup: 'echo no docker; exit 1' });
+  try {
+    ok(x.wt, 'advance');
+    refused(x.wt, /did not start: testSlowSetup failed .*no docker/, 'test', '--slow');
+    assert.equal(stateOf(x.wt, 'slowsetup').lastSlow, undefined);
+  } finally {
+    x.done();
+  }
+});
+
+test('the slow suite is not needed when the plan changed nothing under its paths', () => {
+  const x = slowAtShip('slowskip', {});
+  ok(x.wt, 'advance');
+  assert.match(ok(x.wt, 'test', '--slow').message, /not needed/);
+  assert.deepEqual(x.lines(), []);
+  setPullRequest(x.wt, 'slowskip');
+  ok(x.wt, 'advance');
+});
+
+test('a slow suite is not started twice, and a killed run leaves nothing in the way', () => {
+  const x = slowAtShip('slowtwice', { [A]: 'good\n' });
+  const pid = join(x.wt, '.cairn/work/slowtwice/slow-tests.pid');
+  try {
+    ok(x.wt, 'advance');
+    write(pid, String(process.pid));
+    refused(x.wt, /already running/, 'test', '--slow');
+    write(pid, '99999999');
+    assert.match(ok(x.wt, 'test', '--slow').message, /Slow tests green/);
+    assert.ok(!existsSync(pid));
+  } finally {
+    x.done();
+  }
+});
+
+test('a full slow run is refused in a running plan, a file of it is not, and neither is one outside a plan', () => {
+  const x = slowAtShip('slowguard', { [A]: 'good\n' }, { testSlow: 'stack up && npm run test:stack', testSlowGuard: ['plat ci'] });
+  const at = (cwd: string, command: string) => hookPreTool({ cwd, tool_name: 'Bash', tool_input: { command } });
+  assert.match(at(x.wt, 'npm run test:stack > /tmp/x.log 2>&1'), /"deny"[\s\S]*cairn runs it once itself/);
+  assert.match(at(repo, `cd ${x.wt} && plat ci --no-post | tail -5`), /"deny"/);
+  assert.equal(at(x.wt, 'npm run test:stack -- src/a.stack.test.ts'), '');
+  assert.equal(at(x.wt, 'stack up'), '', 'what a step sets up first is not the suite');
+  assert.equal(at(x.wt, 'cairn test --slow'), '');
+  assert.equal(at(repo, 'npm run test:stack'), '');
+  x.done();
+});
+
+test('failedFiles reads the files runners name, as repo paths', () => {
+  const tracked = ['apps/w/src/q/a.stack.test.ts', 'apps/w/test/b.stack.test.ts', 'supabase/tests/account.test.sql', 'supabase/tests/limits.test.sql', 'README.md'];
+  const read = (s: string) => failedFiles(s, tracked);
+  assert.deepEqual(read('\x1b[31m FAIL \x1b[39m src/q/a.stack.test.ts > reads README.md > b\n FAIL  |worker| test/b.stack.test.ts > two'), ['apps/w/src/q/a.stack.test.ts', 'apps/w/test/b.stack.test.ts']);
+  // As plat db test prints them.
+  assert.deepEqual(read('not ok account.test.sql #6: FR-1: rows\nnot ok limits.test.sql: planned 29 tests, ran 27\nFAIL limits.test.sql  (27/29)\nFAIL 259 files, 10831 tests, 28 failed'), ['supabase/tests/account.test.sql', 'supabase/tests/limits.test.sql']);
+  assert.deepEqual(read('× reads README.md 4ms\n[api] unhandled error: boom\n FAIL  test/b.stack.test.ts > x'), ['apps/w/test/b.stack.test.ts'], 'a test name and an app log line are neither');
+  assert.deepEqual(read('FAILED supabase/tests/account.test.sql::one - boom'), ['supabase/tests/account.test.sql']);
+  assert.deepEqual(read('FAIL npm run smoke:api exited 1'), []);
+  assert.deepEqual(read(' FAIL  test/b.stack.test.ts > x\n⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯\nboom'), [], 'something failed outside any test');
 });

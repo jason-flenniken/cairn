@@ -27,6 +27,8 @@ The last phase finished without a suite run or an on-track check: they run here,
 ## 1b. Start the whole-branch review now
 The whole-branch review of the Review stage does not need Check's results, so it runs beside Check instead of after it. In one Bash call, clear any report from an earlier pass, and write the commit it reviews and the already-reported list: `cd <plan worktree> && mkdir -p <work folder>/briefs <work folder>/reports && rm -f <work folder>/reports/branch-review.md <work folder>/reports/branch-security.md && git rev-parse HEAD > <work folder>/briefs/review-head && cairn suggest list --json > <work folder>/briefs/already-reported.json` (`<work folder>` is `<plan worktree>/.cairn/work/<slug>/`). Then dispatch the two reviewers exactly as `procedures/review.md` step 2 describes (the same models, prompts and report paths), with one change: the diff command names the commit, `git diff <base>...<review-head commit>`. Dispatch each in the background (`run_in_background: true`) and carry on with step 2 without waiting. They read the plan worktree, so nothing may change its code while they run: step 5 waits for them before any fix. On a host that runs one agent at a time, skip this step: the Review stage dispatches them.
 
+**The slow tests.** When `.cairn/config.json` sets `testSlow`, do not run that suite here, or ask an agent to. cairn runs it once, when the pull request is open (step 4a of `procedures/ship.md`), and refuses a full run before then. A single slow test file that covers a fix is fine to run by name.
+
 **Done when:** both reviewers are running, or the host runs one agent at a time.
 
 ## 2. Tests and build

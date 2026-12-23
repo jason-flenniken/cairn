@@ -15,6 +15,7 @@ import { writeBrief } from './brief.ts';
 import { VISUAL_FIX, visualPage, visualProblems } from './visual.ts';
 import { proofApprovalProblems, proofCheckProblems, proofSummary } from './prove.ts';
 import { filesHash } from '../endproofs.ts';
+import { slowProblem } from './slow.ts';
 import { fastLane } from './fix.ts';
 import { collectSuggestions, MAX_OPEN_PER_PLAN } from './suggest.ts';
 import { isFoundational, isPublished, linearConfig, prdLinearProblems } from '../linear.ts';
@@ -307,6 +308,11 @@ export function cmdAdvance(ctx: Ctx, opts: Opts): Result {
         break;
       case 'ship':
         gate(!!s.pullRequest, s, 'advance', opts, 'the pull request is not open', ['cairn pr open']);
+        // At MVP red tests warn; the pull request still lists them.
+        if (levelOf(s) !== 'mvp') {
+          const slow = slowProblem(pc, s);
+          gate(!slow, s, 'advance', opts, slow ?? '', ['cairn test --slow (in the background), fixing what fails; then cairn pr open'], 'what');
+        }
         if (record) closeGates(pc, s, opts, record, tests);
         break;
     }

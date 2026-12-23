@@ -3,7 +3,8 @@
 // The Bash guard is a best-effort deny-list on spellings; the CLI's proof is the real control.
 import type { EngineInterface, On } from 'claude-code'
 import { after, before } from './activity.ts'
-import { CAIRN_DIR, WHY, bashVerdict, pathProtected } from './guard-rules.ts'
+import { cairn } from './cli.ts'
+import { CAIRN_DIR, WHY, bashVerdict, fullSlowRun, pathProtected, runFolders, slowReason, type SlowConfig } from './guard-rules.ts'
 
 export { bashVerdict, pathProtected }
 
@@ -48,9 +49,36 @@ async function landing($: EngineInterface, path: string): Promise<string | undef
   return undefined
 }
 
+/** The config a folder's commands run under: its own, or the nearest one above it. */
+async function configAt($: EngineInterface, folder: string): Promise<SlowConfig | undefined> {
+  for (let dir = folder.replace(/\/$/, ''), n = 0; dir !== '' && n < 6; dir = dir.slice(0, dir.lastIndexOf('/')), n++) {
+    const raw = await $.fs.read(`${dir}/.cairn/config.json`).catch(() => undefined)
+    if (raw === undefined) continue
+    return raw.includes('"testSlow') ? (JSON.parse(raw) as SlowConfig) : undefined
+  }
+  return undefined
+}
+
+/** Why the command is refused as a full slow run in a running plan. Whatever goes wrong here lets the command through. */
+async function slowDenial($: EngineInterface, cmd: string): Promise<string | undefined> {
+  try {
+    for (const folder of runFolders(cmd, await $.session.cwd())) {
+      const cfg = await configAt($, folder)
+      const command = cfg === undefined ? undefined : fullSlowRun(cmd, cfg)
+      if (command === undefined) continue
+      const { json } = await cairn($, ['status', '--json'], { cwd: folder, timeoutMs: 10_000 })
+      const reason = slowReason(command, (json as { state?: { stage?: unknown } } | undefined)?.state?.stage)
+      if (reason !== undefined) return reason
+    }
+  } catch {
+    // It saves time, it protects nothing.
+  }
+  return undefined
+}
+
 export function install(on: On): void {
-  on('tool.call', { tool: 'Bash' }, ($, e, next) => {
-    const { deny } = bashVerdict(e.command)
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const deny = bashVerdict(e.command).deny ?? (await slowDenial($, e.command))
     return deny === undefined ? next(e) : { deny }
   }).catch(($, e, next) =>
     next.called ? next(e) : { deny: 'cairn: its Bash guard failed, so the call is refused.' },

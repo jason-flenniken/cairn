@@ -2,6 +2,7 @@
   "setup": "npm ci",
   "test": "npm test",
   "testQuick": "",
+  "testSlow": "",
   "testRerunOnRed": false,
   "build": "npm run build",
   "start": "npm run dev",

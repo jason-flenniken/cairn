@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { Config, State } from './types.ts';
+import type { Config, SlowStep, State } from './types.ts';
 import { CAIRN_DIR, LEGACY_CAIRN_DIR } from './paths.ts';
 import { CliError, readText } from './util.ts';
 
@@ -57,8 +57,22 @@ function readConfig(root: string): Partial<Config> | undefined {
 export const worktreeRoot = (cfg: Config, mainRoot: string) =>
   cfg.worktreeRoot ? join(mainRoot, cfg.worktreeRoot) : join(mainRoot, '.claude', 'worktrees');
 
+/** The slow suite's steps. A plain command is one step. */
+export function slowSteps(cfg: Config): SlowStep[] {
+  const { testSlow } = cfg;
+  if (!testSlow) return [];
+  if (typeof testSlow === 'string') return [{ name: 'slow tests', run: testSlow }];
+  const text = (v: unknown) => typeof v === 'string' && !!v.trim();
+  if (!Array.isArray(testSlow) || !testSlow.every((s) => s && text(s.name) && text(s.run))) throw new CliError(`testSlow in ${CONFIG_REL} must be a command, or a list of steps that each have a "name" and a "run"`);
+  if (new Set(testSlow.map((s) => s.name)).size !== testSlow.length) throw new CliError(`testSlow in ${CONFIG_REL} has two steps with the same name`);
+  return testSlow;
+}
+
+/** The slow suite as one line: what it is called, and how a changed one is told from the one that ran. */
+export const slowCommand = (cfg: Config): string => slowSteps(cfg).map((s) => s.run).join('; ');
+
 /** The commands cairn runs for a plan. A change to one mid-run is a choice about how to build: recorded, never asked. */
-export const RUN_COMMANDS = ['setup', 'test', 'build', 'proofSetup', 'proofServer'] as const;
+export const RUN_COMMANDS = ['setup', 'test', 'build', 'proofSetup', 'proofServer', 'testSlow', 'testSlowSetup'] as const;
 export type Commands = Partial<Record<(typeof RUN_COMMANDS)[number], string>>;
 export const runCommands = (cfg: Config): Commands => ({
   setup: cfg.setup,
@@ -66,6 +80,8 @@ export const runCommands = (cfg: Config): Commands => ({
   build: cfg.build,
   ...(cfg.proofSetup ? { proofSetup: cfg.proofSetup } : {}),
   ...(cfg.proofServer ? { proofServer: cfg.proofServer } : {}),
+  ...(cfg.testSlow ? { testSlow: slowCommand(cfg) } : {}),
+  ...(cfg.testSlowSetup ? { testSlowSetup: cfg.testSlowSetup } : {}),
 });
 
 /**

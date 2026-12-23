@@ -354,3 +354,38 @@ describe('guards fail closed (NFR-02)', () => {
     expect((await $.tool.call({ tool: 'TodoWrite', todos: [] } as never)).result).toBe('ran')
   })
 })
+
+describe('a full run of the slow suite', () => {
+  const CONFIG = JSON.stringify({ testSlow: [{ name: 'stack', run: 'plat dev --api && npm run test:stack' }], testSlowGuard: ['plat ci'] })
+  const asked: string[] = []
+  function plan(on: On, stage: string | undefined) {
+    engine(on)
+    asked.length = 0
+    on('session.cwd', () => ({ value: '/repo/wt/apps' }))
+    on('fs.read', (_$, e) => (e.path === '/repo/wt/.cairn/config.json' ? { value: CONFIG as never } : { deny: 'ENOENT' }))
+    on('process.run', (_$, e) => {
+      asked.push(e.argv.slice(1).join(' '))
+      const stdout = stage === undefined ? '{"ok":true,"plans":[]}' : JSON.stringify({ ok: true, state: { stage } })
+      return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    })
+  }
+  const bash = ($: any, command: string) => $.tool.call({ tool: 'Bash', command })
+
+  test('is refused while a plan is under way, and one file of it runs', async ($, on) => {
+    plan(on, 'execute')
+    for (const cmd of ['npm run test:stack', 'cd /repo/wt && CI=1 npm run test:stack > /tmp/x 2>&1', "bash -lc 'plat ci'"]) expect((await bash($, cmd)).deny).toMatch(/cairn runs it once itself/)
+    asked.length = 0
+    for (const cmd of ['npm run test:stack -- src/a.stack.test.ts', 'plat dev --api', 'npm test', 'cairn test --slow']) expect((await bash($, cmd)).result).toBe('ran')
+    expect(asked).toEqual([])
+  })
+
+  test('runs once the plan is closed, and with no plan', async ($, on) => {
+    plan(on, 'closed')
+    expect((await bash($, 'plat ci')).result).toBe('ran')
+  })
+
+  test('runs in a folder with no plan', async ($, on) => {
+    plan(on, undefined)
+    expect((await bash($, 'plat ci')).result).toBe('ran')
+  })
+})

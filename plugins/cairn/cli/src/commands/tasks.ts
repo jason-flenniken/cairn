@@ -12,7 +12,7 @@ import { SUBSTEPS, type State, type Substep, type Task } from '../types.ts';
 import { CliError, now, Refusal } from '../util.ts';
 import { builderLine, builderOf, MAX_FIX_ROUNDS, type Builder } from '../builder.ts';
 import { recordTestRun, taskBrief, taskReport, writeBrief } from './brief.ts';
-import { ensureExcluded, gate, mutate, planCtx, runQuickTests, runSetup, testsGate, type Opts, type PlanCtx, type Result } from '../shared.ts';
+import { ensureExcluded, gate, mutate, planCtx, reusedRun, runQuickTests, runSetup, suiteGreenOnTree, testsGate, type Opts, type PlanCtx, type Result } from '../shared.ts';
 import { changedFiles, changedLines, fastLane, runRepro } from './fix.ts';
 import { syncTickets } from './linear.ts';
 import { linearConfig } from '../linear.ts';
@@ -150,26 +150,37 @@ function taskDone(pc: PlanCtx, id: string, opts: Opts): Result {
   const quickFiles = sl.lean && pc.cfg.testQuick && sl.base ? changedFiles(plan.worktree, plan.slug, sl.base, pb) : [];
   // Without `testQuick`, an MVP or Standard merge leaves the suite to the phase end (Polished runs it at every merge).
   const deferTests = checkable && !!pc.cfg.test && !pc.cfg.testQuick && levelOf(pre) !== 'polished' && !fastLane(pre);
-  const tests = checkable && !deferTests ? recordTestRun(pc, runQuickTests(pc.cfg, plan.worktree, quickFiles), id) : undefined;
-  // Only a full-suite run is kept as the tested commit: phase finish reuses it, and a quick run must not stand in for the suite.
-  const testedCommit = tests?.quick ? undefined : tests?.head;
   // The fix track adds: the repro now passes, and the fix stays small (FR-25). Both are checked even when an
   // override waives the checks above: the repro whenever the task is merged, the size whenever there is a base.
   // The size counts the task branch and the plan branch from the task base, so commits made beside the task count.
   const fix = fastLane(pre);
   const quick = pre.track === 'quick';
-  const repro = fix && !quick && merged && pre.repro ? runRepro(pre.repro.cmd, plan.worktree, pc.cfg) : undefined;
   const heads = [pb, ...(tip ? [sl.branch] : [])];
   const changed = fix && sl.base ? new Set(heads.flatMap((h) => changedFiles(plan.worktree, plan.slug, sl.base!, h))).size : 0;
+  const maxFiles = quick ? (pc.cfg.quickMaxFiles ?? DEFAULT_QUICK_MAX_FILES) : (pc.cfg.fixMaxFiles ?? DEFAULT_FIX_MAX_FILES);
+  const maxLines = pc.cfg.quickMaxLines ?? DEFAULT_QUICK_MAX_LINES;
+  const lines = quick && sl.base ? Math.max(...heads.map((h) => changedLines(plan.worktree, plan.slug, sl.base!, h))) : 0;
+  const sizeGate = (s: State) => {
+    if (quick) {
+      const grew = ['this is bigger than a quick change: cairn escalate turns it into a feature plan, keeping the work'];
+      gate(changed <= maxFiles, s, 'task done', opts, `the change touched ${changed} files; a quick change may touch at most ${maxFiles}`, grew, 'how');
+      gate(lines <= maxLines, s, 'task done', opts, `the change is ${lines} lines outside tests; a quick change may be at most ${maxLines}`, grew, 'how');
+    } else if (fix) gate(changed <= maxFiles, s, 'task done', opts, `the fix changed ${changed} files; a fix may change at most ${maxFiles}`, ['this is bigger than a fix: cairn escalate turns it into a feature plan, keeping the work'], 'how');
+  };
+  // Asked before the tests run, on a copy, so a refusal over size costs no test run. The call is recorded below, once.
+  if (checkable) sizeGate(structuredClone(pre));
+  // A suite that is already green on exactly this code is not run again.
+  const reused = checkable && !deferTests && suiteGreenOnTree(pc) ? reusedRun(pc.cfg) : undefined;
+  const tests = reused ?? (checkable && !deferTests ? recordTestRun(pc, runQuickTests(pc.cfg, plan.worktree, quickFiles), id) : undefined);
+  // Only a full-suite run is kept as the tested commit: phase finish reuses it, and a quick run must not stand in for the suite.
+  const testedCommit = reused ? git(['rev-parse', 'HEAD'], plan.worktree) : tests?.quick ? undefined : tests?.head;
+  const repro = fix && !quick && merged && pre.repro ? runRepro(pre.repro.cmd, plan.worktree, pc.cfg) : undefined;
   // Files the task changed, from its base to its branch: this catches edits made through Bash, which the edit hook never sees (FR-41).
   const outside = tip && sl.base ? changedFiles(plan.worktree, plan.slug, sl.base, sl.branch).filter((f) => !matchesAny(f, sl.scope)) : [];
   // Work committed straight onto the plan branch inside the task's scope, since the task base. Merge commits are
   // skipped (a task merge is the normal path) and so is cairn's own state under docs/cairn/ (or legacy docs/sdlc/).
   // The fix track is exempt: it has its own size limit, which counts plan-branch commits.
   const stray = sl.base && !fix ? directCommits(plan.worktree, sl.base, pb).filter((c) => c.files.some((f) => !isCairnPath(f) && matchesAny(f, sl.scope))) : [];
-  const maxFiles = quick ? (pc.cfg.quickMaxFiles ?? DEFAULT_QUICK_MAX_FILES) : (pc.cfg.fixMaxFiles ?? DEFAULT_FIX_MAX_FILES);
-  const maxLines = pc.cfg.quickMaxLines ?? DEFAULT_QUICK_MAX_LINES;
-  const lines = quick && sl.base ? Math.max(...heads.map((h) => changedLines(plan.worktree, plan.slug, sl.base!, h))) : 0;
   const r = mutate(pc, `task done: ${sl.name}`, (s) => {
     const cur = findTask(s, id)!;
     gate(!dirty, s, 'task done', opts, `the task worktree has uncommitted changes`, [`commit or discard them in ${cur.worktree}`]);
@@ -178,14 +189,8 @@ function taskDone(pc: PlanCtx, id: string, opts: Opts): Result {
     gate(!stray.length, s, 'task done', opts, `commits for task "${cur.name}" were made directly on ${pb}: ${stray.map((c) => c.sha).join(', ')}`, [`move these commits to the task branch (git cherry-pick them onto ${cur.branch}, then reset ${pb} to before them), then merge the task branch with --no-ff`]);
     gate(merged, s, 'task done', opts, `${cur.branch} is not merged into ${pb}`, [`git -C ${plan.worktree} merge --no-ff ${cur.branch}`]);
     if (!deferTests) testsGate(tests ?? (checkable ? undefined : { ok: false, ran: false, cmd: pc.cfg.test ?? '(none)', tail: 'not run' }), s, 'task done', opts, cur.scope);
-    if (quick) {
-      const grew = ['this is bigger than a quick change: cairn escalate turns it into a feature plan, keeping the work'];
-      gate(changed <= maxFiles, s, 'task done', opts, `the change touched ${changed} files; a quick change may touch at most ${maxFiles}`, grew, 'how');
-      gate(lines <= maxLines, s, 'task done', opts, `the change is ${lines} lines outside tests; a quick change may be at most ${maxLines}`, grew, 'how');
-    } else if (fix) {
-      gate(repro?.outcome === 'passes', s, 'task done', opts, repro ? `the repro still fails (\`${s.repro?.cmd}\` → ${repro.detail})` : 'the repro was not run: the task is not merged', ['fix the bug so the repro command exits 0'], 'what');
-      gate(changed <= maxFiles, s, 'task done', opts, `the fix changed ${changed} files; a fix may change at most ${maxFiles}`, ['this is bigger than a fix: cairn escalate turns it into a feature plan, keeping the work'], 'how');
-    }
+    if (fix && !quick) gate(repro?.outcome === 'passes', s, 'task done', opts, repro ? `the repro still fails (\`${s.repro?.cmd}\` → ${repro.detail})` : 'the repro was not run: the task is not merged', ['fix the bug so the repro command exits 0'], 'what');
+    sizeGate(s);
     for (const path of outside)
       if (!s.drift.some((d) => d.path === path && !d.acked)) {
         s.drift.push({ path, at: now(), reason: `changed outside task "${cur.name}" scope (found at task done)`, task: cur.id });

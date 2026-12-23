@@ -726,6 +726,10 @@ Each repo has `.cairn/config.json`, which cairn creates the first time:
 | `resumeFreshAfterMinutes` | How long a pause counts as recent before resume suggests a fresh session (default 60). |
 | `visual` | `{ "publish": "claude" }` keeps a private copy of each [visual brief](#the-visual-brief) and milestone page on claude.ai. Off unless set. |
 | `milestone` | For milestone runs: `{ "maxPlans": 2, "budgetUsd": 15 }`. `maxPlans` is how many plans build at once (default 2); `budgetUsd` is the spending cap of each plan's background session (default 15). |
+| `testSlow` | Optional. A slow suite that `test` leaves out, such as tests against a local database: one command, or a list of steps (`{ "name", "run", "rerun" }`). cairn runs it whole once, when the pull request is open, in a worktree of its own. After a fix it runs only the files that failed, and the pull request says so. It stays a draft until the suite is green. Builders run only the slow test files their change touches: a full run in a plan's session is refused. |
+| `testSlowSetup` | Optional. Run once before the slow suite's first step, such as the command that starts the local stack. |
+| `testSlowGuard` | Optional. Other commands that run the slow suite whole, refused in a plan's session in the same way (for example `["plat ci"]`). |
+| `testSlowPaths` | Optional. Globs of the files whose change needs `testSlow` (for example `["supabase/**"]`). Unset, every change does. |
 | `fixMaxFiles` | How many files a bug fix may touch before cairn suggests a full plan (default 8). |
 | `reproTimeoutMinutes` | How long a bug repro may run (default 10). |
 | `testTimeoutMinutes` | How long one test run may take before it is stopped and reported as timed out (default 30). |

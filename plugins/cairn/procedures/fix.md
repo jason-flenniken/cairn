@@ -55,6 +55,8 @@ Run `cd <plan worktree> && cairn step reviewing`, sent in the same message as th
 
 When the fix touches auth, money, deletes, migrations, a public API, untrusted input, personal data, a new dependency, model output, or shell commands and paths built from data, also dispatch the `security-reviewer` agent in the same message, so both run in parallel (`model: sonnet`, `description` "Review · fix (security)"), with the same paths.
 
+**The slow tests.** When `.cairn/config.json` sets `testSlow`, they are not part of this step: they run once, on the reviewed code, in step 8.
+
 Each reviewer ends with `Verdict`, `Counts` and `Report`. Record each: `cd <plan worktree> && cairn review record fix <report path>`. It logs the Optional, Nit and pre-existing findings as follow-ups itself (a pre-existing finding never blocks the fix; name a pre-existing Critical to the user in one line) and prints `PASS` or `FIX` with the must-fix findings, which block the fix. Mention FYI findings once to the user.
 
 Record the result with the existing evidence command. Pre-existing findings never count as blocking here.
@@ -83,7 +85,9 @@ Propose review rules as in step 2a of `procedures/ship.md`, with one more source
 
 Run `cd <plan worktree> && cairn step opening-pr && cairn pr open` in one call. The CLI pushes the plan branch and opens the pull request, or updates the one that is open; its body and whether it is a draft come from what it recorded. Never write the body by hand and never pass draft or ready yourself. When it refuses, do what it names and run it again. Put the PR URL into the record's Links section and commit it on the plan branch.
 
-**Done when:** `cairn pr open` printed the PR URL, and `RECORD.md` links to it.
+**The slow tests.** When `.cairn/config.json` sets `testSlow`, now follow step 4a of `procedures/ship.md`: the one full run, then only what failed after a fix.
+
+**Done when:** `cairn pr open` printed the PR URL, `RECORD.md` links to it, and the slow tests are green, not needed, or recorded as not done.
 
 ## 9. Advance, update and wait
 Run `cd <plan worktree> && cairn advance`. It closes the plan (a fix track has no learn stage) and needs the pull request open. The record and changelog are committed, so run `cairn pr open` again to push the closing commits and refresh the body. `cairn status` shows "Closed · PR open" until it merges.

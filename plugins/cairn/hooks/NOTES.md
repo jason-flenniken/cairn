@@ -39,6 +39,8 @@ A hot reload drops the old timer. `session.start` fires again for a changed modu
 
   Reading a plan's state, grepping for names like `CAIRN_APPROVER`, and git commands other than checkout/restore/rm/mv all run. The guard is a best-effort deny-list on spellings. The CLI's proof is the real control. `grep -r . .` from the repo root can still reach `.git`.
 
+- After the deny-list, the Bash guard also refuses a command that runs the slow suite whole (`fullSlowRun`: the last command of each `testSlow` step, and `testSlowGuard`, from the nearest `.cairn/config.json`) while the folder's plan is between its start and ship. It saves time and protects nothing, so unlike the rest it fails open. It asks `cairn status --json` for the plan's stage only when a command matches. Codex gets the same rule from `cairn hook pre-tool`.
+
 ## Menu approval of the PRD (FR-02)
 
 - Each approval and level change gets a fresh secret that lives only in `mod/approve.ts`'s memory for that one run. Just before the run the mod writes `<git common dir>/cairn/approver-<sha256>` (the secret's SHA-256 as lowercase hex names the file) with `$.fs.write` and then `chmod 600`, because `$.fs.write` takes no mode, and `rm -f`s it after, whatever the CLI answered. The common dir is read in the plan's worktree, where the CLI runs.

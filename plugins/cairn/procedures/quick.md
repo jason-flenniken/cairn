@@ -52,6 +52,6 @@ Review the change once, exactly as step 6 of `procedures/fix.md` reviews a fix, 
 ## 6. Record and open the pull request
 Run `cd <plan worktree> && cairn step recording`. Write `docs/cairn/plans/<date>-<slug>/RECORD.md` from `templates/record-quick.md`: the four sections, in that order, 200 words at most. Then dispatch the `recorder` (`model: sonnet`, `description` "Record · changelog entry") with `RECORD.md`, the intent, and the plan log; it writes `changelog.md` in the same folder, one paragraph of at most 120 words. Commit both on the plan branch.
 
-Then follow steps 8 and 9 of `procedures/fix.md` as written: open the pull request with `cairn pr open`, put its URL in the record, run `cairn advance` to close the plan, run `cairn pr open` again, send the one short message, and end the turn.
+Then follow steps 8 and 9 of `procedures/fix.md` as written: open the pull request with `cairn pr open`, put its URL in the record, run the slow tests when the config sets them, run `cairn advance` to close the plan, run `cairn pr open` again, send the one short message, and end the turn.
 
 **Done when:** the plan is closed, the pull request is open and updated, and the message is sent.
