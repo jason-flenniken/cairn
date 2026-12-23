@@ -472,7 +472,9 @@ export interface SlowRun {
   failing?: string[];
   /** What is red now. No files: cairn could not tell which failed, so the step runs whole again. */
   failed?: { step: string; files: string[] }[];
-  /** What failed in the full run and passed after a fix. */
+  /** Part of the suite ran on this commit; the rest last ran on an earlier one. */
+  partial?: boolean;
+  /** What failed and passed after a fix. */
   fixed?: string[];
   /** What failed, then passed when run again on the same code. */
   flaky?: string[];

@@ -74,7 +74,7 @@ const some = (xs: string[]) => `${xs.slice(0, 5).join(', ')}${xs.length > 5 ? ` 
 /** The green slow run in the pull request's words. It says when the whole suite did not run again after a fix. */
 export function slowDone(s: State): string {
   const r = s.lastSlow;
-  const fixed = r?.fixed?.length ? ` The full run failed in ${some(r.fixed)}; that was fixed and passes now. Only what failed ran again after the fix, not the whole suite.` : '';
+  const fixed = r?.fixed?.length ? ` An earlier run failed in ${some(r.fixed)}; that was fixed and passes now.${r.partial ? ' Only what failed ran again after the fix, not the whole suite.' : ' The whole suite ran again after the fix.'}` : '';
   const flaky = r?.flaky?.length ? ` Failed once and passed on a rerun of the same code: ${some(r.flaky)}.` : '';
   return `Slow tests: green (${r?.tail})${fixed || flaky ? '.' : ''}${fixed}${flaky}`;
 }
@@ -94,25 +94,24 @@ const isAlive = (pid: number): boolean => {
 const FAIL_LINE = /^(?:FAIL(?:ED)?|not ok|✗|✖|×)(?=[\s:])/;
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
 
+const UNHANDLED = /^[⎯\s]*Unhandled (?:Errors?|Rejections?)[⎯\s]*$/;
+
 /**
  * The test files a red run names, as repo paths: on each line that starts with FAIL, `not ok` or a cross, the first word
- * that is a tracked file, or the end of one's path (runners print paths from their own root). Empty when none is named,
- * or when something failed outside any test: then nobody can say which files to run again.
+ * after it, when that is a tracked file or the end of one's path (runners print paths from their own root). Empty when
+ * none is named, or when something failed outside any test: then nobody can say which files to run again.
  */
 export function failedFiles(output: string, tracked: readonly string[]): string[] {
   const lines = output.replace(ANSI, '').split('\n').map((l) => l.trim());
-  if (lines.some((l) => /\bUnhandled (?:Errors?|Rejections?)\b/i.test(l))) return [];
+  if (lines.some((l) => UNHANDLED.test(l))) return [];
   const found = new Set<string>();
   for (const l of lines) {
-    if (!FAIL_LINE.test(l)) continue;
-    for (const word of l.split(' > ')[0].split(/[\s:,]+/)) {
-      const w = word.replace(/^\.\//, '');
-      if (!/[^/]\.\w+$/.test(w)) continue;
-      const hits = tracked.filter((f) => f === w || f.endsWith(`/${w}`));
-      if (!hits.length) continue;
-      for (const h of hits) found.add(h);
-      break;
-    }
+    const mark = FAIL_LINE.exec(l)?.[0];
+    if (!mark) continue;
+    // Vitest puts a project's name first, as |name|.
+    const w = (l.slice(mark.length).replace(/^[\s:]+(?:\|[^|]*\|\s*)?/, '').split(/[\s:,]/)[0] ?? '').replace(/^\.\//, '');
+    if (!/[^/]\.\w+$/.test(w)) continue;
+    for (const f of tracked) if (f === w || f.endsWith(`/${w}`)) found.add(f);
   }
   const files = [...found];
   // The names travel in one space-separated variable.
@@ -212,14 +211,15 @@ export function runSlow(pc: PlanCtx, opts: Opts): Result {
         return t;
       };
       let t = go(files);
-      let red = t.ok ? [] : failedFiles(t.output ?? '', tracked);
+      // A run the time limit cut off names some of what failed at most: what it was asked to run stays red.
+      let red = t.ok || t.timedOut ? (files ?? []) : failedFiles(t.output ?? '', tracked);
       if (!t.ok && !files && !t.timedOut && step.rerun && red.length) {
         const again = go(red);
         if (again.ok) {
           flaky.push(...red);
           t = { ...again, tail: `${t.tail}; ${red.length} failed file${red.length === 1 ? '' : 's'} passed on a rerun` };
         } else {
-          const still = failedFiles(again.output ?? '', tracked);
+          const still = again.timedOut ? [] : failedFiles(again.output ?? '', tracked);
           if (still.length) {
             flaky.push(...red.filter((f) => !still.includes(f)));
             red = still;
@@ -237,23 +237,28 @@ export function runSlow(pc: PlanCtx, opts: Opts): Result {
     if (!okNow) writeLog(logs.join('\n'));
     const names = (list: SlowRun['failed']) => (list ?? []).flatMap((f) => (f.files.length ? f.files : [f.step]));
     const stillRed = names(failed);
-    const fixed = partial ? [...new Set([...(last!.fixed ?? []), ...names(last!.failed)])].filter((f) => !stillRed.includes(f)) : [];
-    const shaky = [...new Set([...(partial ? (last!.flaky ?? []) : []), ...flaky])];
+    // Until every step has run whole again, the result stands on the earlier run too, and says so.
+    const whole = neededSteps(pc, s0).every((x) => jobs.some((j) => j.step.name === x.name && !j.files));
+    const narrow = !whole && !opts.fresh && !!last;
+    const earlier = narrow || partial ? last : undefined;
+    const fixed = [...new Set([...(earlier?.fixed ?? []), ...names(earlier?.failed)])].filter((f) => !stillRed.includes(f));
+    const shaky = [...new Set([...(earlier?.flaky ?? []), ...flaky])];
     const failing = okNow ? [] : failingLines(redOutput.join('\n'));
     const tail = tails.join('; ');
     return mutate(pc, undefined, (s) => {
       s.lastSlow = {
         commit, ok: okNow, at: now(), cmd, tail,
         ...(okNow ? {} : { log: logPath, failing, failed }),
+        ...(narrow ? { partial: true } : {}),
         ...(fixed.length ? { fixed } : {}),
         ...(shaky.length ? { flaky: shaky } : {}),
       };
-      log(s, `slow tests ${okNow ? 'green' : 'red'}`, `${partial ? 'only what failed: ' : ''}${tail}`);
+      log(s, `slow tests ${okNow ? 'green' : 'red'}`, `${partial && narrow ? 'only what failed: ' : ''}${tail}`);
       const more = okNow ? '' : `\nFailed: ${stillRed.join(', ')}${failing.map((l) => `\n  ${l}`).join('')}\nFull output: ${logPath}\nAfter a fix, cairn test --slow runs only what failed.`;
       const shook = shaky.length ? ` Failed once and passed on a rerun of the same code: ${shaky.join(', ')}.` : '';
       return {
-        message: `Slow tests ${okNow ? 'green' : 'RED'} (${tail}) at ${commit.slice(0, 7)}.${partial ? ' Only what failed was run again.' : ''}${shook}${more}`,
-        data: { ran: true, ok: okNow, command: cmd, summary: tail, commit, partial, failed, flaky: shaky, ...(okNow ? {} : { log: logPath, failing }) },
+        message: `Slow tests ${okNow ? 'green' : 'RED'} (${tail}) at ${commit.slice(0, 7)}.${partial && narrow ? ' Only what failed was run again.' : ''}${shook}${more}`,
+        data: { ran: true, ok: okNow, command: cmd, summary: tail, commit, partial: narrow, failed, flaky: shaky, ...(okNow ? {} : { log: logPath, failing }) },
       };
     });
   } finally {

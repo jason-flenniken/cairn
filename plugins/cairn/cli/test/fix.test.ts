@@ -10,7 +10,7 @@ import { hookPreTool } from '../src/commands/hooks.ts';
 import { failedFiles } from '../src/commands/slow.ts';
 import { run } from '../src/main.ts';
 import { Refusal } from '../src/util.ts';
-import { setPullRequest } from './handsoff-helpers.ts';
+import { addOrigin, fakeGh, setPullRequest } from './handsoff-helpers.ts';
 import { pd } from './plandir.ts';
 
 let repo: string;
@@ -633,6 +633,82 @@ test('a fix that touches rerunAll runs that step whole, and one test that fails 
   }
 });
 
+test('a step the time limit cut off runs whole again, whatever it had named', () => {
+  const x = slowAtShip('slowcut', { [A]: 'good\n', [B]: 'good\n' });
+  const step = (run: string) => {
+    configure(x.wt, { test: 'true', testTimeoutMinutes: 0.05, testSlowPaths: ['db/**'], testSlow: [{ name: 'tests', run, rerun: `echo "only $CAIRN_FAILED_FILES" >> '${x.marks}'; [ -e '${x.marks}.ok' ] || { echo 'FAIL a.db.test.txt'; sleep 8; }` }] });
+    x.change('db/note.txt', `${run}\n`);
+  };
+  try {
+    ok(x.wt, 'advance');
+    setPullRequest(x.wt, 'slowcut');
+    const run = `echo whole >> '${x.marks}'; [ -e '${x.marks}.ok' ] || { echo 'FAIL a.db.test.txt'; [ -e '${x.marks}.quick' ] || sleep 8; exit 1; }`;
+    step(run);
+    assert.match(ok(x.wt, 'test', '--slow').message, /RED \(tests: timed out/);
+    assert.deepEqual(stateOf(x.wt, 'slowcut').lastSlow.failed, [{ step: 'tests', files: [] }]);
+
+    write(`${x.marks}.quick`, '');
+    ok(x.wt, 'test', '--slow');
+    assert.deepEqual(stateOf(x.wt, 'slowcut').lastSlow.failed, [{ step: 'tests', files: [A] }], 'a retry cut off leaves what failed red');
+    assert.equal(stateOf(x.wt, 'slowcut').lastSlow.flaky, undefined);
+
+    x.change(B, 'changed\n');
+    ok(x.wt, 'test', '--slow');
+    assert.deepEqual(stateOf(x.wt, 'slowcut').lastSlow.failed, [{ step: 'tests', files: [A, B] }], 'so does a rerun cut off: all it was asked to run');
+
+    write(`${x.marks}.ok`, '');
+    ok(x.wt, 'test', '--slow');
+    assert.deepEqual(x.lines(), ['whole', 'whole', `only ${A}`, `only ${A} ${B}`, `only ${A} ${B}`]);
+  } finally {
+    x.done();
+    ['.ok', '.quick'].forEach((e) => rmSync(`${x.marks}${e}`, { force: true }));
+  }
+});
+
+test('a suite with no rerun runs whole after a fix, and the pull request does not claim otherwise', () => {
+  const x = slowAtShip('slowplain', { [A]: 'bad\n' }, { testSlow: '! grep -q bad db/a.db.test.txt || { echo FAIL a.db.test.txt; exit 1; }' });
+  try {
+    ok(x.wt, 'advance');
+    setPullRequest(x.wt, 'slowplain');
+    ok(x.wt, 'test', '--slow');
+    x.change(A, 'good\n');
+    assert.doesNotMatch(ok(x.wt, 'test', '--slow').message, /Only what failed/);
+    assert.match(ok(x.wt, 'pr', 'body').message, /passes now\. The whole suite ran again after the fix/);
+  } finally {
+    x.done();
+  }
+});
+
+test('the pull request opens as a draft that is still at work, then turns ready, or a plain draft when the run is red', () => {
+  const x = slowAtShip('slowpr', { [A]: 'bad\n' });
+  addOrigin(repo);
+  const gh = fakeGh();
+  const pr = () => stateOf(x.wt, 'slowpr').pullRequest;
+  try {
+    ok(x.wt, 'advance');
+    assert.match(ok(x.wt, 'pr', 'open').message, /draft[\s\S]*Next: the slow tests/);
+    assert.deepEqual([pr().draft, pr().awaitingSlow], [true, true]);
+    assert.match(ok(x.wt, 'next').message, /cairn test --slow/);
+
+    ok(x.wt, 'test', '--slow');
+    process.env.FAKE_PR_VIEW = 'https://example.test/pull/7 true OPEN';
+    ok(x.wt, 'pr', 'open');
+    assert.deepEqual([pr().draft, pr().awaitingSlow], [true, undefined], 'red: a draft with nothing left to wait for');
+
+    x.change(A, 'good\n');
+    ok(x.wt, 'test');
+    ok(x.wt, 'test', '--slow');
+    ok(x.wt, 'pr', 'open');
+    assert.deepEqual([pr().draft, pr().awaitingSlow], [false, undefined]);
+    assert.match(readFileSync(gh.log, 'utf8'), /pr ready/);
+  } finally {
+    delete process.env.FAKE_PR_VIEW;
+    gh.restore();
+    g(repo, 'remote', 'remove', 'origin');
+    x.done();
+  }
+});
+
 test('a setup that fails says so and records no run', () => {
   const x = slowAtShip('slowsetup', { [A]: 'good\n' }, { testSlowSetup: 'echo no docker; exit 1' });
   try {
@@ -683,9 +759,11 @@ test('a full slow run is refused in a running plan, a file of it is not, and nei
 test('failedFiles reads the files runners name, as repo paths', () => {
   const tracked = ['apps/w/src/q/a.stack.test.ts', 'apps/w/test/b.stack.test.ts', 'supabase/tests/account.test.sql', 'supabase/tests/limits.test.sql', 'README.md'];
   const read = (s: string) => failedFiles(s, tracked);
-  assert.deepEqual(read('\x1b[31m FAIL \x1b[39m src/q/a.stack.test.ts > reads README.md > b\n FAIL  src/q/a.stack.test.ts > two\n ✓ test/b.stack.test.ts'), ['apps/w/src/q/a.stack.test.ts']);
-  assert.deepEqual(read('not ok account.test.sql #6: rows\nFAIL limits.test.sql (27/29)\nFAIL 259 files, 10831 tests, 28 failed'), ['supabase/tests/account.test.sql', 'supabase/tests/limits.test.sql']);
+  assert.deepEqual(read('\x1b[31m FAIL \x1b[39m src/q/a.stack.test.ts > reads README.md > b\n FAIL  |worker| test/b.stack.test.ts > two'), ['apps/w/src/q/a.stack.test.ts', 'apps/w/test/b.stack.test.ts']);
+  // As plat db test prints them.
+  assert.deepEqual(read('not ok account.test.sql #6: FR-1: rows\nnot ok limits.test.sql: planned 29 tests, ran 27\nFAIL limits.test.sql  (27/29)\nFAIL 259 files, 10831 tests, 28 failed'), ['supabase/tests/account.test.sql', 'supabase/tests/limits.test.sql']);
+  assert.deepEqual(read('× reads README.md 4ms\n[api] unhandled error: boom\n FAIL  test/b.stack.test.ts > x'), ['apps/w/test/b.stack.test.ts'], 'a test name and an app log line are neither');
   assert.deepEqual(read('FAILED supabase/tests/account.test.sql::one - boom'), ['supabase/tests/account.test.sql']);
   assert.deepEqual(read('FAIL npm run smoke:api exited 1'), []);
-  assert.deepEqual(read(' FAIL  test/b.stack.test.ts > x\nUnhandled Errors\nboom'), [], 'something failed outside any test');
+  assert.deepEqual(read(' FAIL  test/b.stack.test.ts > x\n⎯⎯⎯⎯⎯⎯ Unhandled Errors ⎯⎯⎯⎯⎯⎯\nboom'), [], 'something failed outside any test');
 });

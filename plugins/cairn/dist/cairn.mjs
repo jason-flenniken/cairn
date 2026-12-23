@@ -13344,7 +13344,7 @@ function slowProblem(pc, s) {
 var some = (xs) => `${xs.slice(0, 5).join(", ")}${xs.length > 5 ? ` and ${xs.length - 5} more` : ""}`;
 function slowDone(s) {
   const r = s.lastSlow;
-  const fixed = r?.fixed?.length ? ` The full run failed in ${some(r.fixed)}; that was fixed and passes now. Only what failed ran again after the fix, not the whole suite.` : "";
+  const fixed = r?.fixed?.length ? ` An earlier run failed in ${some(r.fixed)}; that was fixed and passes now.${r.partial ? " Only what failed ran again after the fix, not the whole suite." : " The whole suite ran again after the fix."}` : "";
   const flaky = r?.flaky?.length ? ` Failed once and passed on a rerun of the same code: ${some(r.flaky)}.` : "";
   return `Slow tests: green (${r?.tail})${fixed || flaky ? "." : ""}${fixed}${flaky}`;
 }
@@ -13359,20 +13359,17 @@ var isAlive = (pid) => {
 };
 var FAIL_LINE = /^(?:FAIL(?:ED)?|not ok|✗|✖|×)(?=[\s:])/;
 var ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
+var UNHANDLED = /^[⎯\s]*Unhandled (?:Errors?|Rejections?)[⎯\s]*$/;
 function failedFiles(output, tracked2) {
   const lines = output.replace(ANSI, "").split("\n").map((l) => l.trim());
-  if (lines.some((l) => /\bUnhandled (?:Errors?|Rejections?)\b/i.test(l))) return [];
+  if (lines.some((l) => UNHANDLED.test(l))) return [];
   const found = /* @__PURE__ */ new Set();
   for (const l of lines) {
-    if (!FAIL_LINE.test(l)) continue;
-    for (const word of l.split(" > ")[0].split(/[\s:,]+/)) {
-      const w = word.replace(/^\.\//, "");
-      if (!/[^/]\.\w+$/.test(w)) continue;
-      const hits = tracked2.filter((f) => f === w || f.endsWith(`/${w}`));
-      if (!hits.length) continue;
-      for (const h of hits) found.add(h);
-      break;
-    }
+    const mark = FAIL_LINE.exec(l)?.[0];
+    if (!mark) continue;
+    const w = (l.slice(mark.length).replace(/^[\s:]+(?:\|[^|]*\|\s*)?/, "").split(/[\s:,]/)[0] ?? "").replace(/^\.\//, "");
+    if (!/[^/]\.\w+$/.test(w)) continue;
+    for (const f of tracked2) if (f === w || f.endsWith(`/${w}`)) found.add(f);
   }
   const files = [...found];
   return files.some((f) => /\s/.test(f)) ? [] : files;
@@ -13455,14 +13452,14 @@ function runSlow(pc, opts) {
         return t2;
       };
       let t = go(files);
-      let red = t.ok ? [] : failedFiles(t.output ?? "", tracked2);
+      let red = t.ok || t.timedOut ? files ?? [] : failedFiles(t.output ?? "", tracked2);
       if (!t.ok && !files && !t.timedOut && step.rerun && red.length) {
         const again = go(red);
         if (again.ok) {
           flaky.push(...red);
           t = { ...again, tail: `${t.tail}; ${red.length} failed file${red.length === 1 ? "" : "s"} passed on a rerun` };
         } else {
-          const still = failedFiles(again.output ?? "", tracked2);
+          const still = again.timedOut ? [] : failedFiles(again.output ?? "", tracked2);
           if (still.length) {
             flaky.push(...red.filter((f) => !still.includes(f)));
             red = still;
@@ -13480,8 +13477,11 @@ function runSlow(pc, opts) {
     if (!okNow) writeLog(logs.join("\n"));
     const names = (list5) => (list5 ?? []).flatMap((f) => f.files.length ? f.files : [f.step]);
     const stillRed = names(failed);
-    const fixed = partial ? [.../* @__PURE__ */ new Set([...last.fixed ?? [], ...names(last.failed)])].filter((f) => !stillRed.includes(f)) : [];
-    const shaky = [.../* @__PURE__ */ new Set([...partial ? last.flaky ?? [] : [], ...flaky])];
+    const whole = neededSteps(pc, s0).every((x) => jobs.some((j) => j.step.name === x.name && !j.files));
+    const narrow = !whole && !opts.fresh && !!last;
+    const earlier = narrow || partial ? last : void 0;
+    const fixed = [.../* @__PURE__ */ new Set([...earlier?.fixed ?? [], ...names(earlier?.failed)])].filter((f) => !stillRed.includes(f));
+    const shaky = [.../* @__PURE__ */ new Set([...earlier?.flaky ?? [], ...flaky])];
     const failing = okNow ? [] : failingLines(redOutput.join("\n"));
     const tail = tails.join("; ");
     return mutate(pc, void 0, (s) => {
@@ -13492,10 +13492,11 @@ function runSlow(pc, opts) {
         cmd,
         tail,
         ...okNow ? {} : { log: logPath, failing, failed },
+        ...narrow ? { partial: true } : {},
         ...fixed.length ? { fixed } : {},
         ...shaky.length ? { flaky: shaky } : {}
       };
-      log(s, `slow tests ${okNow ? "green" : "red"}`, `${partial ? "only what failed: " : ""}${tail}`);
+      log(s, `slow tests ${okNow ? "green" : "red"}`, `${partial && narrow ? "only what failed: " : ""}${tail}`);
       const more = okNow ? "" : `
 Failed: ${stillRed.join(", ")}${failing.map((l) => `
   ${l}`).join("")}
@@ -13503,8 +13504,8 @@ Full output: ${logPath}
 After a fix, cairn test --slow runs only what failed.`;
       const shook = shaky.length ? ` Failed once and passed on a rerun of the same code: ${shaky.join(", ")}.` : "";
       return {
-        message: `Slow tests ${okNow ? "green" : "RED"} (${tail}) at ${commit.slice(0, 7)}.${partial ? " Only what failed was run again." : ""}${shook}${more}`,
-        data: { ran: true, ok: okNow, command: cmd, summary: tail, commit, partial, failed, flaky: shaky, ...okNow ? {} : { log: logPath, failing } }
+        message: `Slow tests ${okNow ? "green" : "RED"} (${tail}) at ${commit.slice(0, 7)}.${partial && narrow ? " Only what failed was run again." : ""}${shook}${more}`,
+        data: { ran: true, ok: okNow, command: cmd, summary: tail, commit, partial: narrow, failed, flaky: shaky, ...okNow ? {} : { log: logPath, failing } }
       };
     });
   } finally {
